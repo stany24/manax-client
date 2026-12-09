@@ -5,6 +5,7 @@ export component ChaptersView inherits Rectangle {
     in property <string> title;
     in property <string> status;
     in property <[ChapterItem]> chapters;
+    in-out property <length> content-y <=> list.content-y;
     callback back();
     callback open-chapter(int);
 
@@ -34,7 +35,7 @@ export component ChaptersView inherits Rectangle {
             vertical-alignment: center;
         }
 
-        ListView {
+        list := ListView {
             for chapter[index] in root.chapters: Rectangle {
                 height: 40px;
                 background: touch.has-hover ? #8882 : transparent;

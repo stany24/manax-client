@@ -1,0 +1,103 @@
+//! The sidebar: history arrows and the C# entries, each shown when the user's permissions open its page.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use manax_library::dto::permission::Permission;
+
+use crate::app::App;
+use crate::navigation::Page;
+use crate::runtime::background;
+use crate::series::SeriesPage;
+use crate::{AppWindow, Section, SidebarAccess};
+
+pub fn attach(app: &Rc<App>, window: &AppWindow) {
+    let weak = Rc::downgrade(app);
+    window.on_go_back(move || {
+        if let Some(app) = weak.upgrade() {
+            app.go_back();
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    window.on_go_forward(move || {
+        if let Some(app) = weak.upgrade() {
+            app.go_forward();
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    window.on_open_section(move |section| {
+        let Some(app) = weak.upgrade() else { return };
+        // As in C#, an entry opens a new page each time, even the one already shown.
+        let page = match section {
+            Section::None => return,
+            Section::Home => Page::Series(SeriesPage::new()),
+            section => Page::Placeholder(section),
+        };
+        app.open_page(page);
+    });
+}
+
+/// Loads the permissions of the signed-in user. Until they come, or when they cannot be read, only the entries that
+/// need none are shown.
+pub fn load_permissions(app: &Rc<App>) {
+    let Some(api) = app.api() else { return };
+    let session = api.clone();
+    let app = app.clone();
+    App::spawn(async move {
+        let result = background(async move { api.my_permissions().await }).await;
+        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
+            return;
+        }
+        match result {
+            Ok(permissions) => app.window().set_sidebar_access(access(&permissions)),
+            Err(error) => {
+                app.failed(&error);
+            }
+        }
+    });
+}
+
+/// The issues and ranks entries also hang on server features in C#; they count as enabled until features are read.
+pub fn access(permissions: &[Permission]) -> SidebarAccess {
+    let has = |permission| permissions.contains(&permission);
+    SidebarAccess {
+        issues: has(Permission::ReadAllIssues),
+        users: has(Permission::ReadUsers),
+        ranks: has(Permission::ReadRanks),
+        tags: has(Permission::ReadTags),
+        upload: has(Permission::UploadChapter),
+        persons: has(Permission::ReadPersons),
+        server_settings: has(Permission::ReadServerSettings),
+        server_stats: has(Permission::ReadServerStats),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use manax_library::dto::permission::Permission;
+
+    use super::access;
+
+    #[test]
+    fn no_permission_shows_no_gated_entry() {
+        assert_eq!(access(&[]), Default::default());
+    }
+
+    #[test]
+    fn each_entry_follows_its_permission() {
+        let shown = access(&[
+            Permission::ReadUsers,
+            Permission::ReadServerStats,
+            Permission::WriteTags,
+        ]);
+        assert!(shown.users);
+        assert!(shown.server_stats);
+        assert!(!shown.tags, "writing tags is not reading them");
+        assert!(!shown.issues);
+
+        assert!(access(Permission::ALL).issues);
+        assert!(access(Permission::ALL).server_settings);
+    }
+}

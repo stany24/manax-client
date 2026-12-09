@@ -6,19 +6,17 @@ use std::sync::Arc;
 use manax_library::api::{ApiError, ManaxApi};
 use slint::ComponentHandle;
 
-use crate::chapters::ChaptersState;
-use crate::reader::ReaderState;
+use crate::history::History;
+use crate::navigation::Page;
 use crate::runtime::background;
-use crate::series::SeriesState;
-use crate::{AppWindow, Screen, chapters, reader, series};
+use crate::series::SeriesPage;
+use crate::{AppWindow, Screen, chapters, reader, series, sidebar};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
     window: slint::Weak<AppWindow>,
     api: RefCell<Option<Arc<ManaxApi>>>,
-    pub series: RefCell<SeriesState>,
-    pub chapters: RefCell<ChaptersState>,
-    pub reader: RefCell<ReaderState>,
+    pub(crate) history: RefCell<History<Page>>,
 }
 
 impl App {
@@ -26,10 +24,9 @@ impl App {
         let app = Rc::new(Self {
             window: window.as_weak(),
             api: RefCell::default(),
-            series: RefCell::new(SeriesState::default()),
-            chapters: RefCell::new(ChaptersState::default()),
-            reader: RefCell::new(ReaderState::default()),
+            history: RefCell::default(),
         });
+        sidebar::attach(&app, window);
         series::attach(&app, window);
         chapters::attach(&app, window);
         reader::attach(&app, window);
@@ -50,7 +47,7 @@ impl App {
     }
 
     /// Reports a failed call; a lost session goes back to the sign-in screen. Returns the text to show.
-    pub fn failed(&self, error: &ApiError) -> String {
+    pub fn failed(self: &Rc<Self>, error: &ApiError) -> String {
         if error.is_authentication_lost() {
             self.sign_out("Your session expired: sign in again.");
         }
@@ -58,11 +55,13 @@ impl App {
         error_text(error)
     }
 
-    fn sign_out(&self, reason: &str) {
+    fn sign_out(self: &Rc<Self>, reason: &str) {
         if let Some(api) = self.api.borrow_mut().take() {
             api.sign_out();
         }
+        self.clear_history();
         let window = self.window();
+        window.set_sidebar_access(Default::default());
         window.set_login_error(reason.into());
         window.set_password(Default::default());
         window.set_screen(Screen::Login);
@@ -105,8 +104,8 @@ fn login(app: &Rc<App>) {
                 tracing::info!(user = user.id, "signed in");
                 *app.api.borrow_mut() = Some(api);
                 window.set_password(Default::default());
-                window.set_screen(Screen::Series);
-                series::load(&app);
+                sidebar::load_permissions(&app);
+                app.open_page(Page::Series(SeriesPage::new()));
             }
             Err(error) => window.set_login_error(error_text(&error).into()),
         }

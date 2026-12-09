@@ -1,0 +1,22 @@
+import { Section, Sections } from "types.slint";
+
+/// Stands for a sidebar page that is not built yet.
+export component PlaceholderView inherits Rectangle {
+    in property <Section> section;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: Sections.label(root.section);
+            font-size: 20px;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "Not available yet.";
+            horizontal-alignment: center;
+            opacity: 0.6;
+        }
+    }
+}

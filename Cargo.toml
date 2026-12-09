@@ -7,7 +7,7 @@ edition = "2024"
 fast_image_resize = "6.2.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 manax-library = { version = "0.1.0", path = "../manax-library" }
-slint = "1.19.1"
+slint = { version = "1.19.1", features = ["unstable-winit-030"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

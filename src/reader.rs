@@ -2,20 +2,21 @@
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
 //! the width they are shown at, and released once far from the screen.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use manax_library::api::ApiError;
-use manax_library::dto::chapter::PageSizeDto;
+use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
 use crate::images::{DecodeError, Pixels, decode_to_width};
 use crate::runtime::{background, compute, page_permits};
-use crate::{AppWindow, PageSlot, Screen};
+use crate::{AppWindow, PageSlot};
 
 /// Pages loaded ahead of and behind the ones on screen.
 const LOAD_AHEAD: usize = 5;
@@ -63,8 +64,46 @@ impl Shared {
     }
 }
 
-pub struct ReaderState {
+/// The reader of one serie's chapters; Previous and Next change the chapter in place, as in C#.
+pub struct ReaderPage {
+    serie_title: String,
+    /// By number.
+    chapters: Rc<[ChapterDto]>,
+    state: RefCell<ReaderState>,
+}
+
+impl ReaderPage {
+    pub fn new(serie_title: String, chapters: Rc<[ChapterDto]>, index: usize) -> Rc<Self> {
+        Rc::new(Self {
+            serie_title,
+            chapters,
+            state: RefCell::new(ReaderState {
+                chapter_index: index,
+                ..ReaderState::default()
+            }),
+        })
+    }
+
+    fn title(&self, index: usize) -> String {
+        let Some(chapter) = self.chapters.get(index) else {
+            return self.serie_title.clone();
+        };
+        match &chapter.title {
+            Some(title) if !title.is_empty() => {
+                format!("{} — Chapter {}: {title}", self.serie_title, chapter.number)
+            }
+            _ => format!("{} — Chapter {}", self.serie_title, chapter.number),
+        }
+    }
+}
+
+struct ReaderState {
     generation: u64,
+    /// The page sizes of the chapter arrived; until then, opening the page loads them.
+    loaded: bool,
+    /// Closed: nothing is loaded, and what was is released.
+    suspended: bool,
+    position: String,
     chapter_index: usize,
     chapter_id: i64,
     sizes: Vec<PageSizeDto>,
@@ -85,6 +124,9 @@ impl Default for ReaderState {
     fn default() -> Self {
         Self {
             generation: 0,
+            loaded: false,
+            suspended: false,
+            position: String::new(),
             chapter_index: 0,
             chapter_id: 0,
             sizes: Vec::new(),
@@ -104,19 +146,26 @@ impl Default for ReaderState {
 }
 
 impl ReaderState {
-    /// Drops the open chapter; its loading tasks find out from the generation and stop.
-    fn reset(&mut self) -> u64 {
+    /// Stops the loading tasks, which find out from the generation, and releases the images.
+    fn release(&mut self) -> u64 {
         self.generation += 1;
         self.shared.generation.store(self.generation, Ordering::Relaxed);
         *self.shared.keep.lock().unwrap() = 0..0;
         self.shared.bytes.lock().unwrap().clear();
+        self.decoded.clear();
+        self.in_flight.clear();
+        self.generation
+    }
+
+    /// Drops the open chapter.
+    fn reset(&mut self) -> u64 {
+        self.release();
+        self.loaded = false;
         self.sizes.clear();
         self.slots.clear();
         self.content_height = 0.0;
         self.offset = 0.0;
         self.current = 0;
-        self.decoded.clear();
-        self.in_flight.clear();
         self.failed.clear();
         self.model.set_vec(Vec::new());
         self.generation
@@ -159,8 +208,7 @@ impl ReaderState {
         }
     }
 
-    fn push_layout(&self, window: &AppWindow) {
-        window.set_reader_content_height(self.content_height);
+    fn push_layout(&self) {
         if self.model.row_count() == self.slots.len() {
             for index in 0..self.slots.len() {
                 self.model.set_row_data(index, self.page_slot(index));
@@ -213,81 +261,126 @@ impl ReaderState {
     }
 }
 
-pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    window.set_reader_pages(ModelRc::from(app.reader.borrow().model.clone()));
+fn is_current(app: &App, page: &Rc<ReaderPage>) -> bool {
+    app.current_reader().is_some_and(|current| Rc::ptr_eq(&current, page))
+}
 
+pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let weak = Rc::downgrade(app);
     window.on_reader_viewport_changed(move |offset, width, height| {
-        if let Some(app) = weak.upgrade() {
-            viewport_changed(&app, offset, width, height);
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(page) = app.current_reader() {
+            viewport_changed(&app, &page, offset, width, height);
         }
     });
 
     let weak = Rc::downgrade(app);
     window.on_reader_back(move || {
-        let Some(app) = weak.upgrade() else { return };
-        app.reader.borrow_mut().reset();
-        app.window().set_screen(Screen::Chapters);
+        if let Some(app) = weak.upgrade() {
+            app.go_back();
+        }
     });
 
     let weak = Rc::downgrade(app);
     window.on_reader_previous(move || {
         let Some(app) = weak.upgrade() else { return };
-        let index = app.reader.borrow().chapter_index;
+        let Some(page) = app.current_reader() else { return };
+        let index = page.state.borrow().chapter_index;
         if index > 0 {
-            open(&app, index - 1);
+            load_chapter(&app, &page, index - 1);
         }
     });
 
     let weak = Rc::downgrade(app);
     window.on_reader_next(move || {
         let Some(app) = weak.upgrade() else { return };
-        let index = app.reader.borrow().chapter_index + 1;
-        if index < app.chapters.borrow().chapters.len() {
-            open(&app, index);
+        let Some(page) = app.current_reader() else { return };
+        let index = page.state.borrow().chapter_index + 1;
+        if index < page.chapters.len() {
+            load_chapter(&app, &page, index);
         }
     });
 }
 
-/// Opens the chapter at `index` of the serie's chapters.
-pub fn open(app: &Rc<App>, index: usize) {
+/// Binds the page to the reader view at the place it was left, and resumes loading the pages around it.
+pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let window = app.window();
+    let (loaded, index) = {
+        let mut state = page.state.borrow_mut();
+        state.suspended = false;
+        window.set_reader_pages(ModelRc::from(state.model.clone()));
+        window.set_reader_content_height(state.content_height);
+        window.set_reader_viewport_y(-state.offset);
+        (state.loaded, state.chapter_index)
+    };
+    if loaded {
+        show_chapter(app, page);
+        schedule(app, page);
+    } else {
+        load_chapter(app, page, index);
+    }
+}
+
+/// Suspends the reader: loading stops and the images are released; the layout and the place stay.
+pub fn closed(_app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let mut state = page.state.borrow_mut();
+    state.suspended = true;
+    state.release();
+    state.push_layout();
+}
+
+/// Shows the title, position and chapter buttons of the page.
+fn show_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    if !is_current(app, page) {
+        return;
+    }
+    let window = app.window();
+    let state = page.state.borrow();
+    let index = state.chapter_index;
+    window.set_reader_title(page.title(index).into());
+    window.set_reader_position(state.position.as_str().into());
+    window.set_reader_has_previous(index > 0);
+    window.set_reader_has_next(index + 1 < page.chapters.len());
+}
+
+fn set_position(app: &Rc<App>, page: &Rc<ReaderPage>, position: String) {
+    if is_current(app, page) {
+        app.window().set_reader_position(position.as_str().into());
+    }
+    page.state.borrow_mut().position = position;
+}
+
+/// Opens the chapter at `index` of the serie's chapters, from its top.
+fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
     let Some(api) = app.api() else { return };
-    let (chapter_id, title, count) = {
-        let chapters = app.chapters.borrow();
-        let Some(chapter) = chapters.chapters.get(index) else {
-            return;
-        };
-        let title = match &chapter.title {
-            Some(title) if !title.is_empty() => {
-                format!("{} — Chapter {}: {title}", chapters.serie_title, chapter.number)
-            }
-            _ => format!("{} — Chapter {}", chapters.serie_title, chapter.number),
-        };
-        (chapter.id, title, chapters.chapters.len())
+    let Some(chapter_id) = page.chapters.get(index).map(|chapter| chapter.id) else {
+        return;
     };
 
-    let window = app.window();
     let generation = {
-        let mut state = app.reader.borrow_mut();
+        let mut state = page.state.borrow_mut();
         let generation = state.reset();
         state.chapter_index = index;
         state.chapter_id = chapter_id;
+        state.position = "Loading…".into();
         generation
     };
-    window.set_reader_title(title.into());
-    window.set_reader_position("Loading…".into());
-    window.set_reader_has_previous(index > 0);
-    window.set_reader_has_next(index + 1 < count);
-    window.set_reader_content_height(0.0);
-    window.set_reader_viewport_y(0.0);
-    window.set_screen(Screen::Reader);
+    show_chapter(app, page);
+    if is_current(app, page) {
+        let window = app.window();
+        window.set_reader_content_height(0.0);
+        window.set_reader_viewport_y(0.0);
+    }
 
     let app = app.clone();
+    let weak = Rc::downgrade(page);
     App::spawn(async move {
         let result = background(async move { api.chapter_page_sizes(chapter_id).await }).await;
+        let Some(page) = weak.upgrade() else { return };
         let window = app.window();
-        {
-            let mut state = app.reader.borrow_mut();
+        let current = is_current(&app, &page);
+        let position = {
+            let mut state = page.state.borrow_mut();
             if state.generation != generation {
                 return;
             }
@@ -297,26 +390,32 @@ pub fn open(app: &Rc<App>, index: usize) {
                         state.width = window.get_reader_fallback_width();
                     }
                     state.sizes = sizes;
+                    state.loaded = true;
                     state.layout();
-                    state.push_layout(&window);
+                    state.push_layout();
+                    if current {
+                        window.set_reader_content_height(state.content_height);
+                    }
                     state.update_current();
-                    window.set_reader_position(state.position_text().into());
+                    state.position_text()
                 }
                 Err(error) => {
                     drop(state);
-                    window.set_reader_position(app.failed(&error).into());
+                    let text = app.failed(&error);
+                    set_position(&app, &page, text);
                     return;
                 }
             }
-        }
-        schedule(&app);
+        };
+        set_position(&app, &page, position);
+        schedule(&app, &page);
     });
 }
 
-fn viewport_changed(app: &Rc<App>, offset: f32, width: f32, height: f32) {
+fn viewport_changed(app: &Rc<App>, page: &Rc<ReaderPage>, offset: f32, width: f32, height: f32) {
     let window = app.window();
-    {
-        let mut state = app.reader.borrow_mut();
+    let position = {
+        let mut state = page.state.borrow_mut();
         state.offset = offset;
         state.height = height;
         if (width - state.width).abs() >= 0.5 {
@@ -331,7 +430,8 @@ fn viewport_changed(app: &Rc<App>, offset: f32, width: f32, height: f32) {
                 };
                 let current = state.current;
                 state.layout();
-                state.push_layout(&window);
+                state.push_layout();
+                window.set_reader_content_height(state.content_height);
                 let slot = state.slots[current];
                 let offset = (slot.y + within * slot.height).min((state.content_height - height).max(0.0));
                 state.offset = offset;
@@ -339,17 +439,20 @@ fn viewport_changed(app: &Rc<App>, offset: f32, width: f32, height: f32) {
             }
         }
         state.update_current();
-        window.set_reader_position(state.position_text().into());
+        state.position_text()
+    };
+    if page.state.borrow().loaded {
+        set_position(app, page, position);
     }
-    schedule(app);
+    schedule(app, page);
 }
 
 /// Requests the pages around the screen that are not shown at their width yet, and releases the far ones.
-fn schedule(app: &Rc<App>) {
+fn schedule(app: &Rc<App>, page: &Rc<ReaderPage>) {
     let Some(api) = app.api() else { return };
     let scale = app.window().window().scale_factor();
-    let mut state = app.reader.borrow_mut();
-    if state.slots.is_empty() {
+    let mut state = page.state.borrow_mut();
+    if state.suspended || state.slots.is_empty() {
         return;
     }
     let count = state.slots.len();
@@ -384,15 +487,23 @@ fn schedule(app: &Rc<App>) {
             continue;
         }
         state.in_flight.insert(index);
-        request(app, &state, api.clone(), index, target);
+        request(app, page, &state, api.clone(), index, target);
     }
 }
 
-fn request(app: &Rc<App>, state: &ReaderState, api: Arc<manax_library::api::ManaxApi>, index: usize, target: u32) {
+fn request(
+    app: &Rc<App>,
+    page: &Rc<ReaderPage>,
+    state: &ReaderState,
+    api: Arc<manax_library::api::ManaxApi>,
+    index: usize,
+    target: u32,
+) {
     let shared = state.shared.clone();
     let generation = state.generation;
     let chapter_id = state.chapter_id;
     let app = app.clone();
+    let page = Rc::downgrade(page);
     App::spawn(async move {
         let result = background(async move {
             let Ok(_permit) = page_permits().acquire_owned().await else {
@@ -421,13 +532,14 @@ fn request(app: &Rc<App>, state: &ReaderState, api: Arc<manax_library::api::Mana
             }
         })
         .await;
-        page_loaded(&app, generation, index, target, result);
+        page_loaded(&app, &page, generation, index, target, result);
     });
 }
 
-fn page_loaded(app: &Rc<App>, generation: u64, index: usize, target: u32, result: PageResult) {
+fn page_loaded(app: &Rc<App>, page: &Weak<ReaderPage>, generation: u64, index: usize, target: u32, result: PageResult) {
+    let Some(page) = page.upgrade() else { return };
     {
-        let mut state = app.reader.borrow_mut();
+        let mut state = page.state.borrow_mut();
         if state.generation != generation {
             return;
         }
@@ -463,5 +575,5 @@ fn page_loaded(app: &Rc<App>, generation: u64, index: usize, target: u32, result
             }
         }
     }
-    schedule(app);
+    schedule(app, &page);
 }

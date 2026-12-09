@@ -50,6 +50,7 @@ export component SeriesView inherits Rectangle {
     in property <string> status;
     out property <int> columns: max(1, floor((list.visible-width - CardMetrics.spacing) / (CardMetrics.width + CardMetrics.spacing)));
     out property <length> row-height: CardMetrics.height + CardMetrics.spacing;
+    in-out property <length> content-y <=> list.content-y;
     callback open-serie(int);
     callback columns-changed(int);
     callback viewport-changed(length, length);
