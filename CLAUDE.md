@@ -4,6 +4,9 @@ Slint desktop client.
 
 - UI: [ui/](ui/), compiled by [build.rs](build.rs). Slint 1.19: scroll properties are `content-*` (not `viewport-*`).
 - State: [src/app.rs](src/app.rs). `App` lives on the UI thread only.
+- Pages: [src/navigation.rs](src/navigation.rs), history in [src/history.rs](src/history.rs). Each history entry is a `Page` that owns its state (models, scroll position); one Slint view per kind of page, bound to the current page in `opened` and saved/released in `closed`. Callbacks act on `app.current_*()`; background work holds a `Weak` to its page and only writes window properties when its page is current.
+- Sidebar: [src/sidebar.rs](src/sidebar.rs), [ui/sidebar.slint](ui/sidebar.slint). Entries gated by `api/me/permissions`; pages not built yet open a placeholder. Light/dark toggle sets `Palette.color-scheme`, not saved yet.
+- Mouse back/forward: caught from winit in [src/main.rs](src/main.rs) (`unstable-winit-030` feature), since Slint items grab every button.
 - Threads: [src/runtime.rs](src/runtime.rs). Work runs on tokio via `background`/`compute`, awaited from `App::spawn` (`slint::spawn_local`), and comes back to the UI thread.
 - Images: [src/images.rs](src/images.rs). Decoded off the UI thread at their displayed size.
-- Screens: [src/series.rs](src/series.rs) (virtualized grid, posters loaded around the screen), [src/chapters.rs](src/chapters.rs), [src/reader.rs](src/reader.rs) (layout from page sizes first, nearest pages loaded first, far ones released).
+- Screens: [src/series.rs](src/series.rs) (virtualized grid, posters loaded around the screen), [src/chapters.rs](src/chapters.rs), [src/reader.rs](src/reader.rs) (layout from page sizes first, nearest pages loaded first, far ones released; suspended when closed).

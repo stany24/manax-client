@@ -1,4 +1,19 @@
-export enum Screen { login, series, chapters, reader }
+export enum Screen { login, series, chapters, reader, placeholder }
+
+/// The sidebar entries. `none` for the pages that have none (chapters, reader).
+export enum Section { none, home, issues, users, ranks, tags, upload, persons, server-settings, app-settings, user-stats, server-stats }
+
+/// Which permission-gated sidebar entries the user can see.
+export struct SidebarAccess {
+    issues: bool,
+    users: bool,
+    ranks: bool,
+    tags: bool,
+    upload: bool,
+    persons: bool,
+    server-settings: bool,
+    server-stats: bool,
+}
 
 export struct SerieCard {
     id: int,
@@ -31,4 +46,43 @@ export global CardMetrics {
     out property <length> poster-height: 240px;
     out property <length> height: 284px;
     out property <length> spacing: 16px;
+}
+
+export global Sections {
+    public pure function label(section: Section) -> string {
+        if section == Section.home {
+            return "Home";
+        }
+        if section == Section.issues {
+            return "Issues";
+        }
+        if section == Section.users {
+            return "Users";
+        }
+        if section == Section.ranks {
+            return "Ranks";
+        }
+        if section == Section.tags {
+            return "Tags";
+        }
+        if section == Section.upload {
+            return "Upload pipeline";
+        }
+        if section == Section.persons {
+            return "People";
+        }
+        if section == Section.server-settings {
+            return "Server settings";
+        }
+        if section == Section.app-settings {
+            return "UI settings";
+        }
+        if section == Section.user-stats {
+            return "My stats";
+        }
+        if section == Section.server-stats {
+            return "Server stats";
+        }
+        return "";
+    }
 }

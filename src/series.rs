@@ -1,8 +1,9 @@
 //! The series grid. Rows are virtualized by the list; posters are fetched for the rows on screen (and a few around),
 //! decoded at card size, and dropped again past `MAX_POSTERS`, least recently seen first.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,9 +11,11 @@ use manax_library::api::ApiError;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
+use crate::chapters::ChaptersPage;
 use crate::images::{Pixels, decode_to_cover};
+use crate::navigation::Page;
 use crate::runtime::{background, compute, poster_permits};
-use crate::{AppWindow, CardMetrics, SerieCard, SerieRow, chapters};
+use crate::{AppWindow, CardMetrics, SerieCard, SerieRow};
 
 const MAX_POSTERS: usize = 600;
 /// Rows above and below the screen whose posters are loaded too.
@@ -42,8 +45,32 @@ enum PosterResult {
     Failed(Option<ApiError>),
 }
 
+/// The series grid page. Each one has its own list, posters and scroll position.
+pub struct SeriesPage {
+    state: RefCell<SeriesState>,
+}
+
+impl SeriesPage {
+    pub fn new() -> Rc<Self> {
+        Rc::new(Self {
+            state: RefCell::default(),
+        })
+    }
+}
+
+#[derive(Default)]
+enum Load {
+    #[default]
+    NotStarted,
+    Loading,
+    Done,
+}
+
 pub struct SeriesState {
-    generation: u64,
+    load: Load,
+    status: String,
+    /// The list's `content-y`, saved when the page closes.
+    scroll: f32,
     series: Vec<SerieEntry>,
     positions: HashMap<i64, usize>,
     rows: Rc<VecModel<SerieRow>>,
@@ -58,7 +85,9 @@ pub struct SeriesState {
 impl Default for SeriesState {
     fn default() -> Self {
         Self {
-            generation: 0,
+            load: Load::NotStarted,
+            status: String::new(),
+            scroll: 0.0,
             series: Vec::new(),
             positions: HashMap::new(),
             rows: Rc::new(VecModel::default()),
@@ -138,13 +167,12 @@ impl SeriesState {
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    window.set_serie_rows(ModelRc::from(app.series.borrow().rows.clone()));
-
     let weak = Rc::downgrade(app);
     window.on_series_columns_changed(move |columns| {
         let Some(app) = weak.upgrade() else { return };
+        let Some(page) = app.current_series() else { return };
         {
-            let mut state = app.series.borrow_mut();
+            let mut state = page.state.borrow_mut();
             let columns = columns.max(1) as usize;
             if state.columns == columns {
                 return;
@@ -152,63 +180,116 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             state.columns = columns;
             state.rebuild_rows();
         }
-        update_visible(&app);
+        update_visible(&app, &page);
     });
 
     let weak = Rc::downgrade(app);
     window.on_series_viewport_changed(move |offset, height| {
         let Some(app) = weak.upgrade() else { return };
+        let Some(page) = app.current_series() else { return };
         {
-            let mut state = app.series.borrow_mut();
+            let mut state = page.state.borrow_mut();
             state.offset = offset;
             state.height = height;
         }
-        update_visible(&app);
+        update_visible(&app, &page);
     });
 
     let weak = Rc::downgrade(app);
     window.on_open_serie(move |id| {
-        if let Some(app) = weak.upgrade() {
-            chapters::open(&app, id as i64);
-        }
+        let Some(app) = weak.upgrade() else { return };
+        let Some(page) = app.current_series() else { return };
+        let id = id as i64;
+        let title = page
+            .state
+            .borrow()
+            .get(id)
+            .map(|serie| serie.title.clone())
+            .unwrap_or_default();
+        app.open_page(Page::Chapters(ChaptersPage::new(id, title)));
     });
 }
 
-pub fn load(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+/// Binds the page to the series view and puts its scroll position back; loads the series the first time.
+pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let window = app.window();
-    let generation = {
-        let mut state = app.series.borrow_mut();
-        state.generation += 1;
-        state.series.clear();
-        state.positions.clear();
-        state.posters.clear();
-        state.columns = window.get_series_columns().max(1) as usize;
-        state.rebuild_rows();
-        state.generation
+    let first = {
+        let mut state = page.state.borrow_mut();
+        window.set_serie_rows(ModelRc::from(state.rows.clone()));
+        window.set_series_status(state.status.as_str().into());
+        let columns = window.get_series_columns().max(1) as usize;
+        if state.columns != columns {
+            state.columns = columns;
+            state.rebuild_rows();
+        }
+        window.set_series_viewport_y(state.scroll);
+        state.offset = -state.scroll;
+        matches!(state.load, Load::NotStarted)
     };
-    window.set_series_status("Loading…".into());
+    if first {
+        load(app, page);
+    } else {
+        update_visible(app, page);
+    }
+}
+
+/// Saves the scroll position and keeps only the posters on screen, so coming back shows them at once.
+pub fn closed(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    let window = app.window();
+    let mut state = page.state.borrow_mut();
+    state.scroll = window.get_series_viewport_y();
+    let wanted = state.wanted(window.get_series_row_height());
+    let on_screen = |state: &SeriesState, id: i64| state.positions.get(&id).is_some_and(|p| wanted.contains(p));
+    let released: Vec<i64> = state
+        .posters
+        .iter()
+        .filter(|(id, poster)| match poster {
+            Poster::Loading(_) => true,
+            Poster::Loaded { .. } => !on_screen(&state, **id),
+            Poster::Missing | Poster::Failed => false,
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    for id in released {
+        if let Some(Poster::Loading(cancel)) = state.posters.remove(&id) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        state.refresh_card(id);
+    }
+}
+
+fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {
+    if app.current_series().is_some_and(|current| Rc::ptr_eq(&current, page)) {
+        app.window().set_series_status(status.as_str().into());
+    }
+    page.state.borrow_mut().status = status;
+}
+
+fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    let Some(api) = app.api() else { return };
+    page.state.borrow_mut().load = Load::Loading;
+    set_status(app, page, "Loading…".into());
 
     let app = app.clone();
+    let weak = Rc::downgrade(page);
     App::spawn(async move {
         let result = background(async move {
             let ids = api.serie_ids().await?;
             api.series(&ids).await
         })
         .await;
-        if app.series.borrow().generation != generation {
-            return;
-        }
-        let window = app.window();
+        let Some(page) = weak.upgrade() else { return };
         let series = match result {
             Ok(series) => series,
             Err(error) => {
-                window.set_series_status(app.failed(&error).into());
+                page.state.borrow_mut().load = Load::NotStarted;
+                let text = app.failed(&error);
+                set_status(&app, &page, text);
                 return;
             }
         };
-        {
-            let mut state = app.series.borrow_mut();
+        let empty = {
+            let mut state = page.state.borrow_mut();
             let mut series: Vec<SerieEntry> = series
                 .into_iter()
                 .map(|serie| SerieEntry {
@@ -224,20 +305,19 @@ pub fn load(app: &Rc<App>) {
                 .map(|(position, serie)| (serie.id, position))
                 .collect();
             state.series = series;
+            state.load = Load::Done;
             state.rebuild_rows();
+            state.series.is_empty()
+        };
+        set_status(&app, &page, if empty { "No series yet.".into() } else { String::new() });
+        if app.current_series().is_some_and(|current| Rc::ptr_eq(&current, &page)) {
+            update_visible(&app, &page);
         }
-        let empty = app.series.borrow().series.is_empty();
-        window.set_series_status(if empty {
-            "No series yet.".into()
-        } else {
-            Default::default()
-        });
-        update_visible(&app);
     });
 }
 
 /// Loads the posters of the series around the screen, cancels the ones that scrolled away and drops the oldest.
-fn update_visible(app: &Rc<App>) {
+fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let Some(api) = app.api() else { return };
     let window = app.window();
     let scale = window.window().scale_factor();
@@ -245,11 +325,10 @@ fn update_visible(app: &Rc<App>) {
     let card_width = (metrics.get_width() * scale).round() as u32;
     let card_height = (metrics.get_poster_height() * scale).round() as u32;
 
-    let mut state = app.series.borrow_mut();
+    let mut state = page.state.borrow_mut();
     let wanted = state.wanted(window.get_series_row_height());
     state.tick += 1;
     let tick = state.tick;
-    let generation = state.generation;
 
     let wanted_ids: Vec<i64> = state.series[wanted.clone()].iter().map(|serie| serie.id).collect();
     let mut to_load = Vec::new();
@@ -300,6 +379,7 @@ fn update_visible(app: &Rc<App>) {
         state.posters.insert(id, Poster::Loading(cancel.clone()));
         let api = api.clone();
         let app = app.clone();
+        let page = Rc::downgrade(page);
         App::spawn(async move {
             let result = background(async move {
                 let Ok(_permit) = poster_permits().acquire_owned().await else {
@@ -321,14 +401,15 @@ fn update_visible(app: &Rc<App>) {
                 }
             })
             .await;
-            poster_loaded(&app, generation, id, result);
+            poster_loaded(&app, &page, id, result);
         });
     }
 }
 
-fn poster_loaded(app: &Rc<App>, generation: u64, id: i64, result: PosterResult) {
-    let mut state = app.series.borrow_mut();
-    if state.generation != generation || !matches!(state.posters.get(&id), Some(Poster::Loading(_))) {
+fn poster_loaded(app: &Rc<App>, page: &Weak<SeriesPage>, id: i64, result: PosterResult) {
+    let Some(page) = page.upgrade() else { return };
+    let mut state = page.state.borrow_mut();
+    if !matches!(state.posters.get(&id), Some(Poster::Loading(_))) {
         return;
     }
     match result {

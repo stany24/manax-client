@@ -1,0 +1,192 @@
+import { Button, Palette, ScrollView } from "std-widgets.slint";
+import { Section, Sections, SidebarAccess } from "types.slint";
+
+component SidebarEntry inherits Rectangle {
+    in property <Section> section;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 34px;
+    border-radius: 6px;
+    background: root.selected ? Palette.selection-background : touch.has-hover ? Palette.control-background : transparent;
+
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: Sections.label(root.section);
+        color: root.selected ? Palette.selection-foreground : Palette.foreground;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component SidebarHeading inherits Text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    opacity: 0.6;
+    height: 32px;
+    vertical-alignment: bottom;
+}
+
+/// The C# sidebar: history arrows, then the pages the user's permissions open.
+export component Sidebar inherits Rectangle {
+    in property <Section> selected;
+    in property <SidebarAccess> access;
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    callback go-back();
+    callback go-forward();
+    callback open-section(Section);
+
+    width: 220px;
+    background: Palette.alternate-background;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            spacing: 4px;
+            Text {
+                text: "Manax";
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: "←";
+                enabled: root.can-go-back;
+                clicked => {
+                    root.go-back();
+                }
+            }
+
+            Button {
+                text: "→";
+                enabled: root.can-go-forward;
+                clicked => {
+                    root.go-forward();
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+
+                SidebarEntry {
+                    section: Section.home;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+
+                SidebarHeading {
+                    text: "Administration";
+                }
+
+                if root.access.issues: SidebarEntry {
+                    section: Section.issues;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.users: SidebarEntry {
+                    section: Section.users;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.ranks: SidebarEntry {
+                    section: Section.ranks;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.tags: SidebarEntry {
+                    section: Section.tags;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.upload: SidebarEntry {
+                    section: Section.upload;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.persons: SidebarEntry {
+                    section: Section.persons;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+
+                SidebarHeading {
+                    text: "Settings";
+                }
+
+                if root.access.server-settings: SidebarEntry {
+                    section: Section.server-settings;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                SidebarEntry {
+                    section: Section.app-settings;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+
+                SidebarHeading {
+                    text: "Stats";
+                }
+
+                SidebarEntry {
+                    section: Section.user-stats;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.server-stats: SidebarEntry {
+                    section: Section.server-stats;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+            }
+        }
+
+        // Not saved yet: the theme starts from the system's on every launch.
+        Button {
+            text: Palette.color-scheme == ColorScheme.dark ? "Light theme" : "Dark theme";
+            clicked => {
+                Palette.color-scheme = Palette.color-scheme == ColorScheme.dark ? ColorScheme.light : ColorScheme.dark;
+            }
+        }
+    }
+}
