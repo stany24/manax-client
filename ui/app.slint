@@ -1,0 +1,120 @@
+import { LoginView } from "login.slint";
+import { SeriesView } from "series.slint";
+import { ChaptersView } from "chapters.slint";
+import { ReaderView } from "reader.slint";
+import { CardMetrics, ChapterItem, PageSlot, Screen, SerieCard, SerieRow } from "types.slint";
+
+export { CardMetrics, ChapterItem, PageSlot, Screen, SerieCard, SerieRow }
+
+// The screens stay alive when hidden, so the series list keeps its scroll position.
+export component AppWindow inherits Window {
+    title: "Manax";
+    preferred-width: 1200px;
+    preferred-height: 800px;
+
+    in-out property <Screen> screen: Screen.login;
+
+    in-out property <string> address: "http://localhost:5246";
+    in-out property <string> username;
+    in-out property <string> password;
+    in property <string> login-error;
+    in property <bool> login-busy;
+    callback login();
+
+    in property <[SerieRow]> serie-rows;
+    in property <string> series-status;
+    callback series-columns-changed(int);
+    callback series-viewport-changed(length, length);
+    callback open-serie(int);
+
+    in property <string> serie-title;
+    in property <string> chapters-status;
+    in property <[ChapterItem]> chapters;
+    callback chapters-back();
+    callback open-chapter(int);
+
+    in property <[PageSlot]> reader-pages;
+    in property <length> reader-content-height;
+    in property <string> reader-title;
+    in property <string> reader-position;
+    in property <bool> reader-has-previous;
+    in property <bool> reader-has-next;
+    in-out property <length> reader-viewport-y;
+    callback reader-back();
+    callback reader-previous();
+    callback reader-next();
+    callback reader-viewport-changed(length, length, length);
+
+    out property <int> series-columns: series.columns;
+    out property <length> series-row-height: series.row-height;
+    out property <length> reader-fallback-width: root.width;
+
+    changed screen => {
+        if self.screen == Screen.reader {
+            reader.focus-pages();
+        }
+    }
+
+    LoginView {
+        visible: root.screen == Screen.login;
+        address <=> root.address;
+        username <=> root.username;
+        password <=> root.password;
+        error: root.login-error;
+        busy: root.login-busy;
+        login => {
+            root.login();
+        }
+    }
+
+    series := SeriesView {
+        visible: root.screen == Screen.series;
+        rows: root.serie-rows;
+        status: root.series-status;
+        columns-changed(columns) => {
+            root.series-columns-changed(columns);
+        }
+        viewport-changed(y, height) => {
+            root.series-viewport-changed(y, height);
+        }
+        open-serie(id) => {
+            root.open-serie(id);
+        }
+    }
+
+    ChaptersView {
+        visible: root.screen == Screen.chapters;
+        title: root.serie-title;
+        status: root.chapters-status;
+        chapters: root.chapters;
+        back => {
+            root.chapters-back();
+        }
+        open-chapter(index) => {
+            root.open-chapter(index);
+        }
+    }
+
+    reader := ReaderView {
+        visible: root.screen == Screen.reader;
+        pages: root.reader-pages;
+        content-height: root.reader-content-height;
+        title: root.reader-title;
+        position: root.reader-position;
+        has-previous: root.reader-has-previous;
+        has-next: root.reader-has-next;
+        viewport-y <=> root.reader-viewport-y;
+        back => {
+            root.reader-back();
+        }
+        previous-chapter => {
+            root.reader-previous();
+        }
+        next-chapter => {
+            root.reader-next();
+        }
+        viewport-changed(y, width, height) => {
+            root.reader-viewport-changed(y, width, height);
+        }
+    }
+}

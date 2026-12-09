@@ -1,0 +1,34 @@
+export enum Screen { login, series, chapters, reader }
+
+export struct SerieCard {
+    id: int,
+    title: string,
+    chapter-count: int,
+    poster: image,
+}
+
+export struct SerieRow {
+    cards: [SerieCard],
+}
+
+export struct ChapterItem {
+    number: int,
+    title: string,
+    pages: int,
+}
+
+/// A page of the reader, placed in the scrolled content; `image` is empty until loaded.
+export struct PageSlot {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    image: image,
+}
+
+export global CardMetrics {
+    out property <length> width: 160px;
+    out property <length> poster-height: 240px;
+    out property <length> height: 284px;
+    out property <length> spacing: 16px;
+}

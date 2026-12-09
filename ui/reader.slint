@@ -1,0 +1,119 @@
+import { Button, ScrollView } from "std-widgets.slint";
+import { PageSlot } from "types.slint";
+
+/// The continuous (vertical) reader. Every page has its final place from the start; the images come in later.
+export component ReaderView inherits Rectangle {
+    in property <[PageSlot]> pages;
+    in property <length> content-height;
+    in property <string> title;
+    in property <string> position;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    in-out property <length> viewport-y <=> scroll.content-y;
+    callback back();
+    callback previous-chapter();
+    callback next-chapter();
+    callback viewport-changed(length, length, length);
+
+    background: #111;
+
+    function scroll-by(distance: length) {
+        scroll.content-y = min(0px, max(scroll.visible-height - root.content-height, scroll.content-y - distance));
+    }
+
+    public function focus-pages() {
+        keys.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.PageDown || event.text == " " {
+                root.scroll-by(scroll.visible-height * 0.9);
+                return accept;
+            }
+            if event.text == Key.PageUp {
+                root.scroll-by(-scroll.visible-height * 0.9);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.scroll-by(80px);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.scroll-by(-80px);
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 6px;
+                spacing: 8px;
+                Button {
+                    text: "Back";
+                    clicked => {
+                        root.back();
+                    }
+                }
+
+                Text {
+                    text: root.title;
+                    color: white;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.position;
+                    color: white;
+                    vertical-alignment: center;
+                }
+
+                Button {
+                    text: "Previous";
+                    enabled: root.has-previous;
+                    clicked => {
+                        root.previous-chapter();
+                    }
+                }
+
+                Button {
+                    text: "Next";
+                    enabled: root.has-next;
+                    clicked => {
+                        root.next-chapter();
+                    }
+                }
+            }
+
+            scroll := ScrollView {
+                content-width: self.visible-width;
+                content-height: root.content-height;
+                changed content-y => {
+                    root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+                }
+                changed visible-width => {
+                    root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+                }
+                changed visible-height => {
+                    root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+                }
+
+                for page in root.pages: Rectangle {
+                    x: page.x;
+                    y: page.y;
+                    width: page.width;
+                    height: page.height;
+                    background: #1c1c1c;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: page.image;
+                    }
+                }
+            }
+        }
+    }
+}

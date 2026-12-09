@@ -1,0 +1,60 @@
+import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
+
+export component LoginView inherits Rectangle {
+    in-out property <string> address;
+    in-out property <string> username;
+    in-out property <string> password;
+    in property <string> error;
+    in property <bool> busy;
+    callback login();
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            VerticalBox {
+                width: 360px;
+                Text {
+                    text: "Manax";
+                    font-size: 28px;
+                    horizontal-alignment: center;
+                }
+
+                LineEdit {
+                    placeholder-text: "Server address";
+                    text <=> root.address;
+                }
+
+                LineEdit {
+                    placeholder-text: "Username";
+                    text <=> root.username;
+                }
+
+                LineEdit {
+                    placeholder-text: "Password";
+                    input-type: InputType.password;
+                    text <=> root.password;
+                    accepted => {
+                        root.login();
+                    }
+                }
+
+                Button {
+                    text: root.busy ? "Signing in…" : "Sign in";
+                    enabled: !root.busy;
+                    primary: true;
+                    clicked => {
+                        root.login();
+                    }
+                }
+
+                Text {
+                    text: root.error;
+                    color: #e5484d;
+                    wrap: word-wrap;
+                    visible: root.error != "";
+                }
+            }
+        }
+    }
+}

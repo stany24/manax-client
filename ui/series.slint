@@ -1,0 +1,92 @@
+import { ListView } from "std-widgets.slint";
+import { CardMetrics, SerieCard, SerieRow } from "types.slint";
+
+component SerieCardView inherits Rectangle {
+    in property <SerieCard> card;
+    callback clicked();
+
+    width: CardMetrics.width;
+    height: CardMetrics.height;
+
+    VerticalLayout {
+        spacing: 4px;
+        Rectangle {
+            height: CardMetrics.poster-height;
+            background: #8882;
+            border-radius: 6px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.card.poster;
+                image-fit: cover;
+            }
+        }
+
+        Text {
+            text: root.card.title;
+            overflow: elide;
+            font-size: 13px;
+        }
+
+        Text {
+            text: "\{root.card.chapter-count} chapters";
+            font-size: 11px;
+            opacity: 0.6;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// A grid of series, virtualized by rows: only the rows on screen exist.
+export component SeriesView inherits Rectangle {
+    in property <[SerieRow]> rows;
+    in property <string> status;
+    out property <int> columns: max(1, floor((list.visible-width - CardMetrics.spacing) / (CardMetrics.width + CardMetrics.spacing)));
+    out property <length> row-height: CardMetrics.height + CardMetrics.spacing;
+    callback open-serie(int);
+    callback columns-changed(int);
+    callback viewport-changed(length, length);
+
+    changed columns => {
+        root.columns-changed(self.columns);
+    }
+
+    VerticalLayout {
+        if root.status != "": Text {
+            text: root.status;
+            horizontal-alignment: center;
+            height: 32px;
+            vertical-alignment: center;
+        }
+
+        list := ListView {
+            changed content-y => {
+                root.viewport-changed(-self.content-y, self.visible-height);
+            }
+            changed visible-height => {
+                root.viewport-changed(-self.content-y, self.visible-height);
+            }
+
+            for row in root.rows: HorizontalLayout {
+                height: root.row-height;
+                padding-left: CardMetrics.spacing;
+                padding-top: CardMetrics.spacing;
+                spacing: CardMetrics.spacing;
+                alignment: start;
+                for card in row.cards: SerieCardView {
+                    card: card;
+                    clicked => {
+                        root.open-serie(card.id);
+                    }
+                }
+            }
+        }
+    }
+}

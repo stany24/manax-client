@@ -1,0 +1,24 @@
+[package]
+name = "manax-client"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fast_image_resize = "6.2.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+manax-library = { version = "0.1.0", path = "../manax-library" }
+slint = "1.19.1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+# Decoding and resizing are far too slow unoptimized: dependencies are built optimized even in debug.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

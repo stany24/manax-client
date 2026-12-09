@@ -1,0 +1,74 @@
+import { Button, ListView } from "std-widgets.slint";
+import { ChapterItem } from "types.slint";
+
+export component ChaptersView inherits Rectangle {
+    in property <string> title;
+    in property <string> status;
+    in property <[ChapterItem]> chapters;
+    callback back();
+    callback open-chapter(int);
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 12px;
+            Button {
+                text: "Back";
+                clicked => {
+                    root.back();
+                }
+            }
+
+            Text {
+                text: root.title;
+                font-size: 20px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        if root.status != "": Text {
+            text: root.status;
+            horizontal-alignment: center;
+            height: 32px;
+            vertical-alignment: center;
+        }
+
+        ListView {
+            for chapter[index] in root.chapters: Rectangle {
+                height: 40px;
+                background: touch.has-hover ? #8882 : transparent;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 16px;
+                    Text {
+                        text: "Chapter \{chapter.number}";
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: chapter.title;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        opacity: 0.7;
+                    }
+
+                    Text {
+                        text: "\{chapter.pages} pages";
+                        vertical-alignment: center;
+                        opacity: 0.6;
+                    }
+                }
+
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.open-chapter(index);
+                    }
+                }
+            }
+        }
+    }
+}
