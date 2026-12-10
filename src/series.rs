@@ -12,10 +12,8 @@ use manax_library::api::ApiError;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
-use crate::chapters::ChaptersPage;
 use crate::filter::Filter;
 use crate::images::{Pixels, decode_to_cover};
-use crate::navigation::Page;
 use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
 use crate::{AppWindow, CardMetrics, SerieCard, SerieRow};
@@ -234,17 +232,6 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             state.height = height;
         }
         update_visible(&app, &page);
-    });
-
-    let weak = Rc::downgrade(app);
-    window.on_open_serie(move |id| {
-        // Also from the cards of the recent tab.
-        let Some(app) = weak.upgrade() else { return };
-        let id = id as i64;
-        let Some(title) = app.store().serie(id).map(|serie| serie.title.clone()) else {
-            return;
-        };
-        app.open_page(Page::Chapters(ChaptersPage::new(&app, id, title)));
     });
 }
 

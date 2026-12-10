@@ -1,5 +1,6 @@
 //! The data of the server the client keeps, one cache per domain, like the C# sources: series, the chapters of each
-//! serie, the reads of each serie, and the catalogs (libraries, tags, persons and person roles). Each is loaded
+//! serie, the reads and volumes of each serie, the optional features, and the catalogs (libraries, tags, persons and
+//! person roles). Each is loaded
 //! lazily, once, and then follows the push channel's events; the pages subscribe and patch their own view models on
 //! each [`Change`].
 //!
@@ -17,6 +18,7 @@ use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::ChapterDto;
+use manax_library::dto::feature::{Feature, FeatureType};
 use manax_library::dto::library::LibraryDto;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonDto;
@@ -24,6 +26,7 @@ use manax_library::dto::person_role::PersonRoleDto;
 use manax_library::dto::read::ReadDto;
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::tag::TagDto;
+use manax_library::dto::volume::VolumeDto;
 use manax_library::notification::Notification;
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
@@ -56,6 +59,11 @@ pub enum Change {
     Serie(i64),
     SerieRemoved(i64),
     Poster(i64),
+    Banner(i64),
+    /// The volumes of this serie are loaded or changed.
+    Volumes(i64),
+    /// The features are loaded or changed.
+    Features,
     /// The chapters of this serie are loaded or changed.
     Chapters(i64),
     /// The serie and the key of the error.
@@ -124,6 +132,12 @@ pub struct Caches {
     chapters_loading: HashSet<i64>,
     /// The serie of each chapter in `chapters`.
     chapter_series: HashMap<i64, i64>,
+    /// By serie, by first chapter.
+    volumes: HashMap<i64, Rc<[VolumeDto]>>,
+    volumes_loading: HashSet<i64>,
+    /// None until loaded.
+    features: Option<HashMap<FeatureType, bool>>,
+    features_loading: bool,
     libraries: Catalog<LibraryDto>,
     tags: Catalog<TagDto>,
     persons: Catalog<PersonDto>,
@@ -172,9 +186,36 @@ impl Caches {
                     }
                 }
                 self.reads_loaded.remove(&id);
+                self.volumes.remove(&id);
                 vec![Change::SerieRemoved(id)]
             }
             Notification::PosterUpdated(id) => vec![Change::Poster(id)],
+            Notification::BannerUpdated(id) => vec![Change::Banner(id)],
+            Notification::VolumeCreated(volume) | Notification::VolumeUpdated(volume) => {
+                let serie_id = volume.serie_id;
+                // Not loaded: it comes with the load.
+                let Some(volumes) = self.volumes.get(&serie_id) else {
+                    return Vec::new();
+                };
+                let mut volumes: Vec<VolumeDto> = volumes.iter().filter(|v| v.id != volume.id).cloned().collect();
+                volumes.push(volume);
+                self.volumes_loaded(serie_id, volumes);
+                vec![Change::Volumes(serie_id)]
+            }
+            Notification::VolumeDeleted(id) => {
+                let Some((&serie_id, volumes)) = self.volumes.iter().find(|(_, v)| v.iter().any(|v| v.id == id)) else {
+                    return Vec::new();
+                };
+                let volumes = volumes.iter().filter(|v| v.id != id).cloned().collect();
+                self.volumes_loaded(serie_id, volumes);
+                vec![Change::Volumes(serie_id)]
+            }
+            Notification::FeatureModified(feature) => {
+                if let Some(features) = &mut self.features {
+                    features.insert(feature.key, feature.value);
+                }
+                vec![Change::Features]
+            }
             Notification::ChapterAdded(chapter) | Notification::ChapterUpdated(chapter) => {
                 let serie_id = chapter.serie_id;
                 let Some(chapters) = self.chapters.get(&serie_id) else {
@@ -255,6 +296,22 @@ impl Caches {
             self.chapter_series.insert(chapter.id, serie_id);
         }
         self.chapters.insert(serie_id, chapters.into());
+    }
+
+    fn volumes_loaded(&mut self, serie_id: i64, mut volumes: Vec<VolumeDto>) {
+        self.volumes_loading.remove(&serie_id);
+        volumes.sort_by_key(|volume| volume.start_index);
+        self.volumes.insert(serie_id, volumes.into());
+    }
+
+    fn features_loaded(&mut self, features: Vec<Feature>) {
+        self.features_loading = false;
+        self.features = Some(
+            features
+                .into_iter()
+                .map(|feature| (feature.key, feature.value))
+                .collect(),
+        );
     }
 
     fn reads_loaded(&mut self, reads: Vec<ReadDto>) {
@@ -441,9 +498,89 @@ impl Store {
         self.caches.borrow().chapters.get(&serie_id).cloned()
     }
 
-    #[allow(dead_code, reason = "no page shows reads yet")]
     pub fn read(&self, chapter_id: i64) -> Option<ReadDto> {
         self.caches.borrow().reads.get(&chapter_id).cloned()
+    }
+
+    /// The volumes of a serie by first chapter, once loaded.
+    pub fn volumes(&self, serie_id: i64) -> Option<Rc<[VolumeDto]>> {
+        self.caches.borrow().volumes.get(&serie_id).cloned()
+    }
+
+    /// Off until the features are loaded.
+    pub fn feature(&self, feature: FeatureType) -> bool {
+        let caches = self.caches.borrow();
+        caches
+            .features
+            .as_ref()
+            .is_some_and(|features| features.get(&feature) == Some(&true))
+    }
+
+    /// Loads the volumes of a serie unless they are loaded or loading, when the user may read them; `Volumes` follows.
+    /// A failure is logged; asking again tries again.
+    pub fn ensure_volumes(&self, app: &Rc<App>, serie_id: i64) {
+        if !self.can(Permission::ReadVolumes) {
+            return;
+        }
+        let Some(api) = app.api() else { return };
+        let generation = {
+            let mut caches = self.caches.borrow_mut();
+            if caches.volumes.contains_key(&serie_id) || !caches.volumes_loading.insert(serie_id) {
+                return;
+            }
+            caches.generation
+        };
+        let app = app.clone();
+        App::spawn(async move {
+            let result = background(async move { api.serie_volumes(serie_id).await }).await;
+            let store = app.store();
+            if store.caches.borrow().generation != generation {
+                return;
+            }
+            match result {
+                Ok(volumes) => {
+                    store.caches.borrow_mut().volumes_loaded(serie_id, volumes);
+                    store.dispatch(&app, &[Change::Volumes(serie_id)]);
+                }
+                Err(error) => {
+                    store.caches.borrow_mut().volumes_loading.remove(&serie_id);
+                    app.failed(&error);
+                }
+            }
+        });
+    }
+
+    /// Loads the features unless they are loaded or loading, when the user may read them; `Features` follows.
+    pub fn ensure_features(&self, app: &Rc<App>) {
+        if !self.can(Permission::ReadFeatures) {
+            return;
+        }
+        let Some(api) = app.api() else { return };
+        let generation = {
+            let mut caches = self.caches.borrow_mut();
+            if caches.features.is_some() || std::mem::replace(&mut caches.features_loading, true) {
+                return;
+            }
+            caches.generation
+        };
+        let app = app.clone();
+        App::spawn(async move {
+            let result = background(async move { api.features().await }).await;
+            let store = app.store();
+            if store.caches.borrow().generation != generation {
+                return;
+            }
+            match result {
+                Ok(features) => {
+                    store.caches.borrow_mut().features_loaded(features);
+                    store.dispatch(&app, &[Change::Features]);
+                }
+                Err(error) => {
+                    store.caches.borrow_mut().features_loading = false;
+                    app.failed(&error);
+                }
+            }
+        });
     }
 
     /// Loads the series unless they are loaded or loading; `SeriesLoaded` or `SeriesFailed` follows.
@@ -627,6 +764,7 @@ mod tests {
     use manax_library::dto::chapter::ChapterDto;
     use manax_library::dto::read::ReadDto;
     use manax_library::dto::serie::SerieDto;
+    use manax_library::dto::volume::VolumeDto;
     use manax_library::notification::Notification;
 
     use super::{Caches, Change, Domain, Series};
@@ -732,6 +870,31 @@ mod tests {
         assert_eq!(caches.reads[&11].page, 3);
         assert_eq!(caches.apply(Notification::ReadDeleted(11)), [Change::Read(11)]);
         assert!(caches.reads.is_empty());
+    }
+
+    #[test]
+    fn volumes_follow_the_events() {
+        let volume = |id: i64, start: u32| VolumeDto {
+            id,
+            serie_id: 1,
+            start_index: start,
+            end_index: start,
+            title: String::new(),
+        };
+        let ids = |caches: &Caches| caches.volumes[&1].iter().map(|v| v.id).collect::<Vec<_>>();
+        let mut caches = Caches::default();
+        assert!(caches.apply(Notification::VolumeCreated(volume(1, 1))).is_empty());
+
+        caches.volumes_loaded(1, vec![volume(2, 5)]);
+        assert_eq!(
+            caches.apply(Notification::VolumeCreated(volume(1, 1))),
+            [Change::Volumes(1)]
+        );
+        assert_eq!(ids(&caches), [1, 2]);
+        caches.apply(Notification::VolumeUpdated(volume(1, 9)));
+        assert_eq!(ids(&caches), [2, 1]);
+        assert_eq!(caches.apply(Notification::VolumeDeleted(2)), [Change::Volumes(1)]);
+        assert_eq!(ids(&caches), [1]);
     }
 
     #[test]

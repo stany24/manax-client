@@ -1,34 +1,7 @@
 import { Palette, ProgressIndicator, ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { ContinueCard, RecentCard } from "types.slint";
-
-component Chip inherits Rectangle {
-    border-radius: 8px;
-    background: #8882;
-
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        padding-top: 4px;
-        padding-bottom: 4px;
-        spacing: 6px;
-        @children
-    }
-}
-
-component Poster inherits Rectangle {
-    in property <image> source;
-    background: #8882;
-    border-radius: 8px;
-    clip: true;
-
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.source;
-        image-fit: cover;
-    }
-}
+import { Chip, Poster } from "widgets.slint";
 
 component Heading inherits Text {
     font-size: 18px;

@@ -1,6 +1,6 @@
-export enum Screen { login, browse, chapters, reader, placeholder }
+export enum Screen { login, browse, serie, reader, placeholder }
 
-/// The sidebar entries. `none` for the pages that have none (chapters, reader).
+/// The sidebar entries. `none` for the pages that have none (serie, reader).
 export enum Section { none, home, issues, users, ranks, tags, upload, persons, server-settings, app-settings, user-stats, server-stats }
 
 /// Which permission-gated sidebar entries the user can see.
@@ -76,10 +76,39 @@ export struct ContinueCard {
     progress: float,
 }
 
-export struct ChapterItem {
+/// An alternative title of a serie.
+export struct OtherTitle {
+    name: string,
+    language: string,
+}
+
+/// A related or similar serie.
+export struct LinkedCard {
+    id: int,
+    title: string,
+    poster: image,
+    // `SerieRelationType`, -1 for a similar serie.
+    relation: int,
+}
+
+export enum SerieRowKind { hero, tabs, status, volume, no-volume, chapter, persons, relations, similar }
+
+/// A row of the serie page; each kind uses some of the fields.
+export struct SeriePageRow {
+    kind: SerieRowKind,
+    // The chapter or volume; of the chapter below for `no-volume`.
+    id: int,
     number: int,
+    // A chapter or volume title; a key of `Texts` for `status`.
     title: string,
     pages: int,
+    // The chapter range of a volume.
+    first: int,
+    last: int,
+    // 0 not read, 1 started, 2 finished.
+    read: int,
+    // The page reached, from 1.
+    page: int,
 }
 
 /// A page of the reader, placed in the scrolled content; `image` is empty until loaded.

@@ -432,5 +432,50 @@ msgstr "Aucune personne disponible"
 msgid "Recently added series"
 msgstr "Séries récemment ajoutées"
 
+msgid "Chapters"
+msgstr "Chapitres"
+
+msgid "Related series"
+msgstr "Séries liées"
+
+msgid "Similar series"
+msgstr "Séries similaires"
+
+msgid "Prequel"
+msgstr "Préquelle"
+
+msgid "Sequel"
+msgstr "Suite"
+
+msgid "Side story"
+msgstr "Histoire parallèle"
+
+msgid "Main story"
+msgstr "Histoire principale"
+
+msgid "Spin-off"
+msgstr "Spin-off"
+
+msgid "Chapters {}–{}"
+msgstr "Chapitres {}–{}"
+
+msgid "No volume"
+msgstr "Sans volume"
+
+msgid "Mark as read"
+msgstr "Marquer comme lu"
+
+msgid "Mark as unread"
+msgstr "Marquer comme non lu"
+
+msgid "Mark previous chapters as read"
+msgstr "Marquer les chapitres précédents comme lus"
+
+msgid "Read"
+msgstr "Lu"
+
+msgid "Not read"
+msgstr "Non lu"
+
 msgid "Continue reading"
 msgstr "Reprendre la lecture"
