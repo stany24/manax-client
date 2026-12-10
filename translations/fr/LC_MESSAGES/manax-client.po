@@ -569,3 +569,265 @@ msgstr "Nouvelle"
 msgctxt "default last name"
 msgid "Person"
 msgstr "Personne"
+
+msgctxt "permission"
+msgid "Read permissions"
+msgstr "Voir les permissions"
+
+msgctxt "permission"
+msgid "Write permissions"
+msgstr "Modifier les permissions"
+
+msgctxt "permission"
+msgid "Read series"
+msgstr "Voir les séries"
+
+msgctxt "permission"
+msgid "Write series"
+msgstr "Modifier les séries"
+
+msgctxt "permission"
+msgid "Delete series"
+msgstr "Supprimer les séries"
+
+msgctxt "permission"
+msgid "Read chapters"
+msgstr "Lire les chapitres"
+
+msgctxt "permission"
+msgid "Upload chapters"
+msgstr "Téléverser des chapitres"
+
+msgctxt "permission"
+msgid "Delete chapters"
+msgstr "Supprimer les chapitres"
+
+msgctxt "permission"
+msgid "Read users"
+msgstr "Voir les utilisateurs"
+
+msgctxt "permission"
+msgid "Write users"
+msgstr "Modifier les utilisateurs"
+
+msgctxt "permission"
+msgid "Delete users"
+msgstr "Supprimer les utilisateurs"
+
+msgctxt "permission"
+msgid "Reset passwords"
+msgstr "Réinitialiser les mots de passe"
+
+msgctxt "permission"
+msgid "Read all issues"
+msgstr "Voir tous les problèmes"
+
+msgctxt "permission"
+msgid "Write issues"
+msgstr "Signaler des problèmes"
+
+msgctxt "permission"
+msgid "Delete issues"
+msgstr "Supprimer les problèmes"
+
+msgctxt "permission"
+msgid "Read ranks"
+msgstr "Voir les rangs"
+
+msgctxt "permission"
+msgid "Write ranks"
+msgstr "Modifier les rangs"
+
+msgctxt "permission"
+msgid "Delete ranks"
+msgstr "Supprimer les rangs"
+
+msgctxt "permission"
+msgid "Set my rank"
+msgstr "Choisir mon rang"
+
+msgctxt "permission"
+msgid "Read server settings"
+msgstr "Voir les paramètres du serveur"
+
+msgctxt "permission"
+msgid "Write server settings"
+msgstr "Modifier les paramètres du serveur"
+
+msgctxt "permission"
+msgid "Read server stats"
+msgstr "Voir les statistiques du serveur"
+
+msgctxt "permission"
+msgid "Read my stats"
+msgstr "Voir mes statistiques"
+
+msgctxt "permission"
+msgid "Read save points"
+msgstr "Voir les points de sauvegarde"
+
+msgctxt "permission"
+msgid "Write save points"
+msgstr "Modifier les points de sauvegarde"
+
+msgctxt "permission"
+msgid "Read libraries"
+msgstr "Voir les bibliothèques"
+
+msgctxt "permission"
+msgid "Write libraries"
+msgstr "Modifier les bibliothèques"
+
+msgctxt "permission"
+msgid "Delete libraries"
+msgstr "Supprimer les bibliothèques"
+
+msgctxt "permission"
+msgid "Write chapter reads"
+msgstr "Enregistrer la lecture des chapitres"
+
+msgctxt "permission"
+msgid "Read chapter reads"
+msgstr "Voir la lecture des chapitres"
+
+msgctxt "permission"
+msgid "Read tags"
+msgstr "Voir les étiquettes"
+
+msgctxt "permission"
+msgid "Write tags"
+msgstr "Modifier les étiquettes"
+
+msgctxt "permission"
+msgid "Delete tags"
+msgstr "Supprimer les étiquettes"
+
+msgctxt "permission"
+msgid "Read features"
+msgstr "Voir les fonctionnalités"
+
+msgctxt "permission"
+msgid "Write features"
+msgstr "Modifier les fonctionnalités"
+
+msgctxt "permission"
+msgid "Read people"
+msgstr "Voir les personnes"
+
+msgctxt "permission"
+msgid "Write people"
+msgstr "Modifier les personnes"
+
+msgctxt "permission"
+msgid "Delete people"
+msgstr "Supprimer les personnes"
+
+msgctxt "permission"
+msgid "Write person roles"
+msgstr "Modifier les rôles de personne"
+
+msgctxt "permission"
+msgid "Delete person roles"
+msgstr "Supprimer les rôles de personne"
+
+msgctxt "permission"
+msgid "Read age ratings"
+msgstr "Voir les classifications d’âge"
+
+msgctxt "permission"
+msgid "Write age ratings"
+msgstr "Modifier les classifications d’âge"
+
+msgctxt "permission"
+msgid "Delete age ratings"
+msgstr "Supprimer les classifications d’âge"
+
+msgctxt "permission"
+msgid "Read volumes"
+msgstr "Voir les volumes"
+
+msgctxt "permission"
+msgid "Write volumes"
+msgstr "Modifier les volumes"
+
+msgctxt "permission"
+msgid "Delete volumes"
+msgstr "Supprimer les volumes"
+
+msgctxt "permission"
+msgid "Read my categories"
+msgstr "Voir mes catégories"
+
+msgctxt "permission"
+msgid "Write my categories"
+msgstr "Modifier mes catégories"
+
+msgctxt "role"
+msgid "Owner"
+msgstr "Propriétaire"
+
+msgctxt "role"
+msgid "Administrator"
+msgstr "Administrateur"
+
+msgctxt "role"
+msgid "User"
+msgstr "Utilisateur"
+
+msgctxt "permission group"
+msgid "Read"
+msgstr "Lecture"
+
+msgctxt "permission group"
+msgid "Write"
+msgstr "Écriture"
+
+msgctxt "permission group"
+msgid "Delete"
+msgstr "Suppression"
+
+msgctxt "permission group"
+msgid "Others"
+msgstr "Autres"
+
+msgid "New user"
+msgstr "Nouvel utilisateur"
+
+msgid "User"
+msgstr "Utilisateur"
+
+msgid "Permissions"
+msgstr "Permissions"
+
+msgid "Delete this user?"
+msgstr "Supprimer cet utilisateur ?"
+
+msgid "At least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Au moins 14 caractères, avec une majuscule, une minuscule et un chiffre ou un symbole."
+
+msgid "Role"
+msgstr "Rôle"
+
+msgid "Reset password"
+msgstr "Réinitialiser le mot de passe"
+
+msgid "New password"
+msgstr "Nouveau mot de passe"
+
+msgid "Change password"
+msgstr "Changer le mot de passe"
+
+msgid "Current password"
+msgstr "Mot de passe actuel"
+
+msgid "Confirm the new password"
+msgstr "Confirmez le nouveau mot de passe"
+
+msgid "The passwords do not match."
+msgstr "Les mots de passe ne correspondent pas."
+
+msgid "Password changed."
+msgstr "Mot de passe modifié."
+
+msgid "No users yet."
+msgstr "Aucun utilisateur pour l'instant."

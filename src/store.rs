@@ -26,6 +26,7 @@ use manax_library::dto::person_role::PersonRoleDto;
 use manax_library::dto::read::ReadDto;
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::tag::TagDto;
+use manax_library::dto::user::UserDto;
 use manax_library::dto::volume::VolumeDto;
 use manax_library::notification::Notification;
 use tokio::sync::{Semaphore, mpsc};
@@ -45,6 +46,7 @@ pub enum Domain {
     Tags,
     Persons,
     PersonRoles,
+    Users,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,6 +144,7 @@ pub struct Caches {
     tags: Catalog<TagDto>,
     persons: Catalog<PersonDto>,
     person_roles: Catalog<PersonRoleDto>,
+    users: Catalog<UserDto>,
     /// By chapter.
     reads: HashMap<i64, ReadDto>,
     /// Series whose reads are loaded or loading.
@@ -284,6 +287,14 @@ impl Caches {
                 self.person_roles.remove(id);
                 vec![Change::Catalog(Domain::PersonRoles)]
             }
+            Notification::UserCreated(user) | Notification::UserUpdated(user) => {
+                self.users.upsert(user.id, user);
+                vec![Change::Catalog(Domain::Users)]
+            }
+            Notification::UserDeleted(id) => {
+                self.users.remove(id);
+                vec![Change::Catalog(Domain::Users)]
+            }
             _ => Vec::new(),
         }
     }
@@ -384,6 +395,31 @@ impl Store {
 
     pub fn person_roles(&self) -> Option<Vec<Rc<PersonRoleDto>>> {
         self.caches.borrow().person_roles.values()
+    }
+
+    pub fn users(&self) -> Option<Vec<Rc<UserDto>>> {
+        self.caches.borrow().users.values()
+    }
+
+    /// Loads the users unless they are loaded or loading, when the user may read them; as `ensure_catalogs`.
+    pub fn ensure_users(&self, app: &Rc<App>) {
+        if !self.can(Permission::ReadUsers) {
+            return;
+        }
+        self.ensure_catalog(
+            app,
+            Domain::Users,
+            |c| &mut c.users,
+            |user| user.id,
+            |api| async move {
+                let ids = api.user_ids().await?;
+                fetch_each(ids, move |id| {
+                    let api = api.clone();
+                    async move { api.user(id).await }
+                })
+                .await
+            },
+        );
     }
 
     /// Loads each catalog unless it is loaded or loading; `Catalog` or `CatalogFailed` follows.

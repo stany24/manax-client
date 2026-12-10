@@ -1,0 +1,87 @@
+import { Button, LineEdit } from "std-widgets.slint";
+import { Texts } from "texts.slint";
+
+/// The password form of the signed-in user.
+export global AccountData {
+    in-out property <string> current;
+    in-out property <string> password;
+    in-out property <string> confirmation;
+    in property <bool> busy;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> failed;
+    callback change();
+}
+
+component PasswordField inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text <=> edit.text;
+
+    spacing: 4px;
+    Text {
+        text: root.label;
+    }
+
+    edit := LineEdit {
+        input-type: InputType.password;
+        accepted => {
+            AccountData.change();
+        }
+    }
+}
+
+export component SettingsView inherits Rectangle {
+    property <bool> mismatch: AccountData.confirmation != "" && AccountData.password != AccountData.confirmation;
+
+    VerticalLayout {
+        padding: 16px;
+        alignment: start;
+
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                width: 360px;
+                spacing: 8px;
+                Text {
+                    text: @tr("Change password");
+                    font-size: 18px;
+                    font-weight: 600;
+                }
+
+                PasswordField {
+                    label: @tr("Current password");
+                    text <=> AccountData.current;
+                }
+
+                PasswordField {
+                    label: @tr("New password");
+                    text <=> AccountData.password;
+                }
+
+                PasswordField {
+                    label: @tr("Confirm the new password");
+                    text <=> AccountData.confirmation;
+                }
+
+                if root.mismatch: Text {
+                    text: @tr("The passwords do not match.");
+                    color: #e53935;
+                }
+                if AccountData.status != "": Text {
+                    text: Texts.text(AccountData.status);
+                    color: AccountData.failed ? #e53935 : #43a047;
+                    wrap: word-wrap;
+                }
+
+                Button {
+                    text: @tr("Change password");
+                    primary: true;
+                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
+                    clicked => {
+                        AccountData.change();
+                    }
+                }
+            }
+        }
+    }
+}

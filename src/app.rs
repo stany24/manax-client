@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::user::{UserDto, UserRole};
 use slint::ComponentHandle;
 
 use crate::browse::BrowsePage;
@@ -13,7 +14,10 @@ use crate::navigation::Page;
 use crate::popup::Popup;
 use crate::runtime::background;
 use crate::store::{self, Store};
-use crate::{AppWindow, Screen, browse, language, person, persons, popup, reader, serie_page, series, sidebar, tags};
+use crate::{
+    AppWindow, Screen, account, browse, language, person, persons, popup, reader, serie_page, series, sidebar, tags,
+    users,
+};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
@@ -21,6 +25,8 @@ pub struct App {
     api: RefCell<Option<Arc<ManaxApi>>>,
     pub(crate) history: RefCell<History<Page>>,
     store: Store,
+    /// The signed-in user, as it was at sign-in.
+    user: RefCell<Option<UserDto>>,
     /// The popup on screen.
     pub(crate) popup: RefCell<Option<Rc<Popup>>>,
 }
@@ -32,6 +38,7 @@ impl App {
             api: RefCell::default(),
             history: RefCell::default(),
             store: Store::default(),
+            user: RefCell::default(),
             popup: RefCell::default(),
         });
         language::attach(window);
@@ -44,6 +51,8 @@ impl App {
         persons::attach(&app, window);
         person::attach(&app, window);
         popup::attach(&app, window);
+        users::attach(&app, window);
+        account::attach(&app, window);
         app
     }
 
@@ -58,6 +67,19 @@ impl App {
 
     pub fn api(&self) -> Option<Arc<ManaxApi>> {
         self.api.borrow().clone()
+    }
+
+    /// The role of the signed-in user; the one in the users once loaded, as it follows the changes.
+    pub fn role(&self) -> UserRole {
+        let user = self.user.borrow();
+        let Some(user) = user.as_ref() else {
+            return UserRole::User;
+        };
+        let users = self.store.users().unwrap_or_default();
+        users
+            .iter()
+            .find(|other| other.id == user.id)
+            .map_or(user.role, |other| other.role)
     }
 
     /// Runs a future on the UI thread, so it can touch the state between its awaits.
@@ -151,7 +173,7 @@ pub fn start(app: &Rc<App>) {
         match result {
             Ok(user) => {
                 tracing::info!(user = user.id, "session resumed");
-                signed_in(&app, api, &values.address, &user.username, true);
+                signed_in(&app, api, &values.address, user, true);
             }
             Err(error) => {
                 if error.is_authentication_lost() {
@@ -186,7 +208,7 @@ fn sign_out(app: &Rc<App>, everywhere: bool) {
 }
 
 /// Opens the session: remembers the address and username, and the session itself when `remember`.
-fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, username: &str, remember: bool) {
+fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, remember: bool) {
     let refresh_token = match api.refresh_token() {
         Some(token) if remember => token,
         _ => String::new(),
@@ -195,7 +217,7 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, username: &str, r
         &login_store::login_file(),
         &LoginValues {
             address: address.to_owned(),
-            username: username.to_owned(),
+            username: user.username.clone(),
             refresh_token,
         },
     );
@@ -203,6 +225,7 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, username: &str, r
         remember_session(&api);
     }
     *app.api.borrow_mut() = Some(api.clone());
+    *app.user.borrow_mut() = Some(user);
     app.window().set_password(Default::default());
     sidebar::load_permissions(app);
     store::listen(app, &api);
@@ -273,7 +296,7 @@ fn login(app: &Rc<App>) {
         match result {
             Ok(user) => {
                 tracing::info!(user = user.id, "signed in");
-                signed_in(&app, api, &address, &username, window.get_remember());
+                signed_in(&app, api, &address, user, window.get_remember());
             }
             Err(error) => window.set_login_error(error_key(&error).into()),
         }
