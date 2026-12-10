@@ -27,6 +27,11 @@ where
     runtime().spawn(future).await.expect("background task panicked")
 }
 
+/// Runs a future on the runtime without waiting for it.
+pub fn detach(future: impl Future<Output = ()> + Send + 'static) {
+    drop(runtime().spawn(future));
+}
+
 /// Runs CPU work (decoding, resizing) on the blocking pool.
 pub async fn compute<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
     tokio::task::spawn_blocking(work).await.expect("computation panicked")

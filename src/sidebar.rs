@@ -32,7 +32,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         // As in C#, an entry opens a new page each time, even the one already shown.
         let page = match section {
             Section::None => return,
-            Section::Home => Page::Series(SeriesPage::new()),
+            Section::Home => Page::Series(SeriesPage::new(&app)),
             section => Page::Placeholder(section),
         };
         app.open_page(page);
@@ -51,12 +51,18 @@ pub fn load_permissions(app: &Rc<App>) {
             return;
         }
         match result {
-            Ok(permissions) => app.window().set_sidebar_access(access(&permissions)),
+            Ok(permissions) => permissions_changed(&app, &permissions),
             Err(error) => {
                 app.failed(&error);
             }
         }
     });
+}
+
+/// Shows the entries the user's permissions open, and tells the store.
+pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
+    app.store().set_permissions(permissions);
+    app.window().set_sidebar_access(access(permissions));
 }
 
 /// The issues and ranks entries also hang on server features in C#; they count as enabled until features are read.

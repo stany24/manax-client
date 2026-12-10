@@ -11,6 +11,7 @@ use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
 use crate::runtime::background;
 use crate::series::SeriesPage;
+use crate::store::{self, Store};
 use crate::{AppWindow, Screen, chapters, language, reader, series, sidebar};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
@@ -18,6 +19,7 @@ pub struct App {
     window: slint::Weak<AppWindow>,
     api: RefCell<Option<Arc<ManaxApi>>>,
     pub(crate) history: RefCell<History<Page>>,
+    store: Store,
 }
 
 impl App {
@@ -26,6 +28,7 @@ impl App {
             window: window.as_weak(),
             api: RefCell::default(),
             history: RefCell::default(),
+            store: Store::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -37,6 +40,11 @@ impl App {
 
     pub fn window(&self) -> AppWindow {
         self.window.unwrap()
+    }
+
+    /// The server data of the session.
+    pub fn store(&self) -> &Store {
+        &self.store
     }
 
     pub fn api(&self) -> Option<Arc<ManaxApi>> {
@@ -65,6 +73,7 @@ impl App {
     fn end_session(self: &Rc<Self>, reason: &str) -> Option<Arc<ManaxApi>> {
         let api = self.api.borrow_mut().take()?;
         self.clear_history();
+        self.store.clear();
         let window = self.window();
         window.set_sidebar_access(Default::default());
         window.set_login_error(reason.into());
@@ -184,10 +193,11 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, username: &str, r
     if remember {
         remember_session(&api);
     }
-    *app.api.borrow_mut() = Some(api);
+    *app.api.borrow_mut() = Some(api.clone());
     app.window().set_password(Default::default());
     sidebar::load_permissions(app);
-    app.open_page(Page::Series(SeriesPage::new()));
+    store::listen(app, &api);
+    app.open_page(Page::Series(SeriesPage::new(app)));
 }
 
 /// Saves each refresh token the server hands out, which replaces the remembered one, and forgets the remembered
