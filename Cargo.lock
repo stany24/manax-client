@@ -2824,6 +2824,8 @@ dependencies = [
  "fast_image_resize",
  "image",
  "manax-library",
+ "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "tokio",

@@ -45,6 +45,8 @@ export component Sidebar inherits Rectangle {
     callback go-back();
     callback go-forward();
     callback open-section(Section);
+    callback sign-out();
+    callback sign-out-everywhere();
 
     width: 220px;
     background: Palette.alternate-background;
@@ -178,6 +180,20 @@ export component Sidebar inherits Rectangle {
                         root.open-section(self.section);
                     }
                 }
+            }
+        }
+
+        Button {
+            text: "Sign out";
+            clicked => {
+                root.sign-out();
+            }
+        }
+
+        Button {
+            text: "Sign out everywhere";
+            clicked => {
+                root.sign-out-everywhere();
             }
         }
 

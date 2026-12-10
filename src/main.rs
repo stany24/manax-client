@@ -2,6 +2,7 @@ mod app;
 mod chapters;
 mod history;
 mod images;
+mod login_store;
 mod logs;
 mod navigation;
 mod reader;
@@ -23,6 +24,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     let app = app::App::new(&window);
     app::wire(&app, &window);
+    app::start(&app);
     mouse_history_buttons(&app, &window);
     window.run()
 }
