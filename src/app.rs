@@ -15,8 +15,8 @@ use crate::popup::Popup;
 use crate::runtime::background;
 use crate::store::{self, Store};
 use crate::{
-    AppWindow, Screen, account, browse, language, person, persons, popup, reader, serie_page, series, sidebar, tags,
-    users,
+    AppWindow, Screen, account, browse, language, person, persons, popup, reader, serie_edit, serie_page, series,
+    sidebar, tags, users,
 };
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
@@ -29,6 +29,7 @@ pub struct App {
     user: RefCell<Option<UserDto>>,
     /// The popup on screen.
     pub(crate) popup: RefCell<Option<Rc<Popup>>>,
+    pub serie_edit: serie_edit::Slot,
 }
 
 impl App {
@@ -40,6 +41,7 @@ impl App {
             store: Store::default(),
             user: RefCell::default(),
             popup: RefCell::default(),
+            serie_edit: Default::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -51,6 +53,7 @@ impl App {
         persons::attach(&app, window);
         person::attach(&app, window);
         popup::attach(&app, window);
+        serie_edit::attach(&app, window);
         users::attach(&app, window);
         account::attach(&app, window);
         app

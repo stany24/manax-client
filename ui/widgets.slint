@@ -1,3 +1,4 @@
+import { Palette } from "std-widgets.slint";
 import { PersonData } from "person-data.slint";
 import { PersonChip } from "types.slint";
 
@@ -57,6 +58,32 @@ export component PersonTag inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             PersonData.open(root.person.id);
+        }
+    }
+}
+
+/// One value of a field, among several.
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    border-radius: 8px;
+    background: self.selected ? Palette.accent-background : #8882;
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: root.selected ? Palette.accent-foreground : Palette.foreground;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
         }
     }
 }

@@ -1,0 +1,521 @@
+import { Button, CheckBox, LineEdit, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { AgeOption, InverseRow, Pick, PickGroup, TitleRow, VolumeEditRow } from "types.slint";
+import { Texts } from "texts.slint";
+import { Choice, Chip, Poster } from "widgets.slint";
+
+/// The form editing a serie, filled by `src/serie_edit.rs`.
+export global SerieEditData {
+    in-out property <int> tab;
+    in-out property <string> title;
+    in-out property <string> description;
+    // `Status`.
+    in-out property <int> status;
+    in property <[AgeOption]> libraries;
+    // -1 for none.
+    in-out property <int> library;
+    in property <bool> show-age-rating;
+    in property <[AgeOption]> age-ratings;
+    in-out property <int> age-rating;
+    in-out property <bool> age-rating-manual;
+    in property <bool> show-tags;
+    in property <bool> show-related;
+    in property <bool> show-volumes;
+    in property <[PickGroup]> tags;
+    in property <[PickGroup]> persons;
+    in property <[PickGroup]> relations;
+    in property <[PickGroup]> similar;
+    in-out property <[TitleRow]> titles;
+    in-out property <[VolumeEditRow]> volumes;
+    // A key of `Texts`.
+    in property <string> volume-error;
+    in property <image> poster;
+    in property <image> banner;
+    in property <bool> uploading;
+    // A key of `Texts`.
+    in property <string> image-error;
+    // The field, 0 tags, 1 persons, 2 relations, 3 similar; the group in it.
+    callback search(int, int, string);
+    callback pick(int, int, int);
+    callback unpick(int, int, int);
+    callback add-title();
+    callback remove-title(int);
+    callback add-volume();
+    callback remove-volume(int);
+    callback replace-poster();
+    callback replace-banner();
+    // The relations whose inverse is asked, once the serie is saved.
+    in property <string> serie-title;
+    in-out property <[InverseRow]> inverses;
+}
+
+component Label inherits Text {
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+component Tokens inherits VerticalLayout {
+    in property <int> field;
+    in property <int> index;
+    in property <PickGroup> group;
+    in property <string> label;
+
+    spacing: 4px;
+    Label {
+        text: root.label;
+    }
+
+    if root.group.chosen.length > 0: FlexboxLayout {
+        spacing: 6px;
+        for pick in root.group.chosen: Chip {
+            if pick.color.alpha > 0: Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                background: pick.color;
+            }
+
+            Text {
+                text: pick.name;
+            }
+
+            Text {
+                text: "✕";
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        SerieEditData.unpick(root.field, root.index, pick.id);
+                    }
+                }
+            }
+        }
+    }
+
+    query := LineEdit {
+        placeholder-text: @tr("Search to add…");
+        edited(text) => {
+            SerieEditData.search(root.field, root.index, text);
+        }
+    }
+
+    if root.group.matches.length > 0: FlexboxLayout {
+        spacing: 6px;
+        for pick in root.group.matches: Choice {
+            text: pick.name;
+            clicked => {
+                query.text = "";
+                SerieEditData.pick(root.field, root.index, pick.id);
+            }
+        }
+    }
+}
+
+component Choices inherits VerticalLayout {
+    in property <string> label;
+
+    spacing: 4px;
+    Label {
+        text: root.label;
+    }
+
+    FlexboxLayout {
+        spacing: 6px;
+        @children
+    }
+}
+
+export component SerieEditForm inherits VerticalLayout {
+    callback edited();
+
+    spacing: 12px;
+
+    FlexboxLayout {
+        spacing: 6px;
+        Choice {
+            text: @tr("General");
+            selected: SerieEditData.tab == 0;
+            clicked => {
+                SerieEditData.tab = 0;
+            }
+        }
+
+        Choice {
+            text: @tr("People");
+            selected: SerieEditData.tab == 1;
+            clicked => {
+                SerieEditData.tab = 1;
+            }
+        }
+
+        Choice {
+            text: @tr("Alternative titles");
+            selected: SerieEditData.tab == 2;
+            clicked => {
+                SerieEditData.tab = 2;
+            }
+        }
+
+        if SerieEditData.show-related: Choice {
+            text: @tr("Relations");
+            selected: SerieEditData.tab == 3;
+            clicked => {
+                SerieEditData.tab = 3;
+            }
+        }
+        if SerieEditData.show-related: Choice {
+            text: @tr("Similar");
+            selected: SerieEditData.tab == 4;
+            clicked => {
+                SerieEditData.tab = 4;
+            }
+        }
+        if SerieEditData.show-volumes: Choice {
+            text: @tr("Volumes");
+            selected: SerieEditData.tab == 5;
+            clicked => {
+                SerieEditData.tab = 5;
+            }
+        }
+        Choice {
+            text: @tr("Images");
+            selected: SerieEditData.tab == 6;
+            clicked => {
+                SerieEditData.tab = 6;
+            }
+        }
+    }
+
+    if SerieEditData.tab == 0: VerticalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: @tr("Title");
+            }
+
+            LineEdit {
+                text <=> SerieEditData.title;
+                edited => {
+                    root.edited();
+                }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: @tr("Description");
+            }
+
+            TextEdit {
+                height: 120px;
+                wrap: word-wrap;
+                text <=> SerieEditData.description;
+            }
+        }
+
+        Choices {
+            label: @tr("Status");
+            for name[index] in [@tr("Ongoing"), @tr("Completed"), @tr("Hiatus"), @tr("Cancelled")]: Choice {
+                text: name;
+                selected: SerieEditData.status == index;
+                clicked => {
+                    SerieEditData.status = index;
+                }
+            }
+        }
+
+        if SerieEditData.libraries.length > 0: Choices {
+            label: @tr("Library");
+            for library in SerieEditData.libraries: Choice {
+                text: library.name;
+                selected: SerieEditData.library == library.id;
+                clicked => {
+                    SerieEditData.library = library.id;
+                }
+            }
+        }
+        if SerieEditData.show-age-rating: VerticalLayout {
+            spacing: 4px;
+            Label {
+                text: @tr("Age rating");
+            }
+
+            CheckBox {
+                text: @tr("Set by hand");
+                checked <=> SerieEditData.age-rating-manual;
+            }
+
+            FlexboxLayout {
+                spacing: 6px;
+                if SerieEditData.age-rating-manual: Choice {
+                    text: @tr("age rating" => "None");
+                    selected: SerieEditData.age-rating == -1;
+                    clicked => {
+                        SerieEditData.age-rating = -1;
+                    }
+                }
+                for rating in SerieEditData.age-ratings: Choice {
+                    text: rating.name;
+                    selected: SerieEditData.age-rating == rating.id;
+                    // Computed from the tags and library otherwise.
+                    opacity: SerieEditData.age-rating-manual ? 1 : 0.5;
+                    clicked => {
+                        if SerieEditData.age-rating-manual {
+                            SerieEditData.age-rating = rating.id;
+                        }
+                    }
+                }
+            }
+        }
+        if SerieEditData.show-tags: VerticalLayout {
+            for group[index] in SerieEditData.tags: Tokens {
+                field: 0;
+                index: index;
+                group: group;
+                label: @tr("Tags");
+            }
+        }
+    }
+    if SerieEditData.tab == 1: VerticalLayout {
+        spacing: 12px;
+        for group[index] in SerieEditData.persons: Tokens {
+            field: 1;
+            index: index;
+            group: group;
+            label: group.label;
+        }
+        if SerieEditData.persons.length == 0: Text {
+            text: @tr("No person roles.");
+            opacity: 0.7;
+        }
+    }
+    if SerieEditData.tab == 2: VerticalLayout {
+        spacing: 8px;
+        for row[index] in SerieEditData.titles: HorizontalLayout {
+            spacing: 6px;
+            LineEdit {
+                horizontal-stretch: 3;
+                text: row.name;
+                placeholder-text: @tr("Title");
+                edited(text) => {
+                    SerieEditData.titles[index].name = text;
+                }
+            }
+
+            LineEdit {
+                horizontal-stretch: 1;
+                text: row.language;
+                placeholder-text: @tr("Language");
+                edited(text) => {
+                    SerieEditData.titles[index].language = text;
+                }
+            }
+
+            Button {
+                text: "✕";
+                clicked => {
+                    SerieEditData.remove-title(index);
+                }
+            }
+        }
+        if SerieEditData.titles.length == 0: Text {
+            text: @tr("No alternative titles.");
+            opacity: 0.7;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Add a title");
+                clicked => {
+                    SerieEditData.add-title();
+                }
+            }
+        }
+    }
+    if SerieEditData.tab == 3: VerticalLayout {
+        spacing: 12px;
+        for group[index] in SerieEditData.relations: Tokens {
+            field: 2;
+            index: index;
+            group: group;
+            label: group.relation == 0 ? @tr("Prequel") : group.relation == 1 ? @tr("Sequel") : group.relation == 2 ? @tr("Side story") : group.relation == 3 ? @tr("Main story") : @tr("Spin-off");
+        }
+    }
+    if SerieEditData.tab == 4: VerticalLayout {
+        for group[index] in SerieEditData.similar: Tokens {
+            field: 3;
+            index: index;
+            group: group;
+            label: @tr("Similar series");
+        }
+    }
+    if SerieEditData.tab == 5: VerticalLayout {
+        spacing: 8px;
+        if SerieEditData.volume-error != "": Text {
+            text: Texts.text(SerieEditData.volume-error);
+            color: #e53935;
+            wrap: word-wrap;
+        }
+        if SerieEditData.volumes.length > 0: HorizontalLayout {
+            spacing: 6px;
+            Label {
+                horizontal-stretch: 1;
+                text: @tr("Title");
+            }
+
+            Label {
+                width: 90px;
+                text: @tr("First");
+            }
+
+            Label {
+                width: 90px;
+                text: @tr("Last");
+            }
+
+            Rectangle {
+                width: 40px;
+            }
+        }
+        for row[index] in SerieEditData.volumes: HorizontalLayout {
+            spacing: 6px;
+            LineEdit {
+                horizontal-stretch: 1;
+                text: row.title;
+                edited(text) => {
+                    SerieEditData.volumes[index].title = text;
+                }
+            }
+
+            LineEdit {
+                width: 90px;
+                input-type: InputType.number;
+                text: row.first;
+                edited(text) => {
+                    SerieEditData.volumes[index].first = text;
+                    root.edited();
+                }
+            }
+
+            LineEdit {
+                width: 90px;
+                input-type: InputType.number;
+                text: row.last;
+                edited(text) => {
+                    SerieEditData.volumes[index].last = text;
+                    root.edited();
+                }
+            }
+
+            Rectangle {
+                width: 40px;
+                if row.removable: Button {
+                    text: "✕";
+                    clicked => {
+                        SerieEditData.remove-volume(index);
+                    }
+                }
+            }
+        }
+        if SerieEditData.volumes.length == 0: Text {
+            text: @tr("No volumes.");
+            opacity: 0.7;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Add a volume");
+                clicked => {
+                    SerieEditData.add-volume();
+                }
+            }
+        }
+    }
+    if SerieEditData.tab == 6: VerticalLayout {
+        spacing: 8px;
+        Label {
+            text: @tr("Banner");
+        }
+
+        Poster {
+            height: 140px;
+            source: SerieEditData.banner;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Change the banner…");
+                enabled: !SerieEditData.uploading;
+                clicked => {
+                    SerieEditData.replace-banner();
+                }
+            }
+        }
+
+        Label {
+            text: @tr("Poster");
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Poster {
+                width: 130px;
+                height: 195px;
+                source: SerieEditData.poster;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Change the poster…");
+                enabled: !SerieEditData.uploading;
+                clicked => {
+                    SerieEditData.replace-poster();
+                }
+            }
+        }
+
+        // Images are saved as soon as they are chosen.
+        if SerieEditData.image-error != "": Text {
+            text: Texts.text(SerieEditData.image-error);
+            color: #e53935;
+            wrap: word-wrap;
+        }
+    }
+}
+
+/// Asked after a serie was saved with a relation that has two possible inverses.
+export component InverseForm inherits VerticalLayout {
+    spacing: 12px;
+    for row[index] in SerieEditData.inverses: Choices {
+        label: @tr("“{}” is the main story of “{}”. What is the latter for it?", row.title, SerieEditData.serie-title);
+        Choice {
+            text: @tr("Side story");
+            selected: row.choice == 2;
+            clicked => {
+                SerieEditData.inverses[index].choice = 2;
+            }
+        }
+
+        Choice {
+            text: @tr("Spin-off");
+            selected: row.choice == 4;
+            clicked => {
+                SerieEditData.inverses[index].choice = 4;
+            }
+        }
+
+        Choice {
+            text: @tr("age rating" => "None");
+            selected: row.choice == -1;
+            clicked => {
+                SerieEditData.inverses[index].choice = -1;
+            }
+        }
+    }
+}

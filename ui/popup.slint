@@ -2,6 +2,8 @@ import { Button, CheckBox, LineEdit, Palette, ScrollView, TextEdit } from "std-w
 import { AgeOption, PermissionRow, PopupKind } from "types.slint";
 import { Permissions } from "permissions.slint";
 import { Texts } from "texts.slint";
+import { Choice } from "widgets.slint";
+import { InverseForm, SerieEditData, SerieEditForm } from "serie-edit.slint";
 
 /// The form or confirmation of the popup, filled by `src/popup.rs`.
 export global PopupData {
@@ -99,31 +101,6 @@ component Option inherits Rectangle {
     }
 }
 
-component Chip inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-
-    border-radius: 8px;
-    background: self.selected ? Palette.accent-background : #8882;
-    HorizontalLayout {
-        padding: 6px;
-        padding-left: 12px;
-        padding-right: 12px;
-        Text {
-            text: root.text;
-            color: root.selected ? Palette.accent-foreground : Palette.foreground;
-        }
-    }
-
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 component PermissionColumn inherits VerticalLayout {
     in property <string> title;
     in-out property <[PermissionRow]> rows;
@@ -161,6 +138,8 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.delete-tag { return @tr("Delete this tag?"); }
         if kind == PopupKind.delete-person { return @tr("Delete this person?"); }
         if kind == PopupKind.delete-user { return @tr("Delete this user?"); }
+        if kind == PopupKind.serie { return @tr("Edit serie"); }
+        if kind == PopupKind.inverse { return @tr("Relations on the other series"); }
         return @tr("Delete this person role?");
     }
 
@@ -183,8 +162,9 @@ export component PopupLayer inherits Rectangle {
         }
 
         Rectangle {
-            width: min(PopupData.kind == PopupKind.permissions ? 960px : 440px, root.width - 32px);
-            height: min(content.preferred-height, root.height - 32px);
+            width: min(PopupData.kind == PopupKind.permissions ? 960px : PopupData.kind == PopupKind.serie ? 720px : 440px, root.width - 32px);
+            // Fixed for the serie form, so that changing tab does not move it.
+            height: min(PopupData.kind == PopupKind.serie ? 640px : content.preferred-height, root.height - 32px);
             border-radius: 12px;
             background: Palette.background;
 
@@ -284,7 +264,7 @@ export component PopupLayer inherits Rectangle {
 
                         FlexboxLayout {
                             spacing: 6px;
-                            for role in PopupData.roles: Chip {
+                            for role in PopupData.roles: Choice {
                                 text: Permissions.role(role);
                                 selected: PopupData.role == role;
                                 clicked => {
@@ -392,6 +372,19 @@ export component PopupLayer inherits Rectangle {
                         PermissionColumn {
                             title: @tr("permission group" => "Others");
                             rows <=> PopupData.other-permissions;
+                        }
+                    }
+                    if PopupData.kind == PopupKind.serie: SerieEditForm {
+                        edited => {
+                            PopupData.edited();
+                        }
+                        init => {
+                            scope.focus();
+                        }
+                    }
+                    if PopupData.kind == PopupKind.inverse: InverseForm {
+                        init => {
+                            scope.focus();
                         }
                     }
                     if PopupData.error != "": Text {

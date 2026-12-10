@@ -26,7 +26,9 @@ use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
-use crate::{AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, collate};
+use crate::{
+    AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, collate, serie_edit,
+};
 
 /// The sizes of the images, in logical pixels.
 const POSTER: (f32, f32) = (200.0, 320.0);
@@ -68,6 +70,10 @@ struct SerieState {
 }
 
 impl SeriePage {
+    pub fn serie_id(&self) -> i64 {
+        self.serie_id
+    }
+
     /// Follows the store as long as it lives.
     pub fn new(app: &Rc<App>, serie_id: i64, title: String) -> Rc<Self> {
         let page = Rc::new(Self {
@@ -101,6 +107,13 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_serie() else { return };
         page.state.borrow_mut().tab = tab;
         render(&app, &page);
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_edit(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(page) = app.current_serie() else { return };
+        serie_edit::open(&app, page.serie_id);
     });
 
     let weak = Rc::downgrade(app);
@@ -357,6 +370,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     patch(&state.persons, persons, |chip| (chip.name.clone(), chip.role.clone()));
 
     data.set_known(serie.is_some());
+    data.set_can_edit(serie.is_some() && store.can(Permission::WriteSeries));
     if let Some(serie) = &serie {
         data.set_title(serie.title.as_str().into());
         data.set_description(serie.description.as_str().into());

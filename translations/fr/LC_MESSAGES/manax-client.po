@@ -831,3 +831,78 @@ msgstr "Mot de passe modifié."
 
 msgid "No users yet."
 msgstr "Aucun utilisateur pour l'instant."
+
+msgid "Edit serie"
+msgstr "Modifier la série"
+
+msgid "Relations on the other series"
+msgstr "Relations des autres séries"
+
+msgid "Search to add…"
+msgstr "Chercher pour ajouter…"
+
+msgid "General"
+msgstr "Général"
+
+msgid "Alternative titles"
+msgstr "Titres alternatifs"
+
+msgid "Relations"
+msgstr "Relations"
+
+msgid "Similar"
+msgstr "Similaires"
+
+msgid "Volumes"
+msgstr "Volumes"
+
+msgid "Images"
+msgstr "Images"
+
+msgid "Title"
+msgstr "Titre"
+
+msgid "Library"
+msgstr "Bibliothèque"
+
+msgid "Set by hand"
+msgstr "Définie à la main"
+
+msgid "No person roles."
+msgstr "Aucun rôle de personne."
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "No alternative titles."
+msgstr "Aucun titre alternatif."
+
+msgid "Add a title"
+msgstr "Ajouter un titre"
+
+msgid "First"
+msgstr "Premier"
+
+msgid "Last"
+msgstr "Dernier"
+
+msgid "No volumes."
+msgstr "Aucun volume."
+
+msgid "Add a volume"
+msgstr "Ajouter un volume"
+
+msgid "Banner"
+msgstr "Bannière"
+
+msgid "Change the banner…"
+msgstr "Changer la bannière…"
+
+msgid "Poster"
+msgstr "Affiche"
+
+msgid "Change the poster…"
+msgstr "Changer l'affiche…"
+
+msgid "“{}” is the main story of “{}”. What is the latter for it?"
+msgstr "« {} » est l'histoire principale de « {} ». Qu'est la seconde pour la première ?"

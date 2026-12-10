@@ -17,6 +17,7 @@ mod posters;
 mod reader;
 mod recent;
 mod runtime;
+mod serie_edit;
 mod serie_page;
 mod series;
 mod sidebar;

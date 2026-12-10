@@ -1,4 +1,4 @@
-import { ListView, Palette } from "std-widgets.slint";
+import { Button, ListView, Palette } from "std-widgets.slint";
 import { LinkedCard, OtherTitle, PersonChip, SeriePageRow, SerieRowKind, TagChip } from "types.slint";
 import { Chip, PersonTag, Poster } from "widgets.slint";
 import { Texts } from "texts.slint";
@@ -25,6 +25,8 @@ export global SerieData {
     in property <bool> can-read-reads;
     in property <bool> can-write-reads;
     in-out property <length> content-y;
+    in property <bool> can-edit;
+    callback edit();
     callback select-tab(int);
     callback open-chapter(int);
     callback mark-read(int);
@@ -74,6 +76,16 @@ component Hero inherits Rectangle {
                     Text {
                         text: SerieData.status == 1 ? @tr("Completed") : SerieData.status == 2 ? @tr("Hiatus") : SerieData.status == 3 ? @tr("Cancelled") : @tr("Ongoing");
                         color: Palette.accent-foreground;
+                    }
+                }
+            }
+
+            if SerieData.can-edit: HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Edit");
+                    clicked => {
+                        SerieData.edit();
                     }
                 }
             }
