@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ApiError;
+use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
@@ -15,6 +16,7 @@ use crate::chapters::ChaptersPage;
 use crate::images::{Pixels, decode_to_cover};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, poster_permits};
+use crate::store::Change;
 use crate::{AppWindow, CardMetrics, SerieCard, SerieRow};
 
 const MAX_POSTERS: usize = 600;
@@ -51,14 +53,17 @@ pub struct SeriesPage {
 }
 
 impl SeriesPage {
-    pub fn new() -> Rc<Self> {
-        Rc::new(Self {
+    /// Follows the store as long as it lives.
+    pub fn new(app: &Rc<App>) -> Rc<Self> {
+        let page = Rc::new(Self {
             state: RefCell::default(),
-        })
+        });
+        app.store().subscribe(&page, changed);
+        page
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Load {
     #[default]
     NotStarted,
@@ -117,6 +122,55 @@ impl SeriesState {
                 _ => slint::Image::default(),
             },
         }
+    }
+
+    /// Sorts the series and rebuilds the positions and rows.
+    fn sort(&mut self) {
+        self.series.sort_by_cached_key(sort_key);
+        self.reindex();
+    }
+
+    fn reindex(&mut self) {
+        self.positions = self
+            .series
+            .iter()
+            .enumerate()
+            .map(|(position, serie)| (serie.id, position))
+            .collect();
+        self.rebuild_rows();
+    }
+
+    /// Adds or replaces a serie. The rows are rebuilt only when it moves; otherwise its card is.
+    fn upsert(&mut self, serie: SerieEntry) {
+        let Some(&position) = self.positions.get(&serie.id) else {
+            self.series.push(serie);
+            self.sort();
+            return;
+        };
+        let key = sort_key(&serie);
+        let in_order = position
+            .checked_sub(1)
+            .is_none_or(|before| sort_key(&self.series[before]) <= key)
+            && self.series.get(position + 1).is_none_or(|after| key <= sort_key(after));
+        let id = serie.id;
+        self.series[position] = serie;
+        if in_order {
+            self.refresh_card(id);
+        } else {
+            self.sort();
+        }
+    }
+
+    /// Removes a serie; returns whether none is left.
+    fn remove(&mut self, id: i64) -> bool {
+        if let Some(position) = self.positions.get(&id).copied() {
+            self.series.remove(position);
+            if let Some(Poster::Loading(cancel)) = self.posters.remove(&id) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            self.reindex();
+        }
+        self.series.is_empty()
     }
 
     fn rebuild_rows(&mut self) {
@@ -206,7 +260,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             .get(id)
             .map(|serie| serie.title.clone())
             .unwrap_or_default();
-        app.open_page(Page::Chapters(ChaptersPage::new(id, title)));
+        app.open_page(Page::Chapters(ChaptersPage::new(&app, id, title)));
     });
 }
 
@@ -259,61 +313,109 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriesPage>) {
 }
 
 fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {
-    if app.current_series().is_some_and(|current| Rc::ptr_eq(&current, page)) {
+    if is_current(app, page) {
         app.window().set_series_status(status.as_str().into());
     }
     page.state.borrow_mut().status = status;
 }
 
+/// Builds the grid from the store, or asks it for the series; `SeriesLoaded` builds it then.
 fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
-    let Some(api) = app.api() else { return };
     page.state.borrow_mut().load = Load::Loading;
-    set_status(app, page, "Loading".into());
-
-    let app = app.clone();
-    let weak = Rc::downgrade(page);
-    App::spawn(async move {
-        let result = background(async move {
-            let ids = api.serie_ids().await?;
-            api.series(&ids).await
-        })
-        .await;
-        let Some(page) = weak.upgrade() else { return };
-        let series = match result {
-            Ok(series) => series,
-            Err(error) => {
-                page.state.borrow_mut().load = Load::NotStarted;
-                let key = app.failed(&error);
-                set_status(&app, &page, key);
-                return;
+    match app.store().series() {
+        Some(_) => build(app, page),
+        None => {
+            if page.state.borrow().series.is_empty() {
+                set_status(app, page, "Loading".into());
             }
-        };
-        let empty = {
-            let mut state = page.state.borrow_mut();
-            let mut series: Vec<SerieEntry> = series
-                .into_iter()
-                .map(|serie| SerieEntry {
-                    id: serie.id,
-                    title: serie.title,
-                    chapter_count: serie.chapter_count,
-                })
-                .collect();
-            series.sort_by_cached_key(|serie| serie.title.to_lowercase());
-            state.positions = series
-                .iter()
-                .enumerate()
-                .map(|(position, serie)| (serie.id, position))
-                .collect();
-            state.series = series;
-            state.load = Load::Done;
-            state.rebuild_rows();
-            state.series.is_empty()
-        };
-        set_status(&app, &page, if empty { "NoSeries".into() } else { String::new() });
-        if app.current_series().is_some_and(|current| Rc::ptr_eq(&current, &page)) {
-            update_visible(&app, &page);
+            app.store().ensure_series(app);
         }
-    });
+    }
+}
+
+fn entry(serie: &SerieDto) -> SerieEntry {
+    SerieEntry {
+        id: serie.id,
+        title: serie.title.clone(),
+        chapter_count: serie.chapter_count,
+    }
+}
+
+/// The order of the grid.
+fn sort_key(entry: &SerieEntry) -> String {
+    entry.title.to_lowercase()
+}
+
+fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    let Some(series) = app.store().series() else { return };
+    let empty = {
+        let mut state = page.state.borrow_mut();
+        state.series = series.iter().map(|serie| entry(serie)).collect();
+        state.load = Load::Done;
+        state.sort();
+        state.series.is_empty()
+    };
+    set_status(app, page, if empty { "NoSeries".into() } else { String::new() });
+    if is_current(app, page) {
+        update_visible(app, page);
+    }
+}
+
+fn is_current(app: &Rc<App>, page: &Rc<SeriesPage>) -> bool {
+    app.current_series().is_some_and(|current| Rc::ptr_eq(&current, page))
+}
+
+/// Follows the store: the series as they are loaded, created, renamed and removed, and their posters.
+fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
+    let state = page.state.borrow().load;
+    let done = state == Load::Done;
+    match change {
+        Change::Resync => {
+            // The grid stays as it is until the series come back.
+            page.state.borrow_mut().load = Load::NotStarted;
+            if is_current(app, page) {
+                load(app, page);
+            }
+        }
+        Change::SeriesLoaded if state == Load::Loading => build(app, page),
+        Change::SeriesFailed(key) if state == Load::Loading => {
+            page.state.borrow_mut().load = Load::NotStarted;
+            set_status(app, page, key.clone());
+        }
+        Change::Serie(id) if done => {
+            let Some(serie) = app.store().serie(*id) else { return };
+            let empty_before = page.state.borrow().series.is_empty();
+            page.state.borrow_mut().upsert(entry(&serie));
+            if empty_before {
+                set_status(app, page, String::new());
+            }
+            if is_current(app, page) {
+                update_visible(app, page);
+            }
+        }
+        Change::SerieRemoved(id) if done => {
+            let empty = page.state.borrow_mut().remove(*id);
+            if empty {
+                set_status(app, page, "NoSeries".into());
+            }
+            if is_current(app, page) {
+                update_visible(app, page);
+            }
+        }
+        Change::Poster(id) => {
+            {
+                let mut state = page.state.borrow_mut();
+                if let Some(Poster::Loading(cancel)) = state.posters.remove(id) {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                state.refresh_card(*id);
+            }
+            if is_current(app, page) {
+                update_visible(app, page);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Loads the posters of the series around the screen, cancels the ones that scrolled away and drops the oldest.
@@ -437,5 +539,65 @@ fn poster_loaded(app: &Rc<App>, page: &Weak<SeriesPage>, id: i64, result: Poster
                 app.failed(&error);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slint::Model;
+
+    use super::{SerieEntry, SeriesState};
+
+    fn entry(id: i64, title: &str) -> SerieEntry {
+        SerieEntry {
+            id,
+            title: title.into(),
+            chapter_count: 0,
+        }
+    }
+
+    fn titles(state: &SeriesState) -> Vec<String> {
+        state
+            .row_models
+            .iter()
+            .flat_map(|row| row.iter().map(|card| card.title.to_string()).collect::<Vec<_>>())
+            .collect()
+    }
+
+    fn grid() -> SeriesState {
+        let mut state = SeriesState {
+            columns: 2,
+            series: vec![entry(1, "Alpha"), entry(2, "Beta"), entry(3, "Gamma")],
+            ..SeriesState::default()
+        };
+        state.sort();
+        state
+    }
+
+    #[test]
+    fn a_rename_in_place_updates_its_card() {
+        let mut state = grid();
+        state.upsert(entry(2, "Bravo"));
+        assert_eq!(titles(&state), ["Alpha", "Bravo", "Gamma"]);
+        assert_eq!(state.get(2).unwrap().title, "Bravo");
+    }
+
+    #[test]
+    fn a_rename_moves_the_serie_to_its_place() {
+        let mut state = grid();
+        state.upsert(entry(1, "Zeta"));
+        assert_eq!(titles(&state), ["Beta", "Gamma", "Zeta"]);
+        assert_eq!(state.positions[&1], 2);
+        assert_eq!(state.rows.row_count(), 2);
+    }
+
+    #[test]
+    fn created_and_removed_series_follow() {
+        let mut state = grid();
+        state.upsert(entry(4, "Delta"));
+        assert_eq!(titles(&state), ["Alpha", "Beta", "Delta", "Gamma"]);
+        assert!(!state.remove(2));
+        assert_eq!(titles(&state), ["Alpha", "Delta", "Gamma"]);
+        assert_eq!(state.positions[&3], 2);
     }
 }

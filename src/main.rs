@@ -11,6 +11,7 @@ mod runtime;
 mod series;
 mod sidebar;
 mod storage;
+mod store;
 
 use std::rc::Rc;
 
