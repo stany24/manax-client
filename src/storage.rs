@@ -18,3 +18,30 @@ pub fn data_folder() -> PathBuf {
 pub fn log_folder() -> PathBuf {
     data_folder().join("logs")
 }
+
+/// An empty folder of a test, removed with it.
+#[cfg(test)]
+pub struct TestFolder(PathBuf);
+
+#[cfg(test)]
+impl TestFolder {
+    pub fn new() -> Self {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("manax-client-test-{}-{count}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

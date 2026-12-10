@@ -1,0 +1,278 @@
+import { Button, ComboBox, ProgressIndicator, ScrollView, SpinBox } from "std-widgets.slint";
+import { Texts } from "texts.slint";
+
+export enum UploadTab { fetch, auto-cleanup }
+
+export struct UploadSource {
+    path: string,
+    // Series moved, of how many.
+    moved: int,
+    count: int,
+}
+
+/// The upload page.
+export global UploadData {
+    in property <UploadTab> tab;
+    in property <[UploadSource]> sources;
+    in property <bool> busy;
+    // A key of `Texts`.
+    in property <string> status;
+    callback fetch();
+    callback skip();
+}
+
+/// The upload section of the UI settings.
+export global UploadSettingsData {
+    in property <[string]> sources;
+    in property <string> processing-folder;
+    in-out property <int> small-image-height;
+    // 0 images per row, 1 image width.
+    in-out property <int> zoom-mode;
+    in-out property <int> zoom-columns;
+    in-out property <int> zoom-width;
+    in-out property <int> scroll-step;
+    callback add-sources();
+    callback remove-source(int);
+    callback pick-processing-folder();
+    // A number or the zoom mode changed.
+    callback save();
+}
+
+component Title inherits Text {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+component Description inherits Text {
+    wrap: word-wrap;
+    opacity: 0.8;
+    font-size: 12px;
+}
+
+component FetchTab inherits VerticalLayout {
+    spacing: 12px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Title {
+            text: @tr("Fetch from sources");
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: @tr("Skip");
+            enabled: !UploadData.busy;
+            clicked => {
+                UploadData.skip();
+            }
+        }
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+            for source in UploadData.sources: VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: source.path;
+                    overflow: elide;
+                }
+
+                ProgressIndicator {
+                    progress: source.count == 0 ? 0 : source.moved / source.count;
+                }
+
+                Description {
+                    text: @tr("{} / {} series", source.moved, source.count);
+                }
+            }
+        }
+    }
+
+    if UploadData.status != "": Text {
+        text: Texts.text(UploadData.status);
+        color: #e53935;
+        wrap: word-wrap;
+    }
+
+    Button {
+        text: @tr("Fetch all");
+        primary: true;
+        enabled: !UploadData.busy;
+        clicked => {
+            UploadData.fetch();
+        }
+    }
+}
+
+export component UploadView inherits Rectangle {
+    VerticalLayout {
+        padding: 16px;
+        if UploadData.tab == UploadTab.fetch: FetchTab { }
+        if UploadData.tab == UploadTab.auto-cleanup: VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Title {
+                text: @tr("Auto cleanup");
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: @tr("Not available yet.");
+                horizontal-alignment: center;
+                opacity: 0.6;
+            }
+        }
+    }
+}
+
+component Number inherits VerticalLayout {
+    in property <string> label;
+    in property <string> description;
+    in property <int> minimum;
+    in property <int> maximum: 100000;
+    in-out property <int> value <=> spin.value;
+
+    spacing: 4px;
+    Text {
+        text: root.label;
+        font-weight: 600;
+    }
+
+    Description {
+        text: root.description;
+    }
+
+    spin := SpinBox {
+        minimum: root.minimum;
+        maximum: root.maximum;
+        edited => {
+            UploadSettingsData.save();
+        }
+    }
+}
+
+export component UploadSettingsView inherits VerticalLayout {
+    spacing: 16px;
+
+    Title {
+        text: @tr("Upload");
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Source folders");
+            font-weight: 600;
+        }
+
+        Description {
+            text: @tr("Folders where the manga and chapter files are");
+        }
+
+        for source[index] in UploadSettingsData.sources: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: source;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            Button {
+                text: @tr("Remove");
+                clicked => {
+                    UploadSettingsData.remove-source(index);
+                }
+            }
+        }
+
+        Button {
+            text: @tr("Add a source");
+            clicked => {
+                UploadSettingsData.add-sources();
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Processing folder");
+            font-weight: 600;
+        }
+
+        Description {
+            text: @tr("Where the files of the source folders are moved, to be processed before the upload. It needs enough disk space.");
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: UploadSettingsData.processing-folder != "" ? UploadSettingsData.processing-folder : @tr("No folder selected");
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            Button {
+                text: @tr("Browse...");
+                clicked => {
+                    UploadSettingsData.pick-processing-folder();
+                }
+            }
+        }
+    }
+
+    Number {
+        label: @tr("Small image height");
+        description: @tr("Images shorter than this, in pixels, are merged with the one before by the auto cleanup.");
+        value <=> UploadSettingsData.small-image-height;
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: @tr("Manual cleanup zoom");
+            font-weight: 600;
+        }
+
+        Description {
+            text: @tr("The zoom the manual cleanup opens with: a number of images per row, or the width the images should be close to.");
+        }
+
+        ComboBox {
+            model: [@tr("Images per row"), @tr("Image width")];
+            current-index <=> UploadSettingsData.zoom-mode;
+            selected => {
+                UploadSettingsData.save();
+            }
+        }
+
+        if UploadSettingsData.zoom-mode == 0: SpinBox {
+            minimum: 1;
+            maximum: 20;
+            value <=> UploadSettingsData.zoom-columns;
+            edited => {
+                UploadSettingsData.save();
+            }
+        }
+        if UploadSettingsData.zoom-mode == 1: SpinBox {
+            minimum: 1;
+            maximum: 100000;
+            value <=> UploadSettingsData.zoom-width;
+            edited => {
+                UploadSettingsData.save();
+            }
+        }
+    }
+
+    Number {
+        label: @tr("Manual cleanup scroll speed");
+        description: @tr("Distance, in pixels, the images of the manual cleanup move at each wheel step.");
+        minimum: 1;
+        value <=> UploadSettingsData.scroll-step;
+    }
+}

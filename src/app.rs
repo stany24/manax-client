@@ -15,9 +15,10 @@ use crate::notices::{self, Notices};
 use crate::popup::Popup;
 use crate::runtime::background;
 use crate::store::{self, Store};
+use crate::upload_trash::UploadTrash;
 use crate::{
     AppWindow, Screen, account, browse, language, person, persons, popup, reader, serie_edit, serie_page, series,
-    server_settings, sidebar, tags, users,
+    server_settings, sidebar, tags, upload, users,
 };
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
@@ -32,6 +33,7 @@ pub struct App {
     pub(crate) popup: RefCell<Option<Rc<Popup>>>,
     pub serie_edit: serie_edit::Slot,
     pub(crate) notices: RefCell<Notices>,
+    pub trash: Arc<UploadTrash>,
 }
 
 impl App {
@@ -45,6 +47,7 @@ impl App {
             popup: RefCell::default(),
             serie_edit: Default::default(),
             notices: RefCell::default(),
+            trash: Arc::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -59,6 +62,7 @@ impl App {
         serie_edit::attach(&app, window);
         users::attach(&app, window);
         account::attach(&app, window);
+        upload::attach(&app, window);
         server_settings::attach(&app, window);
         notices::attach(&app, window);
         app
