@@ -28,9 +28,12 @@ export component AppWindow inherits Window {
     in-out property <string> address: "http://localhost:5246";
     in-out property <string> username;
     in-out property <string> password;
+    in-out property <bool> remember;
     in property <string> login-error;
     in property <bool> login-busy;
     callback login();
+    callback sign-out();
+    callback sign-out-everywhere();
 
     in property <[SerieRow]> serie-rows;
     in property <string> series-status;
@@ -86,6 +89,12 @@ export component AppWindow inherits Window {
             open-section(section) => {
                 root.open-section(section);
             }
+            sign-out => {
+                root.sign-out();
+            }
+            sign-out-everywhere => {
+                root.sign-out-everywhere();
+            }
         }
 
         Rectangle {
@@ -96,6 +105,7 @@ export component AppWindow inherits Window {
                 address <=> root.address;
                 username <=> root.username;
                 password <=> root.password;
+                remember <=> root.remember;
                 error: root.login-error;
                 busy: root.login-busy;
                 login => {

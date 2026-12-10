@@ -7,6 +7,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use slint::ComponentHandle;
 
 use crate::history::History;
+use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
 use crate::runtime::background;
 use crate::series::SeriesPage;
@@ -49,28 +50,175 @@ impl App {
     /// Handles a failed call (`ManaxApi` has logged it); a lost session goes back to the sign-in screen. Returns the
     /// text to show.
     pub fn failed(self: &Rc<Self>, error: &ApiError) -> String {
-        if error.is_authentication_lost() {
-            self.sign_out("Your session expired: sign in again.");
+        if error.is_authentication_lost()
+            && let Some(api) = self.end_session(SESSION_EXPIRED)
+        {
+            tracing::warn!("the server refused the session; back to sign-in");
+            // The remembered session follows: it is forgotten by `remember_session`.
+            api.sign_out();
         }
         error_text(error)
     }
 
-    fn sign_out(self: &Rc<Self>, reason: &str) {
-        if let Some(api) = self.api.borrow_mut().take() {
-            api.sign_out();
-        }
+    /// Back to the sign-in screen showing `reason`. Returns the session left, if there was one.
+    fn end_session(self: &Rc<Self>, reason: &str) -> Option<Arc<ManaxApi>> {
+        let api = self.api.borrow_mut().take()?;
         self.clear_history();
         let window = self.window();
         window.set_sidebar_access(Default::default());
         window.set_login_error(reason.into());
         window.set_password(Default::default());
         window.set_screen(Screen::Login);
+        Some(api)
     }
 }
 
+const SESSION_EXPIRED: &str = "Your session expired: sign in again.";
+
 pub fn wire(app: &Rc<App>, window: &AppWindow) {
+    let weak = Rc::downgrade(app);
+    window.on_login(move || {
+        if let Some(app) = weak.upgrade() {
+            login(&app);
+        }
+    });
+    let weak = Rc::downgrade(app);
+    window.on_sign_out(move || {
+        if let Some(app) = weak.upgrade() {
+            sign_out(&app, false);
+        }
+    });
+    let weak = Rc::downgrade(app);
+    window.on_sign_out_everywhere(move || {
+        if let Some(app) = weak.upgrade() {
+            sign_out(&app, true);
+        }
+    });
+}
+
+/// Fills the sign-in screen with what was remembered, and resumes the remembered session.
+pub fn start(app: &Rc<App>) {
+    let Some(values) = login_store::load(&login_store::login_file()) else {
+        return;
+    };
+    let window = app.window();
+    if !values.address.is_empty() {
+        window.set_address(values.address.as_str().into());
+    }
+    window.set_username(values.username.as_str().into());
+    window.set_remember(!values.refresh_token.is_empty());
+    if values.refresh_token.is_empty() {
+        return;
+    }
+    let api = match ManaxApi::new(&values.address) {
+        Ok(api) => Arc::new(api),
+        Err(error) => {
+            window.set_login_error(error_text(&error).into());
+            return;
+        }
+    };
+    window.set_login_busy(true);
     let app = app.clone();
-    window.on_login(move || login(&app));
+    App::spawn(async move {
+        let token = values.refresh_token.clone();
+        let result = background({
+            let api = api.clone();
+            async move { api.resume(&token).await }
+        })
+        .await;
+        let window = app.window();
+        window.set_login_busy(false);
+        match result {
+            Ok(user) => {
+                tracing::info!(user = user.id, "session resumed");
+                signed_in(&app, api, &values.address, &user.username, true);
+            }
+            Err(error) => {
+                if error.is_authentication_lost() {
+                    // Resuming it on the next start would fail too.
+                    login_store::forget_session(&login_store::login_file(), Some(&values.refresh_token));
+                    window.set_login_error(SESSION_EXPIRED.into());
+                } else {
+                    // Kept: the server may be back on the next start.
+                    window.set_login_error(error_text(&error).into());
+                }
+            }
+        }
+    });
+}
+
+/// Ends the session on the server (this device, or every one), forgetting the remembered one.
+fn sign_out(app: &Rc<App>, everywhere: bool) {
+    let Some(api) = app.end_session("") else { return };
+    tracing::info!(everywhere, "signing out");
+    login_store::forget_session(&login_store::login_file(), None);
+    App::spawn(async move {
+        // A failure is logged by `ManaxApi`; the tokens are forgotten anyway.
+        let _ = background(async move {
+            if everywhere {
+                api.logout_everywhere().await
+            } else {
+                api.logout().await
+            }
+        })
+        .await;
+    });
+}
+
+/// Opens the session: remembers the address and username, and the session itself when `remember`.
+fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, username: &str, remember: bool) {
+    let refresh_token = match api.refresh_token() {
+        Some(token) if remember => token,
+        _ => String::new(),
+    };
+    login_store::save(
+        &login_store::login_file(),
+        &LoginValues {
+            address: address.to_owned(),
+            username: username.to_owned(),
+            refresh_token,
+        },
+    );
+    if remember {
+        remember_session(&api);
+    }
+    *app.api.borrow_mut() = Some(api);
+    app.window().set_password(Default::default());
+    sidebar::load_permissions(app);
+    app.open_page(Page::Series(SeriesPage::new()));
+}
+
+/// Saves each refresh token the server hands out, which replaces the remembered one, and forgets the remembered
+/// session once this one is over. Stops when the session is dropped.
+fn remember_session(api: &ManaxApi) {
+    let mut changes = api.refresh_token_changes();
+    let mut saved = changes.borrow_and_update().clone();
+    App::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let token = changes.borrow_and_update().clone();
+            let file = login_store::login_file();
+            match token {
+                Some(token) => {
+                    if let Some(values) = login_store::load(&file) {
+                        login_store::save(
+                            &file,
+                            &LoginValues {
+                                refresh_token: token.clone(),
+                                ..values
+                            },
+                        );
+                    }
+                    saved = Some(token);
+                }
+                None => {
+                    if let Some(saved) = &saved {
+                        login_store::forget_session(&file, Some(saved));
+                    }
+                    return;
+                }
+            }
+        }
+    });
 }
 
 fn login(app: &Rc<App>) {
@@ -85,6 +233,7 @@ fn login(app: &Rc<App>) {
             return;
         }
     };
+    let address = window.get_address().to_string();
     let username = window.get_username().to_string();
     let password = window.get_password().to_string();
     window.set_login_busy(true);
@@ -94,6 +243,7 @@ fn login(app: &Rc<App>) {
     App::spawn(async move {
         let result = background({
             let api = api.clone();
+            let username = username.clone();
             async move { api.login(&username, &password).await }
         })
         .await;
@@ -102,10 +252,7 @@ fn login(app: &Rc<App>) {
         match result {
             Ok(user) => {
                 tracing::info!(user = user.id, "signed in");
-                *app.api.borrow_mut() = Some(api);
-                window.set_password(Default::default());
-                sidebar::load_permissions(&app);
-                app.open_page(Page::Series(SeriesPage::new()));
+                signed_in(&app, api, &address, &username, window.get_remember());
             }
             Err(error) => window.set_login_error(error_text(&error).into()),
         }

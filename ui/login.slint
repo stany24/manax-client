@@ -1,9 +1,10 @@
-import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, VerticalBox } from "std-widgets.slint";
 
 export component LoginView inherits Rectangle {
     in-out property <string> address;
     in-out property <string> username;
     in-out property <string> password;
+    in-out property <bool> remember;
     in property <string> error;
     in property <bool> busy;
     callback login();
@@ -37,6 +38,11 @@ export component LoginView inherits Rectangle {
                     accepted => {
                         root.login();
                     }
+                }
+
+                CheckBox {
+                    text: "Remember me";
+                    checked <=> root.remember;
                 }
 
                 Button {
