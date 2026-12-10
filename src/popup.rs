@@ -14,6 +14,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
 use crate::runtime::background;
+use crate::serie_edit;
 use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
 
 /// The fields of the forms; each kind uses some.
@@ -215,6 +216,7 @@ fn validate(app: &Rc<App>) {
     // A new user gets a rating when one can be chosen; permissions not loaded would all be removed.
     let ready = match kind {
         PopupKind::NewUser => !data.get_show_age_rating() || form.age_rating_id.is_some(),
+        PopupKind::Serie => serie_edit::check(app),
         PopupKind::Permissions => data.get_permissions_loaded(),
         _ => true,
     };
