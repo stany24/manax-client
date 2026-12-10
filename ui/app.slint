@@ -32,6 +32,7 @@ export component AppWindow inherits Window {
     in property <string> login-error;
     in property <bool> login-busy;
     callback login();
+    callback select-language(string);
     callback sign-out();
     callback sign-out-everywhere();
 
@@ -51,7 +52,12 @@ export component AppWindow inherits Window {
 
     in property <[PageSlot]> reader-pages;
     in property <length> reader-content-height;
-    in property <string> reader-title;
+    in property <string> reader-serie-title;
+    // -1 when the serie has no such chapter.
+    in property <int> reader-chapter-number;
+    in property <string> reader-chapter-title;
+    // A key of `Texts`, shown instead of the position.
+    in property <string> reader-status;
     in property <string> reader-position;
     in property <bool> reader-has-previous;
     in property <bool> reader-has-next;
@@ -111,6 +117,9 @@ export component AppWindow inherits Window {
                 login => {
                     root.login();
                 }
+                select-language(code) => {
+                    root.select-language(code);
+                }
             }
 
             series := SeriesView {
@@ -147,7 +156,10 @@ export component AppWindow inherits Window {
                 visible: root.screen == Screen.reader;
                 pages: root.reader-pages;
                 content-height: root.reader-content-height;
-                title: root.reader-title;
+                serie-title: root.reader-serie-title;
+                chapter-number: root.reader-chapter-number;
+                chapter-title: root.reader-chapter-title;
+                status: root.reader-status;
                 position: root.reader-position;
                 has-previous: root.reader-has-previous;
                 has-next: root.reader-has-next;

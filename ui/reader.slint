@@ -1,11 +1,17 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { PageSlot } from "types.slint";
+import { Texts } from "texts.slint";
 
 /// The continuous (vertical) reader. Every page has its final place from the start; the images come in later.
 export component ReaderView inherits Rectangle {
     in property <[PageSlot]> pages;
     in property <length> content-height;
-    in property <string> title;
+    in property <string> serie-title;
+    // -1 when the serie has no such chapter.
+    in property <int> chapter-number;
+    in property <string> chapter-title;
+    // A key of `Texts`, shown instead of the position.
+    in property <string> status;
     in property <string> position;
     in property <bool> has-previous;
     in property <bool> has-next;
@@ -51,14 +57,16 @@ export component ReaderView inherits Rectangle {
                 padding: 6px;
                 spacing: 8px;
                 Button {
-                    text: "Back";
+                    text: @tr("Back");
                     clicked => {
                         root.back();
                     }
                 }
 
                 Text {
-                    text: root.title;
+                    text: root.chapter-number < 0 ? root.serie-title
+                        : root.chapter-title != "" ? @tr("{} — Chapter {}: {}", root.serie-title, root.chapter-number, root.chapter-title)
+                        : @tr("{} — Chapter {}", root.serie-title, root.chapter-number);
                     color: white;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
@@ -66,13 +74,13 @@ export component ReaderView inherits Rectangle {
                 }
 
                 Text {
-                    text: root.position;
+                    text: root.status != "" ? Texts.text(root.status) : root.position;
                     color: white;
                     vertical-alignment: center;
                 }
 
                 Button {
-                    text: "Previous";
+                    text: @tr("Previous");
                     enabled: root.has-previous;
                     clicked => {
                         root.previous-chapter();
@@ -80,7 +88,7 @@ export component ReaderView inherits Rectangle {
                 }
 
                 Button {
-                    text: "Next";
+                    text: @tr("Next");
                     enabled: root.has-next;
                     clicked => {
                         root.next-chapter();

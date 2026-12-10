@@ -2,6 +2,7 @@ mod app;
 mod chapters;
 mod history;
 mod images;
+mod language;
 mod login_store;
 mod logs;
 mod navigation;

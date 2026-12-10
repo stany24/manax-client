@@ -268,7 +268,7 @@ fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {
 fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let Some(api) = app.api() else { return };
     page.state.borrow_mut().load = Load::Loading;
-    set_status(app, page, "Loading…".into());
+    set_status(app, page, "Loading".into());
 
     let app = app.clone();
     let weak = Rc::downgrade(page);
@@ -283,8 +283,8 @@ fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
             Ok(series) => series,
             Err(error) => {
                 page.state.borrow_mut().load = Load::NotStarted;
-                let text = app.failed(&error);
-                set_status(&app, &page, text);
+                let key = app.failed(&error);
+                set_status(&app, &page, key);
                 return;
             }
         };
@@ -309,7 +309,7 @@ fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
             state.rebuild_rows();
             state.series.is_empty()
         };
-        set_status(&app, &page, if empty { "No series yet.".into() } else { String::new() });
+        set_status(&app, &page, if empty { "NoSeries".into() } else { String::new() });
         if app.current_series().is_some_and(|current| Rc::ptr_eq(&current, &page)) {
             update_visible(&app, &page);
         }

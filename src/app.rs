@@ -11,7 +11,7 @@ use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
 use crate::runtime::background;
 use crate::series::SeriesPage;
-use crate::{AppWindow, Screen, chapters, reader, series, sidebar};
+use crate::{AppWindow, Screen, chapters, language, reader, series, sidebar};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
@@ -27,6 +27,7 @@ impl App {
             api: RefCell::default(),
             history: RefCell::default(),
         });
+        language::attach(window);
         sidebar::attach(&app, window);
         series::attach(&app, window);
         chapters::attach(&app, window);
@@ -48,7 +49,7 @@ impl App {
     }
 
     /// Handles a failed call (`ManaxApi` has logged it); a lost session goes back to the sign-in screen. Returns the
-    /// text to show.
+    /// key of the text to show (see `error_key`).
     pub fn failed(self: &Rc<Self>, error: &ApiError) -> String {
         if error.is_authentication_lost()
             && let Some(api) = self.end_session(SESSION_EXPIRED)
@@ -57,7 +58,7 @@ impl App {
             // The remembered session follows: it is forgotten by `remember_session`.
             api.sign_out();
         }
-        error_text(error)
+        error_key(error)
     }
 
     /// Back to the sign-in screen showing `reason`. Returns the session left, if there was one.
@@ -73,7 +74,8 @@ impl App {
     }
 }
 
-const SESSION_EXPIRED: &str = "Your session expired: sign in again.";
+/// Keys of `Texts` in `ui/texts.slint`.
+const SESSION_EXPIRED: &str = "SessionExpired";
 
 pub fn wire(app: &Rc<App>, window: &AppWindow) {
     let weak = Rc::downgrade(app);
@@ -113,7 +115,7 @@ pub fn start(app: &Rc<App>) {
     let api = match ManaxApi::new(&values.address) {
         Ok(api) => Arc::new(api),
         Err(error) => {
-            window.set_login_error(error_text(&error).into());
+            window.set_login_error(error_key(&error).into());
             return;
         }
     };
@@ -140,7 +142,7 @@ pub fn start(app: &Rc<App>) {
                     window.set_login_error(SESSION_EXPIRED.into());
                 } else {
                     // Kept: the server may be back on the next start.
-                    window.set_login_error(error_text(&error).into());
+                    window.set_login_error(error_key(&error).into());
                 }
             }
         }
@@ -229,7 +231,7 @@ fn login(app: &Rc<App>) {
     let api = match ManaxApi::new(&window.get_address()) {
         Ok(api) => Arc::new(api),
         Err(error) => {
-            window.set_login_error(error_text(&error).into());
+            window.set_login_error(error_key(&error).into());
             return;
         }
     };
@@ -254,25 +256,13 @@ fn login(app: &Rc<App>) {
                 tracing::info!(user = user.id, "signed in");
                 signed_in(&app, api, &address, &username, window.get_remember());
             }
-            Err(error) => window.set_login_error(error_text(&error).into()),
+            Err(error) => window.set_login_error(error_key(&error).into()),
         }
     });
 }
 
-pub fn error_text(error: &ApiError) -> String {
-    use manax_library::ErrorCode;
-    match error {
-        ApiError::InvalidAddress => "Invalid server address.".into(),
-        ApiError::Unreachable => "The server cannot be reached.".into(),
-        ApiError::Timeout => "The server did not answer in time.".into(),
-        ApiError::Refused {
-            code: ErrorCode::BadCredentials,
-            ..
-        } => "Wrong username or password.".into(),
-        ApiError::Refused {
-            code: ErrorCode::TooManyLoginAttempts,
-            ..
-        } => "Too many attempts: try again later.".into(),
-        other => format!("Failed: {}", other.key()),
-    }
+/// The key of `Texts` (`ui/texts.slint`) for an error: its `ErrorCode` name, or the kind of failure. The views
+/// translate it, so it follows the language; an unknown key shows as an unexpected error.
+pub fn error_key(error: &ApiError) -> String {
+    error.key()
 }

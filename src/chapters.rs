@@ -88,7 +88,7 @@ fn set_status(app: &Rc<App>, page: &Rc<ChaptersPage>, status: String) {
 
 fn load(app: &Rc<App>, page: &Rc<ChaptersPage>) {
     let Some(api) = app.api() else { return };
-    set_status(app, page, "Loading…".into());
+    set_status(app, page, "Loading".into());
 
     let serie_id = page.serie_id;
     let app = app.clone();
@@ -105,8 +105,8 @@ fn load(app: &Rc<App>, page: &Rc<ChaptersPage>) {
             Err(error) => {
                 // Opening the page again tries again.
                 page.state.borrow_mut().loaded = false;
-                let text = app.failed(&error);
-                set_status(&app, &page, text);
+                let key = app.failed(&error);
+                set_status(&app, &page, key);
                 return;
             }
         };
@@ -115,7 +115,7 @@ fn load(app: &Rc<App>, page: &Rc<ChaptersPage>) {
             &app,
             &page,
             if chapters.is_empty() {
-                "No chapters yet.".into()
+                "NoChapters".into()
             } else {
                 String::new()
             },

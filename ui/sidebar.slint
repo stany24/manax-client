@@ -97,7 +97,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SidebarHeading {
-                    text: "Administration";
+                    text: @tr("Administration");
                 }
 
                 if root.access.issues: SidebarEntry {
@@ -144,7 +144,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SidebarHeading {
-                    text: "Settings";
+                    text: @tr("Settings");
                 }
 
                 if root.access.server-settings: SidebarEntry {
@@ -163,7 +163,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SidebarHeading {
-                    text: "Stats";
+                    text: @tr("Stats");
                 }
 
                 SidebarEntry {
@@ -184,14 +184,14 @@ export component Sidebar inherits Rectangle {
         }
 
         Button {
-            text: "Sign out";
+            text: @tr("Sign out");
             clicked => {
                 root.sign-out();
             }
         }
 
         Button {
-            text: "Sign out everywhere";
+            text: @tr("Sign out everywhere");
             clicked => {
                 root.sign-out-everywhere();
             }
@@ -199,7 +199,7 @@ export component Sidebar inherits Rectangle {
 
         // Not saved yet: the theme starts from the system's on every launch.
         Button {
-            text: Palette.color-scheme == ColorScheme.dark ? "Light theme" : "Dark theme";
+            text: Palette.color-scheme == ColorScheme.dark ? @tr("Light theme") : @tr("Dark theme");
             clicked => {
                 Palette.color-scheme = Palette.color-scheme == ColorScheme.dark ? ColorScheme.light : ColorScheme.dark;
             }

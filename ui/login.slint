@@ -1,13 +1,17 @@
-import { Button, CheckBox, LineEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, VerticalBox } from "std-widgets.slint";
+import { Languages, Texts } from "texts.slint";
 
 export component LoginView inherits Rectangle {
     in-out property <string> address;
     in-out property <string> username;
     in-out property <string> password;
     in-out property <bool> remember;
+    // A key of `Texts`.
     in property <string> error;
     in property <bool> busy;
     callback login();
+    // A language code of `Languages`.
+    callback select-language(string);
 
     VerticalLayout {
         alignment: center;
@@ -22,17 +26,17 @@ export component LoginView inherits Rectangle {
                 }
 
                 LineEdit {
-                    placeholder-text: "Server address";
+                    placeholder-text: @tr("Server address");
                     text <=> root.address;
                 }
 
                 LineEdit {
-                    placeholder-text: "Username";
+                    placeholder-text: @tr("Username");
                     text <=> root.username;
                 }
 
                 LineEdit {
-                    placeholder-text: "Password";
+                    placeholder-text: @tr("Password");
                     input-type: InputType.password;
                     text <=> root.password;
                     accepted => {
@@ -41,12 +45,12 @@ export component LoginView inherits Rectangle {
                 }
 
                 CheckBox {
-                    text: "Remember me";
+                    text: @tr("Remember me");
                     checked <=> root.remember;
                 }
 
                 Button {
-                    text: root.busy ? "Signing in…" : "Sign in";
+                    text: root.busy ? @tr("Signing in…") : @tr("Sign in");
                     enabled: !root.busy;
                     primary: true;
                     clicked => {
@@ -54,8 +58,16 @@ export component LoginView inherits Rectangle {
                     }
                 }
 
+                ComboBox {
+                    model: Languages.names;
+                    current-index: Languages.current-index;
+                    selected(name) => {
+                        root.select-language(Languages.codes[self.current-index]);
+                    }
+                }
+
                 Text {
-                    text: root.error;
+                    text: Texts.text(root.error);
                     color: #e5484d;
                     wrap: word-wrap;
                     visible: root.error != "";

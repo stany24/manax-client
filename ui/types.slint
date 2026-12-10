@@ -51,37 +51,37 @@ export global CardMetrics {
 export global Sections {
     public pure function label(section: Section) -> string {
         if section == Section.home {
-            return "Home";
+            return @tr("Home");
         }
         if section == Section.issues {
-            return "Issues";
+            return @tr("Issues");
         }
         if section == Section.users {
-            return "Users";
+            return @tr("Users");
         }
         if section == Section.ranks {
-            return "Ranks";
+            return @tr("Ranks");
         }
         if section == Section.tags {
-            return "Tags";
+            return @tr("Tags");
         }
         if section == Section.upload {
-            return "Upload pipeline";
+            return @tr("Upload pipeline");
         }
         if section == Section.persons {
-            return "People";
+            return @tr("People");
         }
         if section == Section.server-settings {
-            return "Server settings";
+            return @tr("Server settings");
         }
         if section == Section.app-settings {
-            return "UI settings";
+            return @tr("UI settings");
         }
         if section == Section.user-stats {
-            return "My stats";
+            return @tr("My stats");
         }
         if section == Section.server-stats {
-            return "Server stats";
+            return @tr("Server stats");
         }
         return "";
     }

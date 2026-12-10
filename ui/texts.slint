@@ -1,0 +1,105 @@
+// The texts the client shows for a key set from Rust: an error (`ApiError::key`, an `ErrorCode` name) or a state.
+// Bound in the views, so they follow the language. One key per line: the tests read this file.
+export global Texts {
+    public pure function text(key: string) -> string {
+        if key == "Loading" { return @tr("Loading…"); }
+        if key == "NoSeries" { return @tr("No series yet."); }
+        if key == "NoChapters" { return @tr("No chapters yet."); }
+        if key == "SessionExpired" { return @tr("Your session expired: sign in again."); }
+        if key == "InvalidAddress" { return @tr("Invalid server address."); }
+        if key == "Unreachable" { return @tr("The server cannot be reached."); }
+        if key == "Timeout" { return @tr("The server did not answer in time."); }
+        if key == "NotSignedIn" { return @tr("You are not signed in."); }
+        if key == "ChapterDoesNotExist" { return @tr("Chapter does not exist"); }
+        if key == "ChapterFileDoesNotExist" { return @tr("Chapter file does not exist"); }
+        if key == "PageDoesNotExist" { return @tr("Page does not exist"); }
+        if key == "ChapterAlreadyExists" { return @tr("Chapter already exists"); }
+        if key == "ChapterReplacementAlreadyQueued" { return @tr("A replacement of this chapter is already being processed, try again once it is done"); }
+        if key == "ChapterUploadAlreadyQueued" { return @tr("This chapter is already being processed or the server is stopping, try again later"); }
+        if key == "TooManyChaptersRequested" { return @tr("Too many chapters requested at once"); }
+        if key == "SerieDoesNotExist" { return @tr("Serie does not exist"); }
+        if key == "TooManySeriesRequested" { return @tr("Too many series requested at once"); }
+        if key == "SerieHasNoPoster" { return @tr("Serie has no poster"); }
+        if key == "SerieHasNoBanner" { return @tr("Serie has no banner"); }
+        if key == "InvalidSerieData" { return @tr("Invalid serie data"); }
+        if key == "PosterAlreadyExists" { return @tr("Poster already exists"); }
+        if key == "InvalidPosterData" { return @tr("Invalid poster data"); }
+        if key == "BannerAlreadyExists" { return @tr("Banner already exists"); }
+        if key == "InvalidBannerData" { return @tr("Invalid banner data"); }
+        if key == "UserDoesNotExist" { return @tr("User does not exist"); }
+        if key == "InvalidPassword" { return @tr("Invalid password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol"); }
+        if key == "CannotDeleteSelf" { return @tr("Cannot delete yourself"); }
+        if key == "UserAlreadyExists" { return @tr("User already exists"); }
+        if key == "BadCredentials" { return @tr("Bad credentials"); }
+        if key == "TooManyLoginAttempts" { return @tr("Too many login attempts"); }
+        if key == "CannotSetRoleHigherThanSelf" { return @tr("Cannot set a role higher than your own"); }
+        if key == "InvalidPermissionData" { return @tr("Unknown permission"); }
+        if key == "LibraryDoesNotExist" { return @tr("Library does not exist"); }
+        if key == "InvalidLibraryData" { return @tr("Invalid library data"); }
+        if key == "LibraryAlreadyExists" { return @tr("Library already exists"); }
+        if key == "TagDoesNotExist" { return @tr("Tag does not exist"); }
+        if key == "InvalidTagData" { return @tr("Invalid tag data"); }
+        if key == "TagAlreadyExists" { return @tr("Tag already exists"); }
+        if key == "PersonDoesNotExist" { return @tr("Person does not exist"); }
+        if key == "InvalidPersonData" { return @tr("Invalid person data"); }
+        if key == "PersonAlreadyExists" { return @tr("Person already exists"); }
+        if key == "PersonHasNoPoster" { return @tr("Person has no poster"); }
+        if key == "InvalidPersonPosterData" { return @tr("Invalid person poster data"); }
+        if key == "PersonRoleDoesNotExist" { return @tr("Role does not exist"); }
+        if key == "InvalidPersonRoleData" { return @tr("Invalid role data"); }
+        if key == "PersonRoleAlreadyExists" { return @tr("Role already exists"); }
+        if key == "RankDoesNotExist" { return @tr("Rank does not exist"); }
+        if key == "InvalidRankData" { return @tr("Invalid rank data"); }
+        if key == "NoRankToMoveTo" { return @tr("There is no rank to move the series to"); }
+        if key == "RankAlreadyExists" { return @tr("Another rank already has this name or value"); }
+        if key == "IssueDoesNotExist" { return @tr("Issue does not exist"); }
+        if key == "IssueAlreadyExists" { return @tr("Issue already exists"); }
+        if key == "SavePointAlreadyExists" { return @tr("Save point already exists"); }
+        if key == "NoSavePointAvailable" { return @tr("No save point available"); }
+        if key == "SavePointPathDoesNotExist" { return @tr("Save point path does not exist"); }
+        if key == "SavePointDoesNotExist" { return @tr("Save point does not exist"); }
+        if key == "NotEnoughSpaceInSavePoints" { return @tr("Not enough free space in the other save points for its series"); }
+        if key == "SavePointDeletionInProgress" { return @tr("A save point is already being deleted"); }
+        if key == "SavePointCannotBeNested" { return @tr("A save point cannot be inside another one or contain one"); }
+        if key == "FeatureDisabled" { return @tr("Feature disabled"); }
+        if key == "InvalidFeatureData" { return @tr("Unknown feature"); }
+        if key == "InvalidSettings" { return @tr("Invalid settings"); }
+        if key == "InvalidToken" { return @tr("Invalid token"); }
+        if key == "TokenRequired" { return @tr("Authentication required"); }
+        if key == "TokenDoesNotHavePermission" { return @tr("You do not have permission for this action"); }
+        if key == "ServerAlreadyClaimed" { return @tr("Server already claimed"); }
+        if key == "NotImplemented" { return @tr("This action is not implemented yet"); }
+        if key == "InvalidAgeRatingData" { return @tr("Invalid age rating data"); }
+        if key == "AgeRatingDoesNotExist" { return @tr("Age rating does not exist"); }
+        if key == "AgeRatingInUse" { return @tr("Age rating is still used by a user, serie, tag or library"); }
+        if key == "ServerBusy" { return @tr("The server is busy, try again later"); }
+        if key == "VolumeDoesNotExist" { return @tr("Volume does not exist"); }
+        if key == "VolumesCannotOverlap" { return @tr("Volumes cannot overlap"); }
+        if key == "InvalidVolumeData" { return @tr("Invalid volume data"); }
+        if key == "InvalidSerieLinkData" { return @tr("Invalid serie link"); }
+        if key == "SerieLinkDoesNotExist" { return @tr("Serie link does not exist"); }
+        if key == "SerieLinkAlreadyExists" { return @tr("Folder already linked to a serie you cannot see"); }
+        if key == "InvalidRequest" { return @tr("The server could not read the request"); }
+        if key == "EndpointDoesNotExist" { return @tr("The server does not know this request, it may be of another version"); }
+        if key == "MethodNotAllowed" { return @tr("The server does not allow this request, it may be of another version"); }
+        if key == "UnsupportedMediaType" { return @tr("The server does not accept the format of the request"); }
+        if key == "RequestTooLarge" { return @tr("The request is too large for the server"); }
+        if key == "TooManyRequests" { return @tr("Too many requests, try again later"); }
+        if key == "InternalServerError" { return @tr("The server failed, contact its administrator"); }
+        if key == "WebClientHeaderRequired" { return @tr("The request does not come from the web app"); }
+        if key == "UserCategoryDoesNotExist" { return @tr("The category does not exist"); }
+        if key == "InvalidUserCategoryData" { return @tr("The category is invalid"); }
+        if key == "UserCategoryAlreadyExists" { return @tr("You already have a category with this name"); }
+        if key == "" { return ""; }
+        return @tr("Unexpected error: {}", key);
+    }
+}
+
+// The bundled languages: English is the one written in the `.slint` files, the others are in `translations/`.
+export global Languages {
+    out property <[string]> codes: ["en", "fr"];
+    out property <[string]> names: ["English", "Français"];
+    // Translated like any text, so it follows the language Slint selected (the OS one at start, if bundled).
+    out property <string> current: @tr("language code" => "en");
+    out property <int> current-index: self.current == "fr" ? 1 : 0;
+}
