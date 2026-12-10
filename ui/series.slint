@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { CardMetrics, SerieCard, SerieRow } from "types.slint";
+import { Texts } from "texts.slint";
 
 component SerieCardView inherits Rectangle {
     in property <SerieCard> card;
@@ -30,7 +31,7 @@ component SerieCardView inherits Rectangle {
         }
 
         Text {
-            text: "\{root.card.chapter-count} chapters";
+            text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
             font-size: 11px;
             opacity: 0.6;
         }
@@ -47,6 +48,7 @@ component SerieCardView inherits Rectangle {
 /// A grid of series, virtualized by rows: only the rows on screen exist.
 export component SeriesView inherits Rectangle {
     in property <[SerieRow]> rows;
+    // A key of `Texts`.
     in property <string> status;
     out property <int> columns: max(1, floor((list.visible-width - CardMetrics.spacing) / (CardMetrics.width + CardMetrics.spacing)));
     out property <length> row-height: CardMetrics.height + CardMetrics.spacing;
@@ -61,7 +63,7 @@ export component SeriesView inherits Rectangle {
 
     VerticalLayout {
         if root.status != "": Text {
-            text: root.status;
+            text: Texts.text(root.status);
             horizontal-alignment: center;
             height: 32px;
             vertical-alignment: center;

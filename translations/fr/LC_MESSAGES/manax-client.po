@@ -1,0 +1,379 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: fr\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Loading…"
+msgstr "Chargement…"
+
+msgid "No series yet."
+msgstr "Aucune série pour l'instant."
+
+msgid "No chapters yet."
+msgstr "Aucun chapitre pour l'instant."
+
+msgid "Your session expired: sign in again."
+msgstr "Votre session a expiré : reconnectez-vous."
+
+msgid "Invalid server address."
+msgstr "Adresse du serveur invalide."
+
+msgid "The server cannot be reached."
+msgstr "Le serveur est injoignable."
+
+msgid "The server did not answer in time."
+msgstr "Le serveur n'a pas répondu à temps."
+
+msgid "You are not signed in."
+msgstr "Vous n'êtes pas connecté."
+
+msgid "Chapter does not exist"
+msgstr "Le chapitre n'existe pas"
+
+msgid "Chapter file does not exist"
+msgstr "Le fichier du chapitre n'existe pas"
+
+msgid "Page does not exist"
+msgstr "La page n'existe pas"
+
+msgid "Chapter already exists"
+msgstr "Le chapitre existe déjà"
+
+msgid "A replacement of this chapter is already being processed, try again once it is done"
+msgstr "Un remplacement de ce chapitre est déjà en cours, réessayez une fois qu'il est terminé"
+
+msgid "This chapter is already being processed or the server is stopping, try again later"
+msgstr "Ce chapitre est déjà en cours de traitement ou le serveur s'arrête, réessayez plus tard"
+
+msgid "Too many chapters requested at once"
+msgstr "Trop de chapitres demandés à la fois"
+
+msgid "Serie does not exist"
+msgstr "La série n'existe pas"
+
+msgid "Too many series requested at once"
+msgstr "Trop de séries demandées à la fois"
+
+msgid "Serie has no poster"
+msgstr "La série n'a pas d'affiche"
+
+msgid "Serie has no banner"
+msgstr "La série n'a pas de bannière"
+
+msgid "Invalid serie data"
+msgstr "Données de série invalides"
+
+msgid "Poster already exists"
+msgstr "L'affiche existe déjà"
+
+msgid "Invalid poster data"
+msgstr "Données d'affiche invalides"
+
+msgid "Banner already exists"
+msgstr "La bannière existe déjà"
+
+msgid "Invalid banner data"
+msgstr "Données de bannière invalides"
+
+msgid "User does not exist"
+msgstr "L'utilisateur n'existe pas"
+
+msgid "Invalid password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol"
+msgstr "Mot de passe invalide : au moins 14 caractères, dont une majuscule, une minuscule et un chiffre ou un symbole"
+
+msgid "Cannot delete yourself"
+msgstr "Impossible de vous supprimer vous-même"
+
+msgid "User already exists"
+msgstr "L'utilisateur existe déjà"
+
+msgid "Bad credentials"
+msgstr "Identifiants incorrects"
+
+msgid "Too many login attempts"
+msgstr "Trop de tentatives de connexion"
+
+msgid "Cannot set a role higher than your own"
+msgstr "Impossible d'attribuer un rôle supérieur au vôtre"
+
+msgid "Unknown permission"
+msgstr "Permission inconnue"
+
+msgid "Library does not exist"
+msgstr "La bibliothèque n'existe pas"
+
+msgid "Invalid library data"
+msgstr "Données de bibliothèque invalides"
+
+msgid "Library already exists"
+msgstr "La bibliothèque existe déjà"
+
+msgid "Tag does not exist"
+msgstr "Le tag n'existe pas"
+
+msgid "Invalid tag data"
+msgstr "Données de tag invalides"
+
+msgid "Tag already exists"
+msgstr "Le tag existe déjà"
+
+msgid "Person does not exist"
+msgstr "La personne n'existe pas"
+
+msgid "Invalid person data"
+msgstr "Données de personne invalides"
+
+msgid "Person already exists"
+msgstr "La personne existe déjà"
+
+msgid "Person has no poster"
+msgstr "La personne n'a pas d'affiche"
+
+msgid "Invalid person poster data"
+msgstr "Données d'affiche de personne invalides"
+
+msgid "Role does not exist"
+msgstr "Le rôle n'existe pas"
+
+msgid "Invalid role data"
+msgstr "Données de rôle invalides"
+
+msgid "Role already exists"
+msgstr "Le rôle existe déjà"
+
+msgid "Rank does not exist"
+msgstr "Le rang n'existe pas"
+
+msgid "Invalid rank data"
+msgstr "Données de rang invalides"
+
+msgid "There is no rank to move the series to"
+msgstr "Il n'y a aucun rang vers lequel déplacer les séries"
+
+msgid "Another rank already has this name or value"
+msgstr "Un autre rang a déjà ce nom ou cette valeur"
+
+msgid "Issue does not exist"
+msgstr "Le problème n'existe pas"
+
+msgid "Issue already exists"
+msgstr "Le problème existe déjà"
+
+msgid "Save point already exists"
+msgstr "Le point de sauvegarde existe déjà"
+
+msgid "No save point available"
+msgstr "Aucun point de sauvegarde disponible"
+
+msgid "Save point path does not exist"
+msgstr "Le chemin du point de sauvegarde n'existe pas"
+
+msgid "Save point does not exist"
+msgstr "Le point de sauvegarde n'existe pas"
+
+msgid "Not enough free space in the other save points for its series"
+msgstr "Pas assez d'espace libre dans les autres points de sauvegarde pour ses séries"
+
+msgid "A save point is already being deleted"
+msgstr "Un point de sauvegarde est déjà en cours de suppression"
+
+msgid "A save point cannot be inside another one or contain one"
+msgstr "Un point de sauvegarde ne peut pas être dans un autre ni en contenir un"
+
+msgid "Feature disabled"
+msgstr "Fonctionnalité désactivée"
+
+msgid "Unknown feature"
+msgstr "Fonctionnalité inconnue"
+
+msgid "Invalid settings"
+msgstr "Paramètres invalides"
+
+msgid "Invalid token"
+msgstr "Jeton invalide"
+
+msgid "Authentication required"
+msgstr "Authentification requise"
+
+msgid "You do not have permission for this action"
+msgstr "Vous n'avez pas la permission pour cette action"
+
+msgid "Server already claimed"
+msgstr "Le serveur est déjà revendiqué"
+
+msgid "This action is not implemented yet"
+msgstr "Cette action n'est pas encore implémentée"
+
+msgid "Invalid age rating data"
+msgstr "Données de classification d'âge invalides"
+
+msgid "Age rating does not exist"
+msgstr "La classification d'âge n'existe pas"
+
+msgid "Age rating is still used by a user, serie, tag or library"
+msgstr "La classification d'âge est encore utilisée par un utilisateur, une série, un tag ou une bibliothèque"
+
+msgid "The server is busy, try again later"
+msgstr "Le serveur est occupé, réessayez plus tard"
+
+msgid "Volume does not exist"
+msgstr "Le volume n'existe pas"
+
+msgid "Volumes cannot overlap"
+msgstr "Les volumes ne peuvent pas se chevaucher"
+
+msgid "Invalid volume data"
+msgstr "Données de volume invalides"
+
+msgid "Invalid serie link"
+msgstr "Lien de série invalide"
+
+msgid "Serie link does not exist"
+msgstr "Le lien de série n'existe pas"
+
+msgid "Folder already linked to a serie you cannot see"
+msgstr "Dossier déjà associé à une série que vous ne pouvez pas voir"
+
+msgid "The server could not read the request"
+msgstr "Le serveur n'a pas pu lire la requête"
+
+msgid "The server does not know this request, it may be of another version"
+msgstr "Le serveur ne connaît pas cette requête, il est peut-être d'une autre version"
+
+msgid "The server does not allow this request, it may be of another version"
+msgstr "Le serveur n'autorise pas cette requête, il est peut-être d'une autre version"
+
+msgid "The server does not accept the format of the request"
+msgstr "Le serveur n'accepte pas le format de la requête"
+
+msgid "The request is too large for the server"
+msgstr "La requête est trop grande pour le serveur"
+
+msgid "Too many requests, try again later"
+msgstr "Trop de requêtes, réessayez plus tard"
+
+msgid "The server failed, contact its administrator"
+msgstr "Le serveur a échoué, contactez son administrateur"
+
+msgid "The request does not come from the web app"
+msgstr "La requête ne vient pas de l'application web"
+
+msgid "The category does not exist"
+msgstr "La catégorie n'existe pas"
+
+msgid "The category is invalid"
+msgstr "La catégorie n'est pas valide"
+
+msgid "You already have a category with this name"
+msgstr "Vous avez déjà une catégorie avec ce nom"
+
+msgid "Unexpected error: {}"
+msgstr "Erreur inattendue : {}"
+
+msgid "Server address"
+msgstr "Adresse du serveur"
+
+msgid "Username"
+msgstr "Nom d'utilisateur"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Remember me"
+msgstr "Se souvenir de moi"
+
+msgid "Signing in…"
+msgstr "Connexion…"
+
+msgid "Sign in"
+msgstr "Se connecter"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "Previous"
+msgstr "Précédent"
+
+msgid "Next"
+msgstr "Suivant"
+
+msgid "Administration"
+msgstr "Administration"
+
+msgid "Settings"
+msgstr "Paramètres"
+
+msgid "Stats"
+msgstr "Statistiques"
+
+msgid "Sign out"
+msgstr "Se déconnecter"
+
+msgid "Sign out everywhere"
+msgstr "Se déconnecter partout"
+
+msgid "Light theme"
+msgstr "Thème clair"
+
+msgid "Dark theme"
+msgstr "Thème sombre"
+
+msgid "Home"
+msgstr "Accueil"
+
+msgid "Issues"
+msgstr "Problèmes"
+
+msgid "Users"
+msgstr "Utilisateurs"
+
+msgid "Ranks"
+msgstr "Rangs"
+
+msgid "Tags"
+msgstr "Tags"
+
+msgid "Upload pipeline"
+msgstr "Téléchargement"
+
+msgid "People"
+msgstr "Personnes"
+
+msgid "Server settings"
+msgstr "Paramètres serveur"
+
+msgid "UI settings"
+msgstr "Apparence"
+
+msgid "My stats"
+msgstr "Mes statistiques"
+
+msgid "Server stats"
+msgstr "Statistiques serveur"
+
+msgid "Not available yet."
+msgstr "Pas encore disponible."
+
+msgid "Chapter {}"
+msgstr "Chapitre {}"
+
+msgid "{} — Chapter {}"
+msgstr "{} — Chapitre {}"
+
+msgid "{} — Chapter {}: {}"
+msgstr "{} — Chapitre {} : {}"
+
+msgid "{n} chapter"
+msgid_plural "{n} chapters"
+msgstr[0] "{n} chapitre"
+msgstr[1] "{n} chapitres"
+
+msgid "{n} page"
+msgid_plural "{n} pages"
+msgstr[0] "{n} page"
+msgstr[1] "{n} pages"
+
+msgctxt "language code"
+msgid "en"
+msgstr "fr"

@@ -83,18 +83,6 @@ impl ReaderPage {
             }),
         })
     }
-
-    fn title(&self, index: usize) -> String {
-        let Some(chapter) = self.chapters.get(index) else {
-            return self.serie_title.clone();
-        };
-        match &chapter.title {
-            Some(title) if !title.is_empty() => {
-                format!("{} — Chapter {}: {title}", self.serie_title, chapter.number)
-            }
-            _ => format!("{} — Chapter {}", self.serie_title, chapter.number),
-        }
-    }
 }
 
 struct ReaderState {
@@ -104,6 +92,8 @@ struct ReaderState {
     /// Closed: nothing is loaded, and what was is released.
     suspended: bool,
     position: String,
+    /// A key of `Texts` (loading, failed), shown instead of the position.
+    status: String,
     chapter_index: usize,
     chapter_id: i64,
     sizes: Vec<PageSizeDto>,
@@ -127,6 +117,7 @@ impl Default for ReaderState {
             loaded: false,
             suspended: false,
             position: String::new(),
+            status: String::new(),
             chapter_index: 0,
             chapter_id: 0,
             sizes: Vec::new(),
@@ -337,7 +328,16 @@ fn show_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
     let window = app.window();
     let state = page.state.borrow();
     let index = state.chapter_index;
-    window.set_reader_title(page.title(index).into());
+    let chapter = page.chapters.get(index);
+    window.set_reader_serie_title(page.serie_title.as_str().into());
+    window.set_reader_chapter_number(chapter.map_or(-1, |chapter| chapter.number as i32));
+    window.set_reader_chapter_title(
+        chapter
+            .and_then(|chapter| chapter.title.as_deref())
+            .unwrap_or_default()
+            .into(),
+    );
+    window.set_reader_status(state.status.as_str().into());
     window.set_reader_position(state.position.as_str().into());
     window.set_reader_has_previous(index > 0);
     window.set_reader_has_next(index + 1 < page.chapters.len());
@@ -348,6 +348,13 @@ fn set_position(app: &Rc<App>, page: &Rc<ReaderPage>, position: String) {
         app.window().set_reader_position(position.as_str().into());
     }
     page.state.borrow_mut().position = position;
+}
+
+fn set_status(app: &Rc<App>, page: &Rc<ReaderPage>, status: String) {
+    if is_current(app, page) {
+        app.window().set_reader_status(status.as_str().into());
+    }
+    page.state.borrow_mut().status = status;
 }
 
 /// Opens the chapter at `index` of the serie's chapters, from its top.
@@ -362,7 +369,8 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
         let generation = state.reset();
         state.chapter_index = index;
         state.chapter_id = chapter_id;
-        state.position = "Loading…".into();
+        state.position = String::new();
+        state.status = "Loading".into();
         generation
     };
     show_chapter(app, page);
@@ -401,12 +409,13 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
                 }
                 Err(error) => {
                     drop(state);
-                    let text = app.failed(&error);
-                    set_position(&app, &page, text);
+                    let key = app.failed(&error);
+                    set_status(&app, &page, key);
                     return;
                 }
             }
         };
+        set_status(&app, &page, String::new());
         set_position(&app, &page, position);
         schedule(&app, &page);
     });

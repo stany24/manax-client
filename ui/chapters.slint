@@ -1,8 +1,10 @@
 import { Button, ListView } from "std-widgets.slint";
 import { ChapterItem } from "types.slint";
+import { Texts } from "texts.slint";
 
 export component ChaptersView inherits Rectangle {
     in property <string> title;
+    // A key of `Texts`.
     in property <string> status;
     in property <[ChapterItem]> chapters;
     in-out property <length> content-y <=> list.content-y;
@@ -14,7 +16,7 @@ export component ChaptersView inherits Rectangle {
             padding: 8px;
             spacing: 12px;
             Button {
-                text: "Back";
+                text: @tr("Back");
                 clicked => {
                     root.back();
                 }
@@ -29,7 +31,7 @@ export component ChaptersView inherits Rectangle {
         }
 
         if root.status != "": Text {
-            text: root.status;
+            text: Texts.text(root.status);
             horizontal-alignment: center;
             height: 32px;
             vertical-alignment: center;
@@ -44,7 +46,7 @@ export component ChaptersView inherits Rectangle {
                     padding-right: 16px;
                     spacing: 16px;
                     Text {
-                        text: "Chapter \{chapter.number}";
+                        text: @tr("Chapter {}", chapter.number);
                         vertical-alignment: center;
                     }
 
@@ -57,7 +59,7 @@ export component ChaptersView inherits Rectangle {
                     }
 
                     Text {
-                        text: "\{chapter.pages} pages";
+                        text: @tr("{n} page" | "{n} pages" % chapter.pages);
                         vertical-alignment: center;
                         opacity: 0.6;
                     }
