@@ -377,3 +377,60 @@ msgstr[1] "{n} pages"
 msgctxt "language code"
 msgid "en"
 msgstr "fr"
+
+msgid "Search a title"
+msgstr "Rechercher un titre"
+
+msgid "Sort by"
+msgstr "Trier par"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "Random"
+msgstr "Aléatoire"
+
+msgid "Last updated"
+msgstr "Dernière modification"
+
+msgid "Date added"
+msgstr "Date d'ajout"
+
+msgid "Chapter count"
+msgstr "Nombre de chapitres"
+
+msgid "Status"
+msgstr "Statut"
+
+msgid "Ongoing"
+msgstr "En cours"
+
+msgid "Completed"
+msgstr "Terminé"
+
+msgid "Hiatus"
+msgstr "En pause"
+
+msgid "Cancelled"
+msgstr "Annulé"
+
+msgid "Match any"
+msgstr "Au moins un"
+
+msgid "Match all"
+msgstr "Tous"
+
+msgid "No tag available"
+msgstr "Aucun tag disponible"
+
+msgid "Search a person"
+msgstr "Rechercher une personne"
+
+msgid "No person available"
+msgstr "Aucune personne disponible"
+
+msgid "Recently added series"
+msgstr "Séries récemment ajoutées"
+
+msgid "Continue reading"
+msgstr "Reprendre la lecture"

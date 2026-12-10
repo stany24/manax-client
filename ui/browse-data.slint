@@ -1,0 +1,37 @@
+import { BrowseTab, ContinueCard, PersonOption, RecentCard, TagOption } from "types.slint";
+
+/// The browse page, set from Rust: its tabs, the filter of the library shown and the recent tab.
+export global BrowseData {
+    in property <[BrowseTab]> tabs;
+    // The library shown, 0 for the recent tab.
+    in property <int> selected;
+    // A key of `Texts`.
+    in property <string> status;
+    callback select-tab(int);
+
+    in-out property <string> search;
+    // By `Status` number: 0 off, 1 included, 2 excluded.
+    in property <[int]> status-states: [0, 0, 0, 0];
+    in property <[TagOption]> tags;
+    in property <bool> match-all;
+    // A `SortMode` number.
+    in property <int> sort;
+    in property <bool> descending;
+    in property <bool> has-persons;
+    in property <[PersonOption]> persons;
+    in property <[PersonOption]> suggestions;
+    in-out property <string> person-query;
+    callback search-edited(string);
+    callback cycle-status(int);
+    callback cycle-tag(int);
+    // 1 for all, 0 for any.
+    callback set-match-all(int);
+    callback sort-by(int);
+    callback person-search(string);
+    callback add-person(int);
+    callback remove-person(int);
+
+    in property <[RecentCard]> recent;
+    in property <[ContinueCard]> continuing;
+    callback continue-reading(int);
+}

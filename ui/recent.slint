@@ -1,0 +1,222 @@
+import { Palette, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { BrowseData } from "browse-data.slint";
+import { ContinueCard, RecentCard } from "types.slint";
+
+component Chip inherits Rectangle {
+    border-radius: 8px;
+    background: #8882;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 6px;
+        @children
+    }
+}
+
+component Poster inherits Rectangle {
+    in property <image> source;
+    background: #8882;
+    border-radius: 8px;
+    clip: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}
+
+component Heading inherits Text {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+component AddedCard inherits Rectangle {
+    in property <RecentCard> card;
+    callback clicked();
+
+    height: 174px;
+    border-radius: 8px;
+    background: Palette.alternate-background;
+    clip: true;
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        Poster {
+            width: 100px;
+            height: 150px;
+            source: root.card.poster;
+        }
+
+        VerticalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.card.title;
+                font-weight: 600;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 40px;
+            }
+
+            // Fills whatever height the title, tags and persons leave.
+            Text {
+                text: root.card.description;
+                wrap: word-wrap;
+                overflow: elide;
+                opacity: 0.8;
+                min-height: 0px;
+                vertical-stretch: 1;
+            }
+
+            if root.card.tags.length > 0: FlexboxLayout {
+                spacing: 6px;
+                for tag in root.card.tags: Chip {
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: tag.color;
+                    }
+
+                    Text {
+                        text: tag.name;
+                        font-size: 12px;
+                    }
+                }
+            }
+            if root.card.persons.length > 0: FlexboxLayout {
+                spacing: 6px;
+                for person in root.card.persons: Chip {
+                    VerticalLayout {
+                        Text {
+                            text: person.name;
+                            font-size: 12px;
+                        }
+
+                        Text {
+                            text: person.role;
+                            font-size: 10px;
+                            opacity: 0.6;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ReadingCard inherits Rectangle {
+    in property <ContinueCard> card;
+    callback clicked();
+
+    height: 114px;
+    border-radius: 8px;
+    background: Palette.alternate-background;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        Poster {
+            width: 60px;
+            height: 90px;
+            source: root.card.poster;
+        }
+
+        VerticalLayout {
+            spacing: 6px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.card.title;
+                font-weight: 600;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 40px;
+            }
+
+            Text {
+                text: @tr("Chapter {}", root.card.number);
+                opacity: 0.8;
+            }
+
+            if root.card.started: ProgressIndicator {
+                progress: root.card.progress;
+            }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// The series added last, then the ones being read.
+export component RecentView inherits ScrollView {
+    callback open-serie(int);
+
+    property <length> inner-width: max(0px, self.visible-width - 32px);
+    // As many columns of at least the smallest width as fit, each card stretched up to its largest one (the C# one).
+    property <int> added-columns: max(1, floor((self.inner-width + 16px) / 416px));
+    property <length> added-width: min(520px, (self.inner-width - (self.added-columns - 1) * 16px) / self.added-columns);
+    property <int> reading-columns: max(1, floor((self.inner-width + 16px) / 276px));
+    property <length> reading-width: min(360px, (self.inner-width - (self.reading-columns - 1) * 16px) / self.reading-columns);
+
+    VerticalLayout {
+        width: root.visible-width;
+        padding: 16px;
+        spacing: 24px;
+        alignment: start;
+
+        if BrowseData.recent.length > 0: VerticalLayout {
+            spacing: 10px;
+            Heading {
+                text: @tr("Recently added series");
+            }
+
+            FlexboxLayout {
+                spacing: 16px;
+                for card in BrowseData.recent: AddedCard {
+                    width: root.added-width;
+                    card: card;
+                    clicked => {
+                        root.open-serie(card.id);
+                    }
+                }
+            }
+        }
+        if BrowseData.continuing.length > 0: VerticalLayout {
+            spacing: 10px;
+            Heading {
+                text: @tr("Continue reading");
+            }
+
+            FlexboxLayout {
+                spacing: 16px;
+                for card in BrowseData.continuing: ReadingCard {
+                    width: root.reading-width;
+                    card: card;
+                    clicked => {
+                        BrowseData.continue-reading(card.chapter-id);
+                    }
+                }
+            }
+        }
+    }
+}

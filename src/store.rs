@@ -1,6 +1,7 @@
 //! The data of the server the client keeps, one cache per domain, like the C# sources: series, the chapters of each
-//! serie, and the reads of each serie. Each is loaded lazily, once, and then follows the push channel's events; the
-//! pages subscribe and patch their own view models on each [`Change`].
+//! serie, the reads of each serie, and the catalogs (libraries, tags, persons and person roles). Each is loaded
+//! lazily, once, and then follows the push channel's events; the pages subscribe and patch their own view models on
+//! each [`Change`].
 //!
 //! Loads report back as changes too, so a page asks for what it needs (`ensure_*`) and builds itself when the change
 //! comes, whether this page started the load or another one did.
@@ -8,24 +9,40 @@
 //! What was pushed while the channel was down is lost: on every `Connected` but the first of the session, everything
 //! is forgotten and [`Change::Resync`] tells the pages to load again.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use manax_library::api::ManaxApi;
+use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::ChapterDto;
+use manax_library::dto::library::LibraryDto;
 use manax_library::dto::permission::Permission;
+use manax_library::dto::person::PersonDto;
+use manax_library::dto::person_role::PersonRoleDto;
 use manax_library::dto::read::ReadDto;
 use manax_library::dto::serie::SerieDto;
+use manax_library::dto::tag::TagDto;
 use manax_library::notification::Notification;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
+use tokio::task::JoinSet;
 
 use crate::app::App;
 use crate::runtime::{background, detach};
 
 /// Events waiting for the UI thread; the server drops a connection that reads too slowly.
 const EVENT_QUEUE: usize = 1024;
+/// Entries of a catalog fetched at once, when the server only gives them one by one.
+const FETCHES: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Domain {
+    Libraries,
+    Tags,
+    Persons,
+    PersonRoles,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
@@ -47,6 +64,47 @@ pub enum Change {
     ReadsLoaded(i64),
     /// The read of this chapter is created or deleted.
     Read(i64),
+    /// A chapter of a serie whose chapters are not loaded is gone.
+    UnknownChapterRemoved,
+    /// The catalog is loaded or changed.
+    Catalog(Domain),
+    /// The catalog and the key of the error.
+    CatalogFailed(Domain, String),
+    /// What the user may do changed.
+    Permissions,
+}
+
+/// A whole list of the server, kept by id.
+pub struct Catalog<T> {
+    items: Option<HashMap<i64, Rc<T>>>,
+    loading: bool,
+}
+
+impl<T> Default for Catalog<T> {
+    fn default() -> Self {
+        Self {
+            items: None,
+            loading: false,
+        }
+    }
+}
+
+impl<T> Catalog<T> {
+    fn upsert(&mut self, id: i64, item: T) {
+        if let Some(items) = &mut self.items {
+            items.insert(id, Rc::new(item));
+        }
+    }
+
+    fn remove(&mut self, id: i64) {
+        if let Some(items) = &mut self.items {
+            items.remove(&id);
+        }
+    }
+
+    fn values(&self) -> Option<Vec<Rc<T>>> {
+        self.items.as_ref().map(|items| items.values().cloned().collect())
+    }
 }
 
 #[derive(Default)]
@@ -66,6 +124,10 @@ pub struct Caches {
     chapters_loading: HashSet<i64>,
     /// The serie of each chapter in `chapters`.
     chapter_series: HashMap<i64, i64>,
+    libraries: Catalog<LibraryDto>,
+    tags: Catalog<TagDto>,
+    persons: Catalog<PersonDto>,
+    person_roles: Catalog<PersonRoleDto>,
     /// By chapter.
     reads: HashMap<i64, ReadDto>,
     /// Series whose reads are loaded or loading.
@@ -129,7 +191,7 @@ impl Caches {
             Notification::ChapterRemoved(id) => {
                 self.reads.remove(&id);
                 let Some(serie_id) = self.chapter_series.remove(&id) else {
-                    return Vec::new();
+                    return vec![Change::UnknownChapterRemoved];
                 };
                 if let Some(chapters) = self.chapters.get(&serie_id) {
                     let chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != id).cloned().collect();
@@ -145,6 +207,38 @@ impl Caches {
             Notification::ReadDeleted(chapter_id) => {
                 self.reads.remove(&chapter_id);
                 vec![Change::Read(chapter_id)]
+            }
+            Notification::LibraryCreated(library) | Notification::LibraryUpdated(library) => {
+                self.libraries.upsert(library.id, library);
+                vec![Change::Catalog(Domain::Libraries)]
+            }
+            Notification::LibraryDeleted(id) => {
+                self.libraries.remove(id);
+                vec![Change::Catalog(Domain::Libraries)]
+            }
+            Notification::TagCreated(tag) | Notification::TagUpdated(tag) => {
+                self.tags.upsert(tag.id, tag);
+                vec![Change::Catalog(Domain::Tags)]
+            }
+            Notification::TagDeleted(id) => {
+                self.tags.remove(id);
+                vec![Change::Catalog(Domain::Tags)]
+            }
+            Notification::PersonCreated(person) | Notification::PersonUpdated(person) => {
+                self.persons.upsert(person.id, person);
+                vec![Change::Catalog(Domain::Persons)]
+            }
+            Notification::PersonDeleted(id) => {
+                self.persons.remove(id);
+                vec![Change::Catalog(Domain::Persons)]
+            }
+            Notification::PersonRoleCreated(role) | Notification::PersonRoleUpdated(role) => {
+                self.person_roles.upsert(role.id, role);
+                vec![Change::Catalog(Domain::PersonRoles)]
+            }
+            Notification::PersonRoleDeleted(id) => {
+                self.person_roles.remove(id);
+                vec![Change::Catalog(Domain::PersonRoles)]
             }
             _ => Vec::new(),
         }
@@ -178,7 +272,7 @@ type Subscriber = Box<dyn Fn(&Rc<App>, &Change) -> bool>;
 pub struct Store {
     caches: RefCell<Caches>,
     subscribers: RefCell<Vec<Subscriber>>,
-    can_read_reads: Cell<bool>,
+    permissions: RefCell<Vec<Permission>>,
 }
 
 impl Store {
@@ -202,12 +296,129 @@ impl Store {
             ..Caches::default()
         };
         self.subscribers.borrow_mut().clear();
-        self.can_read_reads.set(false);
+        self.permissions.borrow_mut().clear();
     }
 
-    pub fn set_permissions(&self, permissions: &[Permission]) {
-        self.can_read_reads
-            .set(permissions.contains(&Permission::ReadChapterRead));
+    /// `Permissions` follows.
+    pub fn set_permissions(&self, app: &Rc<App>, permissions: &[Permission]) {
+        *self.permissions.borrow_mut() = permissions.to_vec();
+        self.dispatch(app, &[Change::Permissions]);
+    }
+
+    pub fn can(&self, permission: Permission) -> bool {
+        self.permissions.borrow().contains(&permission)
+    }
+
+    /// The visible libraries, once loaded.
+    pub fn libraries(&self) -> Option<Vec<Rc<LibraryDto>>> {
+        self.caches.borrow().libraries.values()
+    }
+
+    pub fn tags(&self) -> Option<Vec<Rc<TagDto>>> {
+        self.caches.borrow().tags.values()
+    }
+
+    pub fn persons(&self) -> Option<Vec<Rc<PersonDto>>> {
+        self.caches.borrow().persons.values()
+    }
+
+    pub fn person_roles(&self) -> Option<Vec<Rc<PersonRoleDto>>> {
+        self.caches.borrow().person_roles.values()
+    }
+
+    /// Loads each catalog unless it is loaded or loading; `Catalog` or `CatalogFailed` follows.
+    pub fn ensure_catalogs(&self, app: &Rc<App>) {
+        self.ensure_catalog(
+            app,
+            Domain::Libraries,
+            |c| &mut c.libraries,
+            |library| library.id,
+            |api| async move {
+                let ids = api.library_ids().await?;
+                fetch_each(ids, move |id| {
+                    let api = api.clone();
+                    async move { api.library(id).await }
+                })
+                .await
+            },
+        );
+        self.ensure_catalog(
+            app,
+            Domain::Tags,
+            |c| &mut c.tags,
+            |tag| tag.id,
+            |api| async move {
+                let ids = api.tag_ids().await?;
+                fetch_each(ids, move |id| {
+                    let api = api.clone();
+                    async move { api.tag(id).await }
+                })
+                .await
+            },
+        );
+        self.ensure_catalog(
+            app,
+            Domain::Persons,
+            |c| &mut c.persons,
+            |person| person.id,
+            |api| async move { api.persons().await },
+        );
+        self.ensure_catalog(
+            app,
+            Domain::PersonRoles,
+            |c| &mut c.person_roles,
+            |role| role.id,
+            |api| async move { api.person_roles().await },
+        );
+    }
+
+    fn ensure_catalog<T, F>(
+        &self,
+        app: &Rc<App>,
+        domain: Domain,
+        catalog: fn(&mut Caches) -> &mut Catalog<T>,
+        id: fn(&T) -> i64,
+        load: impl FnOnce(Arc<ManaxApi>) -> F,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<Vec<T>, ApiError>> + Send + 'static,
+    {
+        let Some(api) = app.api() else { return };
+        let generation = {
+            let mut caches = self.caches.borrow_mut();
+            let generation = caches.generation;
+            let catalog = catalog(&mut caches);
+            if catalog.items.is_some() || std::mem::replace(&mut catalog.loading, true) {
+                return;
+            }
+            generation
+        };
+        let load = load(api);
+        let app = app.clone();
+        App::spawn(async move {
+            let result = background(load).await;
+            let store = app.store();
+            if store.caches.borrow().generation != generation {
+                return;
+            }
+            let change = {
+                let mut caches = store.caches.borrow_mut();
+                let catalog = catalog(&mut caches);
+                catalog.loading = false;
+                match result {
+                    Ok(items) => {
+                        catalog.items = Some(items.into_iter().map(|item| (id(&item), Rc::new(item))).collect());
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
+            };
+            let change = match change {
+                Ok(()) => Change::Catalog(domain),
+                Err(error) => Change::CatalogFailed(domain, app.failed(&error)),
+            };
+            store.dispatch(&app, &[change]);
+        });
     }
 
     /// The visible series, once loaded.
@@ -309,7 +520,7 @@ impl Store {
     /// Loads the reads of a serie unless they are loaded or loading, when the user may read them; `ReadsLoaded`
     /// follows. A failure is logged and leaves them empty until the next resync.
     pub fn ensure_reads(&self, app: &Rc<App>, serie_id: i64) {
-        if !self.can_read_reads.get() {
+        if !self.can(Permission::ReadChapterRead) {
             return;
         }
         let Some(api) = app.api() else { return };
@@ -368,6 +579,29 @@ impl Store {
     }
 }
 
+/// Fetches entries the server only gives one by one, a few at a time; the order is not kept.
+async fn fetch_each<T, F>(ids: Vec<i64>, fetch: impl Fn(i64) -> F) -> Result<Vec<T>, ApiError>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, ApiError>> + Send + 'static,
+{
+    let permits = Arc::new(Semaphore::new(FETCHES));
+    let mut tasks = JoinSet::new();
+    for id in ids {
+        let fetch = fetch(id);
+        let permits = permits.clone();
+        tasks.spawn(async move {
+            let _permit = permits.acquire_owned().await;
+            fetch.await
+        });
+    }
+    let mut items = Vec::with_capacity(tasks.len());
+    while let Some(item) = tasks.join_next().await {
+        items.push(item.expect("fetch task panicked")?);
+    }
+    Ok(items)
+}
+
 /// Starts the push channel of a new session; its events are applied on the UI thread until the session ends.
 pub fn listen(app: &Rc<App>, api: &Arc<ManaxApi>) {
     let (sender, mut events) = mpsc::channel(EVENT_QUEUE);
@@ -395,7 +629,7 @@ mod tests {
     use manax_library::dto::serie::SerieDto;
     use manax_library::notification::Notification;
 
-    use super::{Caches, Change, Series};
+    use super::{Caches, Change, Domain, Series};
 
     fn serie(id: i64, title: &str) -> SerieDto {
         serde_json::from_value(serde_json::json!({
@@ -498,6 +732,32 @@ mod tests {
         assert_eq!(caches.reads[&11].page, 3);
         assert_eq!(caches.apply(Notification::ReadDeleted(11)), [Change::Read(11)]);
         assert!(caches.reads.is_empty());
+    }
+
+    #[test]
+    fn catalogs_follow_the_events() {
+        let library = |id: i64, name: &str| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "creation": "2026-12-09T10:20:30Z", "ageRatingId": null
+            }))
+            .unwrap()
+        };
+        let mut caches = Caches::default();
+        caches.apply(Notification::LibraryCreated(library(1, "Manga")));
+        assert!(
+            caches.libraries.values().is_none(),
+            "not loaded: it comes with the load"
+        );
+
+        caches.libraries.items = Some(Default::default());
+        assert_eq!(
+            caches.apply(Notification::LibraryCreated(library(1, "Manga"))),
+            [Change::Catalog(Domain::Libraries)]
+        );
+        caches.apply(Notification::LibraryUpdated(library(1, "Comics")));
+        assert_eq!(caches.libraries.values().unwrap()[0].name, "Comics");
+        caches.apply(Notification::LibraryDeleted(1));
+        assert!(caches.libraries.values().unwrap().is_empty());
     }
 
     #[test]

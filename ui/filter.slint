@@ -1,0 +1,329 @@
+import { LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { BrowseData } from "browse-data.slint";
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    // 0 off, 1 included (or chosen), 2 excluded.
+    in property <int> state;
+    callback clicked();
+
+    border-radius: 8px;
+    background: root.state == 1 ? #2e7d32 : root.state == 2 ? #c62828 : touch.has-hover ? #8884 : #8882;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Text {
+            text: root.text;
+            color: root.state == 0 ? Palette.foreground : white;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    border-radius: 8px;
+    background: Palette.alternate-background;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        alignment: start;
+        @children
+    }
+}
+
+/// Shows or hides a section when clicked. Open on wide windows and closed on narrow ones until clicked.
+component SectionHeader inherits Rectangle {
+    in property <string> title;
+    in property <bool> wide;
+    out property <bool> expanded: self.choice == -1 ? self.wide : self.choice == 1;
+    // -1 follows the width, 0 closed, 1 open.
+    property <int> choice: -1;
+
+    changed wide => {
+        self.choice = -1;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: root.title;
+            font-weight: 600;
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: root.expanded ? "▾" : "▸";
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.choice = root.expanded ? 0 : 1;
+        }
+    }
+}
+
+component SortOption inherits Rectangle {
+    in property <int> mode;
+    in property <string> text;
+    property <bool> selected: BrowseData.sort == self.mode;
+
+    border-radius: 8px;
+    background: self.selected ? Palette.selection-background : touch.has-hover ? #8882 : transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        Text {
+            width: 12px;
+            text: !root.selected ? "" : BrowseData.descending ? "↑" : "↓";
+            color: Palette.selection-foreground;
+        }
+
+        Text {
+            text: root.text;
+            color: root.selected ? Palette.selection-foreground : Palette.foreground;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            BrowseData.sort-by(root.mode);
+        }
+    }
+}
+
+component TagChips inherits FlexboxLayout {
+    spacing: 8px;
+    for tag in BrowseData.tags: Chip {
+        text: tag.name;
+        state: tag.state;
+        clicked => {
+            BrowseData.cycle-tag(tag.id);
+        }
+    }
+}
+
+/// The filter and order of a library: beside the grid when `wide`, above it otherwise.
+export component FilterPanel inherits ScrollView {
+    in property <bool> wide;
+    // The height it takes when nothing caps it.
+    out property <length> natural-height: content.preferred-height;
+    property <length> section-width: self.wide ? self.visible-width : min(self.visible-width, 244px);
+
+    content := VerticalLayout {
+        width: root.visible-width;
+        spacing: 24px;
+        alignment: start;
+
+        Card {
+            LineEdit {
+                text <=> BrowseData.search;
+                placeholder-text: @tr("Search a title");
+                edited(text) => {
+                    BrowseData.search-edited(text);
+                }
+            }
+        }
+
+        FlexboxLayout {
+            spacing: 24px;
+
+            Card {
+                width: root.section-width;
+                sort-header := SectionHeader {
+                    title: @tr("Sort by");
+                    wide: root.wide;
+                }
+
+                if sort-header.expanded: VerticalLayout {
+                    spacing: 4px;
+                    SortOption {
+                        mode: 0;
+                        text: @tr("Name");
+                    }
+
+                    SortOption {
+                        mode: 1;
+                        text: @tr("Random");
+                    }
+
+                    SortOption {
+                        mode: 2;
+                        text: @tr("Last updated");
+                    }
+
+                    SortOption {
+                        mode: 3;
+                        text: @tr("Date added");
+                    }
+
+                    SortOption {
+                        mode: 4;
+                        text: @tr("Chapter count");
+                    }
+                }
+            }
+
+            Card {
+                width: root.section-width;
+                status-header := SectionHeader {
+                    title: @tr("Status");
+                    wide: root.wide;
+                }
+
+                if status-header.expanded: FlexboxLayout {
+                    spacing: 8px;
+                    Chip {
+                        text: @tr("Ongoing");
+                        state: BrowseData.status-states[0];
+                        clicked => {
+                            BrowseData.cycle-status(0);
+                        }
+                    }
+
+                    Chip {
+                        text: @tr("Completed");
+                        state: BrowseData.status-states[1];
+                        clicked => {
+                            BrowseData.cycle-status(1);
+                        }
+                    }
+
+                    Chip {
+                        text: @tr("Hiatus");
+                        state: BrowseData.status-states[2];
+                        clicked => {
+                            BrowseData.cycle-status(2);
+                        }
+                    }
+
+                    Chip {
+                        text: @tr("Cancelled");
+                        state: BrowseData.status-states[3];
+                        clicked => {
+                            BrowseData.cycle-status(3);
+                        }
+                    }
+                }
+            }
+
+            Card {
+                width: root.section-width;
+                tags-header := SectionHeader {
+                    title: @tr("Tags");
+                    wide: root.wide;
+                }
+
+                if tags-header.expanded: VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Chip {
+                            text: @tr("Match any");
+                            state: BrowseData.match-all ? 0 : 1;
+                            clicked => {
+                                BrowseData.set-match-all(0);
+                            }
+                        }
+
+                        Chip {
+                            text: @tr("Match all");
+                            state: BrowseData.match-all ? 1 : 0;
+                            clicked => {
+                                BrowseData.set-match-all(1);
+                            }
+                        }
+                    }
+
+                    if root.wide: TagChips { }
+                    if !root.wide: ScrollView {
+                        height: min(120px, narrow-tags.preferred-height);
+                        narrow-tags := TagChips {
+                            width: parent.visible-width;
+                        }
+                    }
+                    if BrowseData.tags.length == 0: Text {
+                        text: @tr("No tag available");
+                        opacity: 0.6;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Card {
+                width: root.section-width;
+                persons-header := SectionHeader {
+                    title: @tr("People");
+                    wide: root.wide;
+                }
+
+                if persons-header.expanded: VerticalLayout {
+                    spacing: 8px;
+                    if BrowseData.persons.length > 0: FlexboxLayout {
+                        spacing: 8px;
+                        for person in BrowseData.persons: Chip {
+                            text: person.name + "  ✕";
+                            state: 1;
+                            clicked => {
+                                BrowseData.remove-person(person.id);
+                            }
+                        }
+                    }
+                    if BrowseData.has-persons: LineEdit {
+                        text <=> BrowseData.person-query;
+                        placeholder-text: @tr("Search a person");
+                        edited(text) => {
+                            BrowseData.person-search(text);
+                        }
+                        accepted => {
+                            if BrowseData.suggestions.length > 0 {
+                                BrowseData.add-person(BrowseData.suggestions[0].id);
+                            }
+                        }
+                    }
+                    for person in BrowseData.suggestions: Rectangle {
+                        height: 30px;
+                        border-radius: 6px;
+                        background: pick.has-hover ? #8883 : transparent;
+                        Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            text: person.name;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        pick := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                BrowseData.add-person(person.id);
+                            }
+                        }
+                    }
+                    if !BrowseData.has-persons: Text {
+                        text: @tr("No person available");
+                        opacity: 0.6;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

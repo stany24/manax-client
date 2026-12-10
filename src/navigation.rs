@@ -4,14 +4,16 @@
 use std::rc::Rc;
 
 use crate::app::App;
+use crate::browse::BrowsePage;
 use crate::chapters::ChaptersPage;
 use crate::reader::ReaderPage;
 use crate::series::SeriesPage;
-use crate::{Screen, Section, chapters, reader, series};
+use crate::{Screen, Section, browse, chapters, reader};
 
 #[derive(Clone)]
 pub enum Page {
-    Series(Rc<SeriesPage>),
+    /// The home page: the recent tab and one tab per library.
+    Browse(Rc<BrowsePage>),
     Chapters(Rc<ChaptersPage>),
     Reader(Rc<ReaderPage>),
     /// A sidebar page that is not built yet.
@@ -21,7 +23,7 @@ pub enum Page {
 impl Page {
     pub fn screen(&self) -> Screen {
         match self {
-            Page::Series(_) => Screen::Series,
+            Page::Browse(_) => Screen::Browse,
             Page::Chapters(_) => Screen::Chapters,
             Page::Reader(_) => Screen::Reader,
             Page::Placeholder(_) => Screen::Placeholder,
@@ -31,7 +33,7 @@ impl Page {
     /// The sidebar entry shown as selected.
     pub fn section(&self) -> Section {
         match self {
-            Page::Series(_) => Section::Home,
+            Page::Browse(_) => Section::Home,
             Page::Chapters(_) | Page::Reader(_) => Section::None,
             Page::Placeholder(section) => *section,
         }
@@ -40,7 +42,7 @@ impl Page {
     /// Runs each time the page becomes the current one, including when Back or Forward returns to it.
     pub fn opened(&self, app: &Rc<App>) {
         match self {
-            Page::Series(page) => series::opened(app, page),
+            Page::Browse(page) => browse::opened(app, page),
             Page::Chapters(page) => chapters::opened(app, page),
             Page::Reader(page) => reader::opened(app, page),
             Page::Placeholder(_) => {}
@@ -50,7 +52,7 @@ impl Page {
     /// Runs each time the page stops being the current one; it stays in the history.
     pub fn closed(&self, app: &Rc<App>) {
         match self {
-            Page::Series(page) => series::closed(app, page),
+            Page::Browse(page) => browse::closed(app, page),
             Page::Chapters(page) => chapters::closed(app, page),
             Page::Reader(page) => reader::closed(app, page),
             Page::Placeholder(_) => {}
@@ -59,7 +61,7 @@ impl Page {
 
     fn name(&self) -> &'static str {
         match self {
-            Page::Series(_) => "series",
+            Page::Browse(_) => "browse",
             Page::Chapters(_) => "chapters",
             Page::Reader(_) => "reader",
             Page::Placeholder(_) => "placeholder",
@@ -104,11 +106,16 @@ impl App {
         self.history.borrow().current().cloned()
     }
 
-    pub fn current_series(&self) -> Option<Rc<SeriesPage>> {
+    pub fn current_browse(&self) -> Option<Rc<BrowsePage>> {
         match self.current_page() {
-            Some(Page::Series(page)) => Some(page),
+            Some(Page::Browse(page)) => Some(page),
             _ => None,
         }
+    }
+
+    /// The grid on screen: the one of the library tab shown.
+    pub fn current_series(&self) -> Option<Rc<SeriesPage>> {
+        self.current_browse().and_then(|page| page.grid())
     }
 
     pub fn current_chapters(&self) -> Option<Rc<ChaptersPage>> {
