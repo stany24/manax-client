@@ -13,6 +13,8 @@ import { PopupData, PopupLayer } from "popup.slint";
 import { SerieEditData } from "serie-edit.slint";
 import { UsersData, UsersView } from "users.slint";
 import { AccountData, SettingsView } from "settings.slint";
+import { ServerSettingsData, ServerSettingsView } from "server-settings.slint";
+import { NoticesData, NoticeStack } from "notices.slint";
 import {
     BrowseTab,
     CardMetrics,
@@ -45,6 +47,10 @@ import {
     TitleRow,
     VolumeEditRow,
     InverseRow,
+    NamedRow,
+    AgeRatingRow,
+    FeatureRow,
+    Notice,
 } from "types.slint";
 
 export {
@@ -88,6 +94,12 @@ export {
     AccountData,
     PermissionRow,
     UserRow,
+    ServerSettingsData,
+    NoticesData,
+    NamedRow,
+    AgeRatingRow,
+    FeatureRow,
+    Notice,
 }
 
 // One view per kind of page. The pages of the history own their state and bind it to their view when opened. The
@@ -271,6 +283,10 @@ export component AppWindow inherits Window {
                 visible: root.screen == Screen.settings;
             }
 
+            ServerSettingsView {
+                visible: root.screen == Screen.server-settings;
+            }
+
             PlaceholderView {
                 visible: root.screen == Screen.placeholder;
                 section: root.section;
@@ -280,4 +296,11 @@ export component AppWindow inherits Window {
 
     // Over everything, the sidebar included.
     if PopupData.kind != PopupKind.none: PopupLayer { }
+
+    NoticeStack {
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 16px;
+        width: min(380px, root.width - 32px);
+        height: self.preferred-height;
+    }
 }

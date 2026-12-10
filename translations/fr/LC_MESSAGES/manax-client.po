@@ -906,3 +906,176 @@ msgstr "Changer l'affiche…"
 
 msgid "“{}” is the main story of “{}”. What is the latter for it?"
 msgstr "« {} » est l'histoire principale de « {} ». Qu'est la seconde pour la première ?"
+
+msgid "Add age rating"
+msgstr "Ajouter une classification"
+
+msgid "Add library"
+msgstr "Ajouter une bibliothèque"
+
+msgid "Add save point"
+msgstr "Ajouter un point de sauvegarde"
+
+msgid "Age ratings"
+msgstr "Classifications par âge"
+
+msgid "Allow users to report issues with content they encounter"
+msgstr "Permettre aux utilisateurs de signaler les problèmes qu'ils rencontrent avec le contenu"
+
+msgid "Apply"
+msgstr "Appliquer"
+
+msgid "Archive format"
+msgstr "Format d'archive"
+
+msgid "Automatic issues detection"
+msgstr "Détection automatique des problèmes"
+
+msgid "Automatically detect and report issues with chapters and series"
+msgstr "Détecter et signaler automatiquement les problèmes avec les chapitres et les séries"
+
+msgid "Banners"
+msgstr "Bannières"
+
+msgid "Checking that the other save points have room for its series…"
+msgstr "Vérification de la place disponible dans les autres points de sauvegarde…"
+
+msgid "Could not check whether the other save points have room. The server checks it again before moving anything."
+msgstr "Impossible de vérifier la place disponible dans les autres points de sauvegarde. Le serveur la vérifie de nouveau avant de déplacer quoi que ce soit."
+
+msgid "Delete this age rating?"
+msgstr "Supprimer cette classification ?"
+
+msgid "Delete this library?"
+msgstr "Supprimer cette bibliothèque ?"
+
+msgid "Delete this save point?"
+msgstr "Supprimer ce point de sauvegarde ?"
+
+msgid "Enable user ranking system to let the users rank the series they read"
+msgstr "Activer le système de classement des utilisateurs pour qu'ils puissent donner un rang aux séries"
+
+msgid "Features"
+msgstr "Fonctionnalités"
+
+msgid "Features updated successfully."
+msgstr "Fonctionnalités mises à jour avec succès."
+
+msgid "Folder on the server"
+msgstr "Dossier sur le serveur"
+
+msgid "Image format"
+msgstr "Format d'image"
+
+msgid "Issue detection"
+msgstr "Détection des problèmes"
+
+msgid "Its series are not deleted: the server moves them to the other save points. If it fails, the save point is not deleted."
+msgstr "Ses séries ne sont pas supprimées : le serveur les déplace vers les autres points de sauvegarde. En cas d'échec, le point de sauvegarde n'est pas supprimé."
+
+msgid "Its series are not deleted: they are no longer in any library."
+msgstr "Ses séries ne sont pas supprimées : elles ne sont plus dans aucune bibliothèque."
+
+msgid "Libraries"
+msgstr "Bibliothèques"
+
+msgid "Link series to each other through relations (sequel, prequel...) and similarities"
+msgstr "Lier les séries entre elles par des relations (suite, préquelle...) et des similarités"
+
+msgid "Maximum description length"
+msgstr "Longueur maximale des descriptions"
+
+msgid "Maximum page width"
+msgstr "Largeur maximale des pages"
+
+msgid "Maximum width"
+msgstr "Largeur maximale"
+
+msgid "Minimum description length"
+msgstr "Longueur minimale des descriptions"
+
+msgid "Minimum page width"
+msgstr "Largeur minimale des pages"
+
+msgid "Minimum poster width"
+msgstr "Largeur minimale des affiches"
+
+msgid "Moving the series of {}: {}/{}"
+msgstr "Déplacement des séries de {} : {}/{}"
+
+msgid "New save point"
+msgstr "Nouveau point de sauvegarde"
+
+msgid "No age ratings yet."
+msgstr "Aucune classification pour l'instant."
+
+msgid "No libraries configured"
+msgstr "Aucune bibliothèque configurée"
+
+msgid "No save points configured"
+msgstr "Aucun point de sauvegarde configuré"
+
+msgid "Posters"
+msgstr "Affiches"
+
+msgid "Quality (1-100)"
+msgstr "Qualité (1-100)"
+
+msgid "Ranks system"
+msgstr "Système de rangs"
+
+msgid "Restrict series visibility and access based on user and content age ratings"
+msgstr "Restreindre la visibilité et l'accès aux séries selon la classification par âge des utilisateurs et du contenu"
+
+msgid "Save point added"
+msgstr "Point de sauvegarde ajouté"
+
+msgid "Save point {} could not be deleted: {}/{} series were moved, the others stayed there"
+msgstr "Le point de sauvegarde {} n'a pas pu être supprimé : {}/{} séries ont été déplacées, les autres y sont restées"
+
+msgid "Save point {} deleted"
+msgstr "Point de sauvegarde {} supprimé"
+
+msgid "Save points"
+msgstr "Points de sauvegarde"
+
+msgid "Series to move: {} ({} {})"
+msgstr "Séries à déplacer : {} ({} {})"
+
+msgid "Settings updated successfully."
+msgstr "Paramètres mis à jour avec succès."
+
+msgid "Storage"
+msgstr "Stockage"
+
+msgid "This save point is big: moving its series may take some time."
+msgstr "Ce point de sauvegarde est volumineux : le déplacement de ses séries peut prendre du temps."
+
+msgid "User reported issues"
+msgstr "Problèmes signalés par les utilisateurs"
+
+msgid "Value (higher for older audiences)"
+msgstr "Valeur (plus élevée pour un public plus âgé)"
+
+msgid "{} (from {})"
+msgstr "{} (à partir de {})"
+
+msgctxt "size unit"
+msgid "B"
+msgstr "o"
+
+msgctxt "size unit"
+msgid "KB"
+msgstr "Ko"
+
+msgctxt "size unit"
+msgid "MB"
+msgstr "Mo"
+
+msgctxt "size unit"
+msgid "GB"
+msgstr "Go"
+
+msgctxt "size unit"
+msgid "TB"
+msgstr "To"

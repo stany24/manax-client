@@ -33,6 +33,7 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
 use crate::app::App;
+use crate::notices;
 use crate::runtime::{background, detach};
 
 /// Events waiting for the UI thread; the server drops a connection that reads too slowly.
@@ -80,6 +81,10 @@ pub enum Change {
     Catalog(Domain),
     /// The catalog and the key of the error.
     CatalogFailed(Domain, String),
+    /// An age rating was created, changed or deleted.
+    AgeRatings,
+    /// A save point was deleted.
+    SavePoints,
     /// What the user may do changed.
     Permissions,
 }
@@ -295,6 +300,10 @@ impl Caches {
                 self.users.remove(id);
                 vec![Change::Catalog(Domain::Users)]
             }
+            Notification::AgeRatingCreated(_)
+            | Notification::AgeRatingUpdated(_)
+            | Notification::AgeRatingDeleted(_) => vec![Change::AgeRatings],
+            Notification::SavePointDeleted(_) => vec![Change::SavePoints],
             _ => Vec::new(),
         }
     }
@@ -422,8 +431,8 @@ impl Store {
         );
     }
 
-    /// Loads each catalog unless it is loaded or loading; `Catalog` or `CatalogFailed` follows.
-    pub fn ensure_catalogs(&self, app: &Rc<App>) {
+    /// Loads the libraries unless they are loaded or loading; `Catalog` or `CatalogFailed` follows.
+    pub fn ensure_libraries(&self, app: &Rc<App>) {
         self.ensure_catalog(
             app,
             Domain::Libraries,
@@ -438,6 +447,11 @@ impl Store {
                 .await
             },
         );
+    }
+
+    /// Loads each catalog unless it is loaded or loading; `Catalog` or `CatalogFailed` follows.
+    pub fn ensure_catalogs(&self, app: &Rc<App>) {
+        self.ensure_libraries(app);
         self.ensure_catalog(
             app,
             Domain::Tags,
@@ -734,6 +748,14 @@ impl Store {
         if let Notification::PermissionModified(permissions) = &event {
             crate::sidebar::permissions_changed(app, permissions);
             return;
+        }
+        match &event {
+            // Their progress is a notice, whatever page is shown.
+            Notification::Connected => notices::catch_up(app),
+            Notification::SavePointDeletionProgress(deletion) => notices::deletion_progressed(app, deletion),
+            Notification::SavePointDeleted(deletion) => notices::deletion_ended(app, deletion, false),
+            Notification::SavePointDeletionFailed(deletion) => notices::deletion_ended(app, deletion, true),
+            _ => {}
         }
         let kind = event.kind();
         let changes = self.caches.borrow_mut().apply(event);

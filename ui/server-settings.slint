@@ -1,0 +1,434 @@
+import { Button, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint";
+import { AgeRatingRow, FeatureRow, NamedRow } from "types.slint";
+import { Choice } from "widgets.slint";
+import { Texts } from "texts.slint";
+
+/// What the server settings page shows, filled by `src/server_settings.rs`.
+export global ServerSettingsData {
+    // 0 general, 1 storage, 2 issue detection.
+    in-out property <int> tab;
+    in property <bool> show-issues;
+
+    in property <bool> show-features;
+    in property <bool> can-write-features;
+    in-out property <[FeatureRow]> features;
+
+    in property <[NamedRow]> libraries;
+    in property <string> libraries-status;
+    in property <bool> can-write-libraries;
+    in property <bool> can-delete-libraries;
+
+    in property <bool> show-age-ratings;
+    in property <[AgeRatingRow]> age-ratings;
+    in property <string> age-ratings-status;
+    in property <bool> can-write-age-ratings;
+    in property <bool> can-delete-age-ratings;
+
+    in property <bool> show-save-points;
+    in property <[NamedRow]> save-points;
+    in property <string> save-points-status;
+    in property <bool> can-write-save-points;
+
+    // Of the settings; a key of `Texts`.
+    in property <string> status;
+    in property <bool> loaded;
+    in property <bool> can-write-settings;
+    in-out property <int> poster-format;
+    in-out property <int> poster-quality;
+    in-out property <int> max-poster-width;
+    in-out property <int> min-poster-width;
+    in-out property <int> banner-format;
+    in-out property <int> banner-quality;
+    in-out property <int> image-format;
+    in-out property <int> archive-format;
+    in-out property <int> max-chapter-width;
+    in-out property <int> min-chapter-width;
+    in-out property <int> max-description-length;
+    in-out property <int> min-description-length;
+
+    callback apply-features();
+    callback create-library();
+    callback edit-library(int);
+    callback delete-library(int);
+    callback create-age-rating();
+    callback edit-age-rating(int);
+    callback delete-age-rating(int);
+    callback create-save-point();
+    callback delete-save-point(int);
+    callback apply-storage();
+    callback apply-issues();
+}
+
+component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> action;
+    callback act();
+
+    border-radius: 12px;
+    background: Palette.alternate-background;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.title;
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            if root.action != "": Button {
+                text: root.action;
+                clicked => {
+                    root.act();
+                }
+            }
+        }
+
+        @children
+    }
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> can-edit;
+    in property <bool> can-delete;
+    callback edit();
+    callback delete();
+
+    spacing: 8px;
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    if root.can-edit: Button {
+        text: @tr("Edit");
+        clicked => {
+            root.edit();
+        }
+    }
+    if root.can-delete: Button {
+        text: @tr("Delete");
+        clicked => {
+            root.delete();
+        }
+    }
+}
+
+component Setting inherits HorizontalLayout {
+    in property <string> label;
+
+    spacing: 12px;
+    Text {
+        text: root.label;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    @children
+}
+
+component Number inherits Setting {
+    in-out property <int> value <=> box.value;
+    in property <int> minimum <=> box.minimum;
+    in property <int> maximum: 100000;
+
+    box := SpinBox {
+        width: 160px;
+        maximum: root.maximum;
+    }
+}
+
+component Formats inherits Setting {
+    in property <[string]> names: ["JPEG", "PNG", "WebP"];
+    in-out property <int> value;
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: end;
+        for name[index] in root.names: Choice {
+            text: name;
+            selected: root.value == index;
+            clicked => {
+                root.value = index;
+            }
+        }
+    }
+}
+
+component Apply inherits HorizontalLayout {
+    callback clicked();
+
+    alignment: end;
+    Button {
+        text: @tr("Apply");
+        primary: true;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Status inherits Text {
+    in property <string> key;
+    text: Texts.text(self.key);
+    wrap: word-wrap;
+}
+
+export component ServerSettingsView inherits Rectangle {
+    pure function feature-name(key: int) -> string {
+        if key == 0 { return @tr("Ranks system"); }
+        if key == 1 { return @tr("Automatic issues detection"); }
+        if key == 2 { return @tr("User reported issues"); }
+        if key == 3 { return @tr("Age rating"); }
+        return @tr("Related series");
+    }
+
+    pure function feature-description(key: int) -> string {
+        if key == 0 { return @tr("Enable user ranking system to let the users rank the series they read"); }
+        if key == 1 { return @tr("Automatically detect and report issues with chapters and series"); }
+        if key == 2 { return @tr("Allow users to report issues with content they encounter"); }
+        if key == 3 { return @tr("Restrict series visibility and access based on user and content age ratings"); }
+        return @tr("Link series to each other through relations (sequel, prequel...) and similarities");
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Choice {
+                text: @tr("General");
+                selected: ServerSettingsData.tab == 0;
+                clicked => {
+                    ServerSettingsData.tab = 0;
+                }
+            }
+
+            Choice {
+                text: @tr("Storage");
+                selected: ServerSettingsData.tab == 1;
+                clicked => {
+                    ServerSettingsData.tab = 1;
+                }
+            }
+
+            if ServerSettingsData.show-issues: Choice {
+                text: @tr("Issue detection");
+                selected: ServerSettingsData.tab == 2;
+                clicked => {
+                    ServerSettingsData.tab = 2;
+                }
+            }
+        }
+
+        scroll := ScrollView {
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: min(720px, scroll.visible-width);
+                alignment: start;
+                spacing: 12px;
+
+                if ServerSettingsData.tab == 0 && ServerSettingsData.show-features: Card {
+                    title: @tr("Features");
+                    for feature[index] in ServerSettingsData.features: HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text {
+                                text: root.feature-name(feature.key);
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: root.feature-description(feature.key);
+                                wrap: word-wrap;
+                                opacity: 0.8;
+                            }
+                        }
+
+                        Switch {
+                            checked: feature.on;
+                            enabled: ServerSettingsData.can-write-features;
+                            toggled => {
+                                ServerSettingsData.features[index].on = self.checked;
+                            }
+                        }
+                    }
+                    if ServerSettingsData.can-write-features: Apply {
+                        clicked => {
+                            ServerSettingsData.apply-features();
+                        }
+                    }
+                }
+
+                if ServerSettingsData.tab == 0: Card {
+                    title: @tr("Libraries");
+                    action: ServerSettingsData.can-write-libraries ? @tr("Add library") : "";
+                    act => {
+                        ServerSettingsData.create-library();
+                    }
+                    if ServerSettingsData.libraries-status != "": Status {
+                        key: ServerSettingsData.libraries-status;
+                    }
+                    for library in ServerSettingsData.libraries: Row {
+                        text: library.name;
+                        can-edit: ServerSettingsData.can-write-libraries;
+                        can-delete: ServerSettingsData.can-delete-libraries;
+                        edit => {
+                            ServerSettingsData.edit-library(library.id);
+                        }
+                        delete => {
+                            ServerSettingsData.delete-library(library.id);
+                        }
+                    }
+                }
+
+                if ServerSettingsData.tab == 0 && ServerSettingsData.show-age-ratings: Card {
+                    title: @tr("Age ratings");
+                    action: ServerSettingsData.can-write-age-ratings ? @tr("Add age rating") : "";
+                    act => {
+                        ServerSettingsData.create-age-rating();
+                    }
+                    if ServerSettingsData.age-ratings-status != "": Status {
+                        key: ServerSettingsData.age-ratings-status;
+                    }
+                    for rating in ServerSettingsData.age-ratings: Row {
+                        text: @tr("{} (from {})", rating.name, rating.value);
+                        can-edit: ServerSettingsData.can-write-age-ratings;
+                        can-delete: ServerSettingsData.can-delete-age-ratings;
+                        edit => {
+                            ServerSettingsData.edit-age-rating(rating.id);
+                        }
+                        delete => {
+                            ServerSettingsData.delete-age-rating(rating.id);
+                        }
+                    }
+                }
+
+                if ServerSettingsData.tab == 0 && ServerSettingsData.show-save-points: Card {
+                    title: @tr("Save points");
+                    action: ServerSettingsData.can-write-save-points ? @tr("Add save point") : "";
+                    act => {
+                        ServerSettingsData.create-save-point();
+                    }
+                    if ServerSettingsData.save-points-status != "": Status {
+                        key: ServerSettingsData.save-points-status;
+                    }
+                    for save-point in ServerSettingsData.save-points: Row {
+                        text: save-point.name;
+                        can-delete: ServerSettingsData.can-write-save-points;
+                        delete => {
+                            ServerSettingsData.delete-save-point(save-point.id);
+                        }
+                    }
+                }
+
+                if ServerSettingsData.tab != 0 && ServerSettingsData.status != "": Status {
+                    key: ServerSettingsData.status;
+                }
+
+                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: Card {
+                    title: @tr("Posters");
+                    Formats {
+                        label: @tr("Image format");
+                        value <=> ServerSettingsData.poster-format;
+                    }
+
+                    Number {
+                        label: @tr("Quality (1-100)");
+                        value <=> ServerSettingsData.poster-quality;
+                        minimum: 1;
+                        maximum: 100;
+                    }
+
+                    Number {
+                        label: @tr("Maximum width");
+                        value <=> ServerSettingsData.max-poster-width;
+                    }
+                }
+
+                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: Card {
+                    title: @tr("Banners");
+                    Formats {
+                        label: @tr("Image format");
+                        value <=> ServerSettingsData.banner-format;
+                    }
+
+                    Number {
+                        label: @tr("Quality (1-100)");
+                        value <=> ServerSettingsData.banner-quality;
+                        minimum: 1;
+                        maximum: 100;
+                    }
+                }
+
+                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: Card {
+                    title: @tr("Chapters");
+                    Formats {
+                        label: @tr("Image format");
+                        value <=> ServerSettingsData.image-format;
+                    }
+
+                    Formats {
+                        label: @tr("Archive format");
+                        names: ["CBZ"];
+                        value <=> ServerSettingsData.archive-format;
+                    }
+
+                    Number {
+                        label: @tr("Maximum page width");
+                        value <=> ServerSettingsData.max-chapter-width;
+                    }
+                }
+
+                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
+                    clicked => {
+                        ServerSettingsData.apply-storage();
+                    }
+                }
+
+                if ServerSettingsData.tab == 2 && ServerSettingsData.loaded: Card {
+                    title: @tr("Issue detection");
+                    Number {
+                        label: @tr("Minimum poster width");
+                        value <=> ServerSettingsData.min-poster-width;
+                        minimum: 1;
+                    }
+
+                    Number {
+                        label: @tr("Minimum page width");
+                        value <=> ServerSettingsData.min-chapter-width;
+                        minimum: 1;
+                    }
+
+                    Number {
+                        label: @tr("Maximum description length");
+                        value <=> ServerSettingsData.max-description-length;
+                    }
+
+                    Number {
+                        label: @tr("Minimum description length");
+                        value <=> ServerSettingsData.min-description-length;
+                    }
+                }
+
+                if ServerSettingsData.tab == 2 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
+                    clicked => {
+                        ServerSettingsData.apply-issues();
+                    }
+                }
+            }
+        }
+    }
+}

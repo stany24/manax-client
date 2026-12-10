@@ -28,6 +28,8 @@ pub struct Form {
     pub pseudonym: String,
     pub description: String,
     pub password: String,
+    /// The value of an age rating, as typed.
+    pub value: String,
     /// A `UserRole` number.
     pub role: i32,
     /// The codes of the permissions checked.
@@ -138,6 +140,9 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_write_permissions(ModelRc::default());
     data.set_delete_permissions(ModelRc::default());
     data.set_other_permissions(ModelRc::default());
+    data.set_value(form.value.as_str().into());
+    data.set_preview(0);
+    data.set_refusal(Default::default());
     data.set_busy(false);
     data.set_error(Default::default());
     *app.popup.borrow_mut() = Some(popup.clone());
@@ -172,6 +177,7 @@ fn read(app: &App) -> Form {
         pseudonym: trimmed(data.get_pseudonym()),
         description: trimmed(data.get_description()),
         password: trimmed(data.get_password()),
+        value: trimmed(data.get_value()),
         role: data.get_role(),
         permissions: [
             data.get_read_permissions(),
@@ -190,7 +196,8 @@ fn read(app: &App) -> Form {
 /// Whether the server would take these fields.
 fn is_valid(kind: PopupKind, form: &Form) -> bool {
     match kind {
-        PopupKind::Tag | PopupKind::Role => !form.name.is_empty(),
+        PopupKind::Tag | PopupKind::Role | PopupKind::Library | PopupKind::SavePoint => !form.name.is_empty(),
+        PopupKind::AgeRating => !form.name.is_empty() && form.value.parse::<i32>().is_ok_and(|value| value >= 0),
         PopupKind::Person => PersonUpdateDto {
             first_name: form.first_name.clone(),
             last_name: form.last_name.clone(),
@@ -218,6 +225,11 @@ fn validate(app: &Rc<App>) {
         PopupKind::NewUser => !data.get_show_age_rating() || form.age_rating_id.is_some(),
         PopupKind::Serie => serie_edit::check(app),
         PopupKind::Permissions => data.get_permissions_loaded(),
+        // A refused deletion is not asked for; one that could not be checked is.
+        PopupKind::DeleteSavePoint => match data.get_preview() {
+            1 => data.get_refusal().is_empty(),
+            preview => preview == 2,
+        },
         _ => true,
     };
     data.set_valid(color_ok && ready && is_valid(kind, &form));
@@ -362,6 +374,14 @@ mod tests {
         assert!(!is_valid(PopupKind::Person, &Form::default()));
         assert!(!is_valid(PopupKind::Tag, &Form::default()));
         assert!(!is_valid(PopupKind::Role, &pseudonym));
+        let rating = |value: &str| Form {
+            name: "Teen".into(),
+            value: value.into(),
+            ..Form::default()
+        };
+        assert!(is_valid(PopupKind::AgeRating, &rating("0")));
+        assert!(!is_valid(PopupKind::AgeRating, &rating("-1")));
+        assert!(!is_valid(PopupKind::AgeRating, &rating("")));
         assert!(is_valid(PopupKind::DeleteTag, &Form::default()));
     }
 }
