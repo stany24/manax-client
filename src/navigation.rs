@@ -127,6 +127,7 @@ impl App {
 
     fn close_current(self: &Rc<Self>) {
         if let Some(page) = self.current_page() {
+            tracing::info!(page = page.name(), "closed");
             page.closed(self);
         }
     }

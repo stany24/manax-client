@@ -46,12 +46,12 @@ impl App {
         slint::spawn_local(future).expect("the Slint event loop is not running");
     }
 
-    /// Reports a failed call; a lost session goes back to the sign-in screen. Returns the text to show.
+    /// Handles a failed call (`ManaxApi` has logged it); a lost session goes back to the sign-in screen. Returns the
+    /// text to show.
     pub fn failed(self: &Rc<Self>, error: &ApiError) -> String {
         if error.is_authentication_lost() {
             self.sign_out("Your session expired: sign in again.");
         }
-        tracing::warn!(error = %error.key(), "call failed");
         error_text(error)
     }
 
