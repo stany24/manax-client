@@ -68,7 +68,7 @@ pub enum Change {
     Chapters(i64),
     /// The serie and the key of the error.
     ChaptersFailed(i64, String),
-    /// The reads of this serie are loaded.
+    /// The reads of this serie are loaded, or could not be.
     ReadsLoaded(i64),
     /// The read of this chapter is created or deleted.
     Read(i64),
@@ -146,6 +146,8 @@ pub struct Caches {
     reads: HashMap<i64, ReadDto>,
     /// Series whose reads are loaded or loading.
     reads_loaded: HashSet<i64>,
+    /// Series whose reads arrived or failed to.
+    reads_settled: HashSet<i64>,
     /// Moves when everything is forgotten, so loads started before are dropped.
     generation: u64,
     /// The first `Connected` of a session follows the first loads: nothing was missed yet.
@@ -186,6 +188,7 @@ impl Caches {
                     }
                 }
                 self.reads_loaded.remove(&id);
+                self.reads_settled.remove(&id);
                 self.volumes.remove(&id);
                 vec![Change::SerieRemoved(id)]
             }
@@ -502,6 +505,11 @@ impl Store {
         self.caches.borrow().reads.get(&chapter_id).cloned()
     }
 
+    /// Whether `read` can be trusted for the chapters of a serie: its reads arrived, failed to, or may not be seen.
+    pub fn reads_settled(&self, serie_id: i64) -> bool {
+        !self.can(Permission::ReadChapterRead) || self.caches.borrow().reads_settled.contains(&serie_id)
+    }
+
     /// The volumes of a serie by first chapter, once loaded.
     pub fn volumes(&self, serie_id: i64) -> Option<Rc<[VolumeDto]>> {
         self.caches.borrow().volumes.get(&serie_id).cloned()
@@ -676,14 +684,13 @@ impl Store {
                 return;
             }
             match result {
-                Ok(reads) => {
-                    store.caches.borrow_mut().reads_loaded(reads);
-                    store.dispatch(&app, &[Change::ReadsLoaded(serie_id)]);
-                }
+                Ok(reads) => store.caches.borrow_mut().reads_loaded(reads),
                 Err(error) => {
                     app.failed(&error);
                 }
             }
+            store.caches.borrow_mut().reads_settled.insert(serie_id);
+            store.dispatch(&app, &[Change::ReadsLoaded(serie_id)]);
         });
     }
 

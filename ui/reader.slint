@@ -16,6 +16,9 @@ export component ReaderView inherits Rectangle {
     in property <bool> has-previous;
     in property <bool> has-next;
     in-out property <length> viewport-y <=> scroll.content-y;
+    // The room the pages are shown in.
+    out property <length> view-width: scroll.visible-width;
+    out property <length> view-height: scroll.visible-height;
     callback back();
     callback previous-chapter();
     callback next-chapter();

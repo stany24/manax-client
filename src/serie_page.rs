@@ -112,7 +112,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         if let Some(index) = chapters.iter().position(|chapter| chapter.id == id as i64) {
             let title = page.state.borrow().title.clone();
-            app.open_page(Page::Reader(ReaderPage::new(title, chapters, index)));
+            app.open_page(Page::Reader(ReaderPage::new(&app, title, chapters, index)));
         }
     });
 
