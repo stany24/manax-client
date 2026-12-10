@@ -103,7 +103,8 @@ export component AppWindow inherits Window {
 
     out property <int> series-columns: browse.columns;
     out property <length> series-row-height: browse.row-height;
-    out property <length> reader-fallback-width: root.width;
+    out property <length> reader-view-width: reader.view-width;
+    out property <length> reader-view-height: reader.view-height;
 
     // The reader takes the whole window, as in C#.
     property <bool> sidebar-visible: root.screen != Screen.login && root.screen != Screen.reader;

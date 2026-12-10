@@ -1,6 +1,7 @@
 //! The continuous reader. A chapter is laid out from its page sizes before any image loads, so nothing moves while
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
-//! the width they are shown at, and released once far from the screen.
+//! the width they are shown at, and released once far from the screen. A chapter opens at the page it was left at,
+//! and how far the reader got is saved once they moved (C# `ReadingSession`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -8,14 +9,17 @@ use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use manax_library::api::ApiError;
 use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use manax_library::dto::read::ReadCreateDto;
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::App;
 use crate::images::{DecodeError, Pixels, decode_to_width};
 use crate::runtime::{background, compute, page_permits};
+use crate::store::Change;
 use crate::{AppWindow, PageSlot};
 
 /// Pages loaded ahead of and behind the ones on screen.
@@ -29,6 +33,8 @@ const BYTES_AHEAD: usize = 30;
 const BYTES_BEHIND: usize = 15;
 /// Height over width of a page whose size the server could not read.
 const UNKNOWN_RATIO: f32 = 1.5;
+/// How long the reader stays still before the place is saved.
+const SAVE_DELAY: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Default)]
 struct Slot {
@@ -66,6 +72,7 @@ impl Shared {
 
 /// The reader of one serie's chapters; Previous and Next change the chapter in place, as in C#.
 pub struct ReaderPage {
+    serie_id: i64,
     serie_title: String,
     /// By number.
     chapters: Rc<[ChapterDto]>,
@@ -73,22 +80,33 @@ pub struct ReaderPage {
 }
 
 impl ReaderPage {
-    pub fn new(serie_title: String, chapters: Rc<[ChapterDto]>, index: usize) -> Rc<Self> {
-        Rc::new(Self {
+    /// `chapters` are those of one serie. Follows the store as long as it lives.
+    pub fn new(app: &Rc<App>, serie_title: String, chapters: Rc<[ChapterDto]>, index: usize) -> Rc<Self> {
+        let page = Rc::new(Self {
+            serie_id: chapters.get(index).map_or(0, |chapter| chapter.serie_id),
             serie_title,
             chapters,
             state: RefCell::new(ReaderState {
                 chapter_index: index,
                 ..ReaderState::default()
             }),
-        })
+        });
+        app.store().subscribe(&page, changed);
+        page
     }
 }
 
 struct ReaderState {
     generation: u64,
-    /// The page sizes of the chapter arrived; until then, opening the page loads them.
+    /// The page sizes of the chapter arrived.
+    sized: bool,
+    /// The chapter is laid out at its starting place; until then, opening the page loads it.
     loaded: bool,
+    /// Only a reader who moved has a place worth keeping: opening and leaving a chapter writes nothing.
+    moved: bool,
+    /// The page the server has, as far as this reader knows.
+    saved_page: Option<u32>,
+    save_timer: Rc<Timer>,
     /// Closed: nothing is loaded, and what was is released.
     suspended: bool,
     position: String,
@@ -114,7 +132,11 @@ impl Default for ReaderState {
     fn default() -> Self {
         Self {
             generation: 0,
+            sized: false,
             loaded: false,
+            moved: false,
+            saved_page: None,
+            save_timer: Rc::default(),
             suspended: false,
             position: String::new(),
             status: String::new(),
@@ -151,7 +173,11 @@ impl ReaderState {
     /// Drops the open chapter.
     fn reset(&mut self) -> u64 {
         self.release();
+        self.save_timer.stop();
+        self.sized = false;
         self.loaded = false;
+        self.moved = false;
+        self.saved_page = None;
         self.sizes.clear();
         self.slots.clear();
         self.content_height = 0.0;
@@ -186,6 +212,41 @@ impl ReaderState {
             })
             .collect();
         self.content_height = y;
+    }
+
+    /// Lays the chapter out and goes to the page where the reader left it: `read` is the page of its read.
+    fn open_at(&mut self, read: Option<u32>, number_of_pages: u32) {
+        self.layout();
+        self.loaded = true;
+        self.saved_page = read;
+        if self.slots.is_empty() {
+            return;
+        }
+        let start = start_page(read, number_of_pages).min(self.slots.len() - 1);
+        self.offset = self.slots[start].y.min((self.content_height - self.height).max(0.0));
+        self.update_current();
+    }
+
+    /// Whether a new viewport is the reader scrolling, rather than a navigation or a change of layout.
+    fn scrolled_by_user(&self, offset: f32, width: f32, height: f32) -> bool {
+        self.loaded
+            && (width - self.width).abs() < 0.5
+            && (height - self.height).abs() < 0.5
+            && (offset - self.offset).abs() >= 0.5
+    }
+
+    /// The page to save now, if any. `read` is the page of the chapter's read: a finished chapter stays as it is,
+    /// only marking it as unread undoes that.
+    fn take_progress(&mut self, read: Option<u32>, number_of_pages: u32) -> Option<u32> {
+        if !self.moved || self.slots.is_empty() || is_finished(read, number_of_pages) {
+            return None;
+        }
+        let page = self.current as u32;
+        if self.saved_page == Some(page) {
+            return None;
+        }
+        self.saved_page = Some(page);
+        Some(page)
     }
 
     fn page_slot(&self, index: usize) -> PageSlot {
@@ -252,6 +313,19 @@ impl ReaderState {
     }
 }
 
+/// A chapter is finished once its last page is reached.
+fn is_finished(read: Option<u32>, number_of_pages: u32) -> bool {
+    read.is_some_and(|page| page >= number_of_pages.saturating_sub(1))
+}
+
+/// Where a chapter opens: an unread or finished one starts over.
+fn start_page(read: Option<u32>, number_of_pages: u32) -> usize {
+    match read {
+        Some(page) if !is_finished(read, number_of_pages) => page as usize,
+        _ => 0,
+    }
+}
+
 fn is_current(app: &App, page: &Rc<ReaderPage>) -> bool {
     app.current_reader().is_some_and(|current| Rc::ptr_eq(&current, page))
 }
@@ -278,6 +352,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_reader() else { return };
         let index = page.state.borrow().chapter_index;
         if index > 0 {
+            save_progress(&app, &page);
             load_chapter(&app, &page, index - 1);
         }
     });
@@ -288,6 +363,14 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_reader() else { return };
         let index = page.state.borrow().chapter_index + 1;
         if index < page.chapters.len() {
+            {
+                // Moving on from the last page finishes the chapter, even one too short to be scrolled.
+                let mut state = page.state.borrow_mut();
+                if state.current + 1 == state.slots.len() {
+                    state.moved = true;
+                }
+            }
+            save_progress(&app, &page);
             load_chapter(&app, &page, index);
         }
     });
@@ -306,14 +389,23 @@ pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
     };
     if loaded {
         show_chapter(app, page);
-        schedule(app, page);
+        // The window may have been resized meanwhile.
+        let offset = page.state.borrow().offset;
+        viewport_changed(
+            app,
+            page,
+            offset,
+            window.get_reader_view_width(),
+            window.get_reader_view_height(),
+        );
     } else {
         load_chapter(app, page, index);
     }
 }
 
-/// Suspends the reader: loading stops and the images are released; the layout and the place stay.
-pub fn closed(_app: &Rc<App>, page: &Rc<ReaderPage>) {
+/// Saves the place, then suspends the reader: loading stops and the images are released; the layout stays.
+pub fn closed(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    save_progress(app, page);
     let mut state = page.state.borrow_mut();
     state.suspended = true;
     state.release();
@@ -373,6 +465,7 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
         state.status = "Loading".into();
         generation
     };
+    app.store().ensure_reads(app, page.serie_id);
     show_chapter(app, page);
     if is_current(app, page) {
         let window = app.window();
@@ -385,27 +478,15 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
     App::spawn(async move {
         let result = background(async move { api.chapter_page_sizes(chapter_id).await }).await;
         let Some(page) = weak.upgrade() else { return };
-        let window = app.window();
-        let current = is_current(&app, &page);
-        let position = {
+        {
             let mut state = page.state.borrow_mut();
             if state.generation != generation {
                 return;
             }
             match result {
                 Ok(sizes) => {
-                    if state.width <= 0.0 {
-                        state.width = window.get_reader_fallback_width();
-                    }
                     state.sizes = sizes;
-                    state.loaded = true;
-                    state.layout();
-                    state.push_layout();
-                    if current {
-                        window.set_reader_content_height(state.content_height);
-                    }
-                    state.update_current();
-                    state.position_text()
+                    state.sized = true;
                 }
                 Err(error) => {
                     drop(state);
@@ -414,17 +495,94 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
                     return;
                 }
             }
+        }
+        show_pages(&app, &page);
+    });
+}
+
+fn changed(app: &Rc<App>, page: &Rc<ReaderPage>, change: &Change) {
+    match change {
+        Change::ReadsLoaded(serie_id) if *serie_id == page.serie_id => show_pages(app, page),
+        Change::Resync => app.store().ensure_reads(app, page.serie_id),
+        _ => {}
+    }
+}
+
+/// Shows the chapter once both its page sizes and the reads, which tell where it starts, are there.
+fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    if !app.store().reads_settled(page.serie_id) {
+        return;
+    }
+    let window = app.window();
+    let position = {
+        let mut state = page.state.borrow_mut();
+        if !state.sized || state.loaded {
+            return;
+        }
+        let Some(chapter) = page.chapters.get(state.chapter_index) else {
+            return;
         };
-        set_status(&app, &page, String::new());
-        set_position(&app, &page, position);
-        schedule(&app, &page);
+        state.width = window.get_reader_view_width();
+        state.height = window.get_reader_view_height();
+        let read = app.store().read(chapter.id).map(|read| read.page);
+        state.open_at(read, chapter.number_of_pages);
+        state.push_layout();
+        if is_current(app, page) {
+            window.set_reader_content_height(state.content_height);
+            window.set_reader_viewport_y(-state.offset);
+        }
+        state.position_text()
+    };
+    set_status(app, page, String::new());
+    set_position(app, page, position);
+    schedule(app, page);
+}
+
+/// Saves the place once the reader stays still.
+fn save_later(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let timer = page.state.borrow().save_timer.clone();
+    let app = Rc::downgrade(app);
+    let page = Rc::downgrade(page);
+    timer.start(TimerMode::SingleShot, SAVE_DELAY, move || {
+        if let (Some(app), Some(page)) = (app.upgrade(), page.upgrade()) {
+            save_progress(&app, &page);
+        }
+    });
+}
+
+fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let read = {
+        let mut state = page.state.borrow_mut();
+        state.save_timer.stop();
+        let Some(chapter) = page.chapters.get(state.chapter_index) else {
+            return;
+        };
+        let read = app.store().read(chapter.id).map(|read| read.page);
+        let Some(reached) = state.take_progress(read, chapter.number_of_pages) else {
+            return;
+        };
+        ReadCreateDto {
+            chapter_id: chapter.id,
+            page: reached,
+            date: None,
+        }
+    };
+    let Some(api) = app.api() else { return };
+    let app = app.clone();
+    App::spawn(async move {
+        if let Err(error) = background(async move { api.mark_as_read(&read).await }).await {
+            app.failed(&error);
+        }
     });
 }
 
 fn viewport_changed(app: &Rc<App>, page: &Rc<ReaderPage>, offset: f32, width: f32, height: f32) {
     let window = app.window();
-    let position = {
+    let (position, moved) = {
         let mut state = page.state.borrow_mut();
+        if state.scrolled_by_user(offset, width, height) {
+            state.moved = true;
+        }
         state.offset = offset;
         state.height = height;
         if (width - state.width).abs() >= 0.5 {
@@ -448,10 +606,13 @@ fn viewport_changed(app: &Rc<App>, page: &Rc<ReaderPage>, offset: f32, width: f3
             }
         }
         state.update_current();
-        state.position_text()
+        (state.position_text(), state.moved)
     };
     if page.state.borrow().loaded {
         set_position(app, page, position);
+    }
+    if moved {
+        save_later(app, page);
     }
     schedule(app, page);
 }
@@ -585,4 +746,72 @@ fn page_loaded(app: &Rc<App>, page: &Weak<ReaderPage>, generation: u64, index: u
         }
     }
     schedule(app, &page);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ten pages of the reader's width, 1000 high, on a screen of 800.
+    fn opened(read: Option<u32>) -> ReaderState {
+        let mut state = ReaderState {
+            width: 500.0,
+            height: 800.0,
+            sizes: serde_json::from_value(serde_json::json!(vec![
+                serde_json::json!({"width": 500, "height": 1000});
+                10
+            ]))
+            .unwrap(),
+            ..ReaderState::default()
+        };
+        state.open_at(read, 10);
+        state
+    }
+
+    fn scroll(state: &mut ReaderState, offset: f32) {
+        state.moved |= state.scrolled_by_user(offset, state.width, state.height);
+        state.offset = offset;
+        state.update_current();
+    }
+
+    #[test]
+    fn a_chapter_opens_at_the_saved_page() {
+        assert_eq!((opened(None).current, opened(None).offset), (0, 0.0));
+        assert_eq!((opened(Some(3)).current, opened(Some(3)).offset), (3, 3000.0));
+        // Finished: starts over.
+        assert_eq!(opened(Some(9)).current, 0);
+    }
+
+    #[test]
+    fn opening_without_scrolling_saves_nothing() {
+        for read in [None, Some(3), Some(8)] {
+            let mut state = opened(read);
+            // The view reports the place it was sent to.
+            let offset = state.offset;
+            scroll(&mut state, offset);
+            assert_eq!(state.take_progress(read, 10), None);
+        }
+    }
+
+    #[test]
+    fn a_resize_is_not_a_move() {
+        let state = opened(Some(3));
+        assert!(!state.scrolled_by_user(2000.0, 400.0, 800.0));
+        assert!(!state.scrolled_by_user(2900.0, 500.0, 900.0));
+    }
+
+    #[test]
+    fn a_move_is_saved_once() {
+        let mut state = opened(Some(3));
+        scroll(&mut state, 5000.0);
+        assert_eq!(state.take_progress(Some(3), 10), Some(5));
+        assert_eq!(state.take_progress(Some(5), 10), None);
+    }
+
+    #[test]
+    fn a_finished_read_is_not_rewritten() {
+        let mut state = opened(Some(9));
+        scroll(&mut state, 5000.0);
+        assert_eq!(state.take_progress(Some(9), 10), None);
+    }
 }

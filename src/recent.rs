@@ -120,7 +120,7 @@ fn open_pending(app: &Rc<App>, recent: &Rc<Recent>) {
         .serie(serie_id)
         .map(|serie| serie.title.clone())
         .unwrap_or_default();
-    app.open_page(Page::Reader(ReaderPage::new(title, chapters, index)));
+    app.open_page(Page::Reader(ReaderPage::new(app, title, chapters, index)));
 }
 
 /// Asks for the series in progress again.
