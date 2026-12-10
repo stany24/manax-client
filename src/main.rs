@@ -1,6 +1,5 @@
 mod app;
 mod browse;
-mod chapters;
 mod collate;
 mod filter;
 mod history;
@@ -13,6 +12,7 @@ mod navigation;
 mod reader;
 mod recent;
 mod runtime;
+mod serie_page;
 mod series;
 mod sidebar;
 mod storage;

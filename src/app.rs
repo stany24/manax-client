@@ -12,7 +12,7 @@ use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
 use crate::runtime::background;
 use crate::store::{self, Store};
-use crate::{AppWindow, Screen, browse, chapters, language, reader, series, sidebar};
+use crate::{AppWindow, Screen, browse, language, reader, serie_page, series, sidebar};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
@@ -34,7 +34,7 @@ impl App {
         sidebar::attach(&app, window);
         browse::attach(&app, window);
         series::attach(&app, window);
-        chapters::attach(&app, window);
+        serie_page::attach(&app, window);
         reader::attach(&app, window);
         app
     }

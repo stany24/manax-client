@@ -1,14 +1,17 @@
 import { LoginView } from "login.slint";
 import { BrowseView } from "browse.slint";
 import { BrowseData } from "browse-data.slint";
-import { ChaptersView } from "chapters.slint";
+import { SerieData, SerieView } from "serie.slint";
 import { ReaderView } from "reader.slint";
 import { Sidebar } from "sidebar.slint";
 import { PlaceholderView } from "placeholder.slint";
 import {
     BrowseTab,
     CardMetrics,
-    ChapterItem,
+    LinkedCard,
+    OtherTitle,
+    SeriePageRow,
+    SerieRowKind,
     ContinueCard,
     PageSlot,
     PersonChip,
@@ -24,10 +27,14 @@ import {
 } from "types.slint";
 
 export {
+    SerieData,
     BrowseData,
     BrowseTab,
     CardMetrics,
-    ChapterItem,
+    LinkedCard,
+    OtherTitle,
+    SeriePageRow,
+    SerieRowKind,
     ContinueCard,
     PageSlot,
     PersonChip,
@@ -76,13 +83,6 @@ export component AppWindow inherits Window {
     callback series-columns-changed(int);
     callback series-viewport-changed(length, length);
     callback open-serie(int);
-
-    in property <string> serie-title;
-    in property <string> chapters-status;
-    in property <[ChapterItem]> chapters;
-    in-out property <length> chapters-viewport-y;
-    callback chapters-back();
-    callback open-chapter(int);
 
     in property <[PageSlot]> reader-pages;
     in property <length> reader-content-height;
@@ -172,17 +172,10 @@ export component AppWindow inherits Window {
                 }
             }
 
-            ChaptersView {
-                visible: root.screen == Screen.chapters;
-                title: root.serie-title;
-                status: root.chapters-status;
-                chapters: root.chapters;
-                content-y <=> root.chapters-viewport-y;
-                back => {
-                    root.chapters-back();
-                }
-                open-chapter(index) => {
-                    root.open-chapter(index);
+            SerieView {
+                visible: root.screen == Screen.serie;
+                open-serie(id) => {
+                    root.open-serie(id);
                 }
             }
 

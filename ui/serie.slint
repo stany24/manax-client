@@ -1,0 +1,452 @@
+import { ListView, Palette } from "std-widgets.slint";
+import { LinkedCard, OtherTitle, PersonChip, SeriePageRow, SerieRowKind, TagChip } from "types.slint";
+import { Chip, Poster } from "widgets.slint";
+import { Texts } from "texts.slint";
+
+/// What the serie page shows.
+export global SerieData {
+    // False until the serie is known.
+    in property <bool> known;
+    in property <string> title;
+    in property <string> description;
+    // `Status`.
+    in property <int> status;
+    in property <image> poster;
+    in property <image> banner;
+    in property <[OtherTitle]> other-titles;
+    in property <[TagChip]> tags;
+    in property <[PersonChip]> persons;
+    in property <[LinkedCard]> relations;
+    in property <[LinkedCard]> similar;
+    in property <[SeriePageRow]> rows;
+    // 0 chapters, 1 persons, 2 related, 3 similar.
+    in property <int> tab;
+    in property <int> chapter-count;
+    in property <bool> can-read-reads;
+    in property <bool> can-write-reads;
+    in-out property <length> content-y;
+    callback select-tab(int);
+    callback open-chapter(int);
+    callback mark-read(int);
+    callback mark-unread(int);
+    callback mark-previous-read(int);
+}
+
+component Hero inherits Rectangle {
+    property <bool> narrow: self.width <= 640px;
+    clip: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: SerieData.banner;
+        image-fit: cover;
+        opacity: 0.25;
+    }
+
+    HorizontalLayout {
+        padding: root.narrow ? 12px : 24px;
+        spacing: root.narrow ? 12px : 24px;
+        VerticalLayout {
+            alignment: start;
+            Poster {
+                width: root.narrow ? 120px : 200px;
+                height: root.narrow ? 192px : 320px;
+                source: SerieData.poster;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 12px;
+            alignment: start;
+            horizontal-stretch: 1;
+            Text {
+                text: SerieData.title;
+                font-size: root.narrow ? 22px : 24px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                Chip {
+                    background: Palette.accent-background;
+                    Text {
+                        text: SerieData.status == 1 ? @tr("Completed") : SerieData.status == 2 ? @tr("Hiatus") : SerieData.status == 3 ? @tr("Cancelled") : @tr("Ongoing");
+                        color: Palette.accent-foreground;
+                    }
+                }
+            }
+
+            if SerieData.other-titles.length > 0: FlexboxLayout {
+                spacing: 16px;
+                for other in SerieData.other-titles: HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: other.name;
+                        opacity: 0.8;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: other.language;
+                        font-size: 12px;
+                        opacity: 0.5;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if SerieData.description != "": Text {
+                text: SerieData.description;
+                wrap: word-wrap;
+                opacity: 0.8;
+            }
+
+            if SerieData.tags.length > 0: FlexboxLayout {
+                spacing: 6px;
+                for tag in SerieData.tags: Chip {
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: tag.color;
+                    }
+
+                    Text {
+                        text: tag.name;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <int> index;
+
+    height: 40px;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            SerieData.select-tab(root.index);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: root.label;
+            font-weight: SerieData.tab == root.index ? 700 : 400;
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Chip {
+                Text {
+                    text: root.count;
+                    font-size: 12px;
+                }
+            }
+        }
+    }
+
+    if SerieData.tab == root.index: Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: Palette.accent-background;
+    }
+}
+
+component VolumeRow inherits Rectangle {
+    in property <SeriePageRow> item;
+    in property <bool> numbered;
+
+    height: 40px;
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-top: 10px;
+        spacing: 8px;
+        alignment: start;
+        if root.numbered && root.item.title != "": Text {
+            text: root.item.title;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        if root.numbered: Text {
+            text: @tr("Chapters {}–{}", root.item.first, root.item.last);
+            opacity: 0.6;
+            vertical-alignment: center;
+        }
+        if !root.numbered: Text {
+            text: @tr("No volume");
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ChapterRow inherits Rectangle {
+    in property <SeriePageRow> item;
+
+    height: 62px;
+
+    menu := ContextMenuArea {
+        x: 16px;
+        y: 3px;
+        width: parent.width - 32px;
+        height: parent.height - 6px;
+        enabled: SerieData.can-write-reads;
+
+        Menu {
+            if root.item.read != 2: MenuItem {
+                title: @tr("Mark as read");
+                activated => {
+                    SerieData.mark-read(root.item.id);
+                }
+            }
+            if root.item.read != 0: MenuItem {
+                title: @tr("Mark as unread");
+                activated => {
+                    SerieData.mark-unread(root.item.id);
+                }
+            }
+            MenuItem {
+                title: @tr("Mark previous chapters as read");
+                activated => {
+                    SerieData.mark-previous-read(root.item.id);
+                }
+            }
+        }
+
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #8884;
+            background: touch.has-hover ? #8882 : Palette.alternate-background;
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    SerieData.open-chapter(root.item.id);
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 12px;
+                if SerieData.can-read-reads: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: root.item.read == 2 ? #28a745 : root.item.read == 1 ? #007acc : #6c757d;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: @tr("Chapter {}", root.item.number);
+                            font-weight: 500;
+                        }
+
+                        Text {
+                            text: root.item.title;
+                            opacity: 0.7;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        text: @tr("{n} page" | "{n} pages" % root.item.pages);
+                        font-size: 12px;
+                        opacity: 0.6;
+                    }
+                }
+
+                if SerieData.can-read-reads: VerticalLayout {
+                    alignment: center;
+                    Chip {
+                        background: root.item.read == 2 ? #d4edda : root.item.read == 1 ? #cce5ff : #e9ecef;
+                        Text {
+                            text: root.item.read == 2 ? @tr("Read") : root.item.read == 1 ? root.item.page + "/" + root.item.pages : @tr("Not read");
+                            font-size: 11px;
+                            color: #343a40;
+                        }
+                    }
+                }
+
+                if SerieData.can-write-reads: dots := Rectangle {
+                    width: 32px;
+                    Text {
+                        text: "⋯";
+                        font-size: 20px;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            menu.show({
+                                x: self.absolute-position.x - menu.absolute-position.x,
+                                y: self.absolute-position.y - menu.absolute-position.y + self.mouse-y,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component LinkedSerie inherits VerticalLayout {
+    in property <LinkedCard> card;
+    callback clicked();
+
+    width: 160px;
+    spacing: 4px;
+    alignment: start;
+    if root.card.relation >= 0: HorizontalLayout {
+        alignment: start;
+        Chip {
+            Text {
+                text: root.card.relation == 0 ? @tr("Prequel") : root.card.relation == 1 ? @tr("Sequel") : root.card.relation == 2 ? @tr("Side story") : root.card.relation == 3 ? @tr("Main story") : @tr("Spin-off");
+                font-size: 12px;
+            }
+        }
+    }
+
+    Rectangle {
+        height: 240px;
+        Poster {
+            source: root.card.poster;
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+
+    Text {
+        text: root.card.title;
+        wrap: word-wrap;
+        overflow: elide;
+        max-height: 40px;
+    }
+}
+
+export component SerieView inherits Rectangle {
+    callback open-serie(int);
+
+    list := ListView {
+        content-y <=> SerieData.content-y;
+
+        for item in SerieData.rows: VerticalLayout {
+            width: list.visible-width;
+
+            if item.kind == SerieRowKind.hero && SerieData.known: Hero { }
+            if item.kind == SerieRowKind.tabs: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 8px;
+                alignment: start;
+                Tab {
+                    label: @tr("Chapters");
+                    count: SerieData.chapter-count;
+                    index: 0;
+                }
+
+                if SerieData.persons.length > 0: Tab {
+                    label: @tr("People");
+                    count: SerieData.persons.length;
+                    index: 1;
+                }
+                if SerieData.relations.length > 0: Tab {
+                    label: @tr("Related series");
+                    count: SerieData.relations.length;
+                    index: 2;
+                }
+                if SerieData.similar.length > 0: Tab {
+                    label: @tr("Similar series");
+                    count: SerieData.similar.length;
+                    index: 3;
+                }
+            }
+            if item.kind == SerieRowKind.status: Text {
+                text: Texts.text(item.title);
+                horizontal-alignment: center;
+                height: 64px;
+                vertical-alignment: center;
+            }
+            if item.kind == SerieRowKind.volume: VolumeRow {
+                item: item;
+                numbered: true;
+            }
+            if item.kind == SerieRowKind.no-volume: VolumeRow {
+                item: item;
+                numbered: false;
+            }
+            if item.kind == SerieRowKind.chapter: ChapterRow {
+                item: item;
+            }
+            if item.kind == SerieRowKind.persons: VerticalLayout {
+                padding: 16px;
+                FlexboxLayout {
+                    spacing: 6px;
+                    for person in SerieData.persons: Chip {
+                        VerticalLayout {
+                            Text {
+                                text: person.name;
+                            }
+
+                            Text {
+                                text: person.role;
+                                font-size: 11px;
+                                opacity: 0.6;
+                            }
+                        }
+                    }
+                }
+            }
+            if item.kind == SerieRowKind.relations: VerticalLayout {
+                padding: 16px;
+                FlexboxLayout {
+                    spacing: 16px;
+                    for card in SerieData.relations: LinkedSerie {
+                        card: card;
+                        clicked => {
+                            root.open-serie(card.id);
+                        }
+                    }
+                }
+            }
+            if item.kind == SerieRowKind.similar: VerticalLayout {
+                padding: 16px;
+                FlexboxLayout {
+                    spacing: 16px;
+                    for card in SerieData.similar: LinkedSerie {
+                        card: card;
+                        clicked => {
+                            root.open-serie(card.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
