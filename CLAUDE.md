@@ -10,3 +10,5 @@ Slint desktop client.
 - Threads: [src/runtime.rs](src/runtime.rs). Work runs on tokio via `background`/`compute`, awaited from `App::spawn` (`slint::spawn_local`), and comes back to the UI thread.
 - Images: [src/images.rs](src/images.rs). Decoded off the UI thread at their displayed size.
 - Screens: [src/series.rs](src/series.rs) (virtualized grid, posters loaded around the screen), [src/chapters.rs](src/chapters.rs), [src/reader.rs](src/reader.rs) (layout from page sizes first, nearest pages loaded first, far ones released; suspended when closed).
+- Files: [src/storage.rs](src/storage.rs). `dirs::config_dir()/manax-client` (not the C# `ManaxClient`), or `MANAX_CLIENT_DATA_DIR`.
+- Logs: [src/logs.rs](src/logs.rs). Console (`RUST_LOG`, default info) and the library's `log_files` in `logs/` (7 days, info and above only: HTTP crates name the server in debug lines). Panics are logged; pages log `opened`/`closed`, popups must do the same when added.

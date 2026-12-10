@@ -2,11 +2,13 @@ mod app;
 mod chapters;
 mod history;
 mod images;
+mod logs;
 mod navigation;
 mod reader;
 mod runtime;
 mod series;
 mod sidebar;
+mod storage;
 
 use std::rc::Rc;
 
@@ -16,12 +18,7 @@ use slint::winit_030::{EventResult, WinitWindowAccessor};
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    logs::init();
 
     let window = AppWindow::new()?;
     let app = app::App::new(&window);
