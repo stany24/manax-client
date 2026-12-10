@@ -1,0 +1,46 @@
+import { Palette } from "std-widgets.slint";
+import { Notice } from "types.slint";
+import { Texts } from "texts.slint";
+
+/// The notices shown over the window, filled by `src/notices.rs`.
+export global NoticesData {
+    in property <[Notice]> notices;
+    callback dismiss(int);
+}
+
+/// A stack in the bottom right corner, the newest last; a click closes one.
+export component NoticeStack inherits VerticalLayout {
+    spacing: 8px;
+
+    pure function text(notice: Notice) -> string {
+        if notice.key == "SavePointDeletionProgress" { return @tr("Moving the series of {}: {}/{}", notice.path, notice.moved, notice.total); }
+        if notice.key == "SavePointDeletionDone" { return @tr("Save point {} deleted", notice.path); }
+        if notice.key == "SavePointDeletionFailed" { return @tr("Save point {} could not be deleted: {}/{} series were moved, the others stayed there", notice.path, notice.moved, notice.total); }
+        if notice.key == "SettingsUpdated" { return @tr("Settings updated successfully."); }
+        if notice.key == "FeaturesUpdated" { return @tr("Features updated successfully."); }
+        if notice.key == "SavePointAdded" { return @tr("Save point added"); }
+        return Texts.text(notice.key);
+    }
+
+    for notice in NoticesData.notices: Rectangle {
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #8888;
+        background: Palette.alternate-background;
+
+        VerticalLayout {
+            padding: 12px;
+            Text {
+                text: root.text(notice);
+                wrap: word-wrap;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                NoticesData.dismiss(notice.id);
+            }
+        }
+    }
+}

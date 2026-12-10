@@ -35,6 +35,17 @@ export global PopupData {
     in-out property <[PermissionRow]> other-permissions;
     callback reset-password();
     callback edit-permissions();
+    // The value of an age rating.
+    in-out property <string> value;
+    // Of a save point deletion: 0 while loading, 1 once there, 2 when it could not be.
+    in property <int> preview;
+    in property <int> series-count;
+    in property <float> size;
+    // 0 for bytes to 4 for terabytes.
+    in property <int> size-unit;
+    in property <bool> large;
+    // A key of `Texts`.
+    in property <string> refusal;
     in property <bool> valid;
     in property <bool> busy;
     // A key of `Texts`.
@@ -125,7 +136,7 @@ component PermissionColumn inherits VerticalLayout {
 /// A modal layer: clicking beside the card or pressing Escape cancels.
 export component PopupLayer inherits Rectangle {
     background: #0008;
-    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user;
+    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point;
     property <bool> user-form: PopupData.kind == PopupKind.new-user || PopupData.kind == PopupKind.user;
 
     pure function title(kind: PopupKind) -> string {
@@ -140,7 +151,21 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.delete-user { return @tr("Delete this user?"); }
         if kind == PopupKind.serie { return @tr("Edit serie"); }
         if kind == PopupKind.inverse { return @tr("Relations on the other series"); }
+        if kind == PopupKind.library { return @tr("Library"); }
+        if kind == PopupKind.age-rating { return @tr("Age rating"); }
+        if kind == PopupKind.save-point { return @tr("New save point"); }
+        if kind == PopupKind.delete-library { return @tr("Delete this library?"); }
+        if kind == PopupKind.delete-age-rating { return @tr("Delete this age rating?"); }
+        if kind == PopupKind.delete-save-point { return @tr("Delete this save point?"); }
         return @tr("Delete this person role?");
+    }
+
+    pure function unit(unit: int) -> string {
+        if unit == 0 { return @tr("size unit" => "B"); }
+        if unit == 1 { return @tr("size unit" => "KB"); }
+        if unit == 2 { return @tr("size unit" => "MB"); }
+        if unit == 3 { return @tr("size unit" => "GB"); }
+        return @tr("size unit" => "TB");
     }
 
     TouchArea {
@@ -192,10 +217,54 @@ export component PopupLayer inherits Rectangle {
                             scope.focus();
                         }
                     }
-                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role: Field {
+                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role || PopupData.kind == PopupKind.library || PopupData.kind == PopupKind.age-rating: Field {
                         label: @tr("Name");
                         text <=> PopupData.name;
                         first: true;
+                    }
+                    if PopupData.kind == PopupKind.age-rating: Field {
+                        label: @tr("Value (higher for older audiences)");
+                        text <=> PopupData.value;
+                        input-type: InputType.number;
+                    }
+                    if PopupData.kind == PopupKind.save-point: Field {
+                        label: @tr("Folder on the server");
+                        text <=> PopupData.name;
+                        first: true;
+                    }
+                    if PopupData.kind == PopupKind.delete-library: Text {
+                        text: @tr("Its series are not deleted: they are no longer in any library.");
+                        wrap: word-wrap;
+                    }
+                    if PopupData.kind == PopupKind.delete-save-point: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Its series are not deleted: the server moves them to the other save points. If it fails, the save point is not deleted.");
+                            wrap: word-wrap;
+                        }
+
+                        if PopupData.preview == 0: Text {
+                            text: @tr("Checking that the other save points have room for its series…");
+                            wrap: word-wrap;
+                        }
+                        if PopupData.preview == 1: Text {
+                            text: @tr("Series to move: {} ({} {})", PopupData.series-count, PopupData.size, root.unit(PopupData.size-unit));
+                            wrap: word-wrap;
+                        }
+                        if PopupData.preview == 1 && PopupData.large: Text {
+                            text: @tr("This save point is big: moving its series may take some time.");
+                            wrap: word-wrap;
+                            color: #fb8c00;
+                        }
+                        if PopupData.preview == 1 && PopupData.refusal != "": Text {
+                            text: Texts.text(PopupData.refusal);
+                            wrap: word-wrap;
+                            color: #e53935;
+                        }
+                        if PopupData.preview == 2: Text {
+                            text: @tr("Could not check whether the other save points have room. The server checks it again before moving anything.");
+                            wrap: word-wrap;
+                        }
                     }
                     if PopupData.kind == PopupKind.tag: VerticalLayout {
                         spacing: 8px;
@@ -273,7 +342,7 @@ export component PopupLayer inherits Rectangle {
                             }
                         }
                     }
-                    if (PopupData.kind == PopupKind.tag || root.user-form) && PopupData.show-age-rating: VerticalLayout {
+                    if (PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.library || root.user-form) && PopupData.show-age-rating: VerticalLayout {
                         spacing: 8px;
                         Text {
                             text: @tr("Age rating");
@@ -281,7 +350,7 @@ export component PopupLayer inherits Rectangle {
 
                         FlexboxLayout {
                             spacing: 6px;
-                            if PopupData.kind == PopupKind.tag: Option {
+                            if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.library: Option {
                                 text: @tr("age rating" => "None");
                                 value: -1;
                             }

@@ -10,9 +10,12 @@ use crate::persons::PersonsPage;
 use crate::reader::ReaderPage;
 use crate::serie_page::SeriePage;
 use crate::series::SeriesPage;
+use crate::server_settings::ServerSettingsPage;
 use crate::tags::TagsPage;
 use crate::users::UsersPage;
-use crate::{Screen, Section, account, browse, person, persons, popup, reader, serie_page, tags, users};
+use crate::{
+    Screen, Section, account, browse, person, persons, popup, reader, serie_page, server_settings, tags, users,
+};
 
 #[derive(Clone)]
 pub enum Page {
@@ -24,6 +27,7 @@ pub enum Page {
     Persons(Rc<PersonsPage>),
     Person(Rc<PersonPage>),
     Users(Rc<UsersPage>),
+    ServerSettings(Rc<ServerSettingsPage>),
     /// The UI settings: only the account's for now.
     Settings,
     /// A sidebar page that is not built yet.
@@ -40,6 +44,7 @@ impl Page {
             Page::Persons(_) => Screen::Persons,
             Page::Person(_) => Screen::Person,
             Page::Users(_) => Screen::Users,
+            Page::ServerSettings(_) => Screen::ServerSettings,
             Page::Settings => Screen::Settings,
             Page::Placeholder(_) => Screen::Placeholder,
         }
@@ -53,6 +58,7 @@ impl Page {
             Page::Tags(_) => Section::Tags,
             Page::Persons(_) => Section::Persons,
             Page::Users(_) => Section::Users,
+            Page::ServerSettings(_) => Section::ServerSettings,
             Page::Settings => Section::AppSettings,
             Page::Placeholder(section) => *section,
         }
@@ -68,6 +74,7 @@ impl Page {
             Page::Persons(page) => persons::opened(app, page),
             Page::Person(page) => person::opened(app, page),
             Page::Users(page) => users::opened(app, page),
+            Page::ServerSettings(page) => server_settings::opened(app, page),
             Page::Settings => account::clear(app),
             Page::Placeholder(_) => {}
         }
@@ -83,6 +90,7 @@ impl Page {
             Page::Persons(page) => persons::closed(app, page),
             Page::Person(page) => person::closed(app, page),
             Page::Users(page) => users::closed(app, page),
+            Page::ServerSettings(page) => server_settings::closed(app, page),
             // No typed password stays behind.
             Page::Settings => account::clear(app),
             Page::Placeholder(_) => {}
@@ -98,6 +106,7 @@ impl Page {
             Page::Persons(_) => "persons",
             Page::Person(_) => "person",
             Page::Users(_) => "users",
+            Page::ServerSettings(_) => "server-settings",
             Page::Settings => "settings",
             Page::Placeholder(_) => "placeholder",
         }
@@ -177,6 +186,13 @@ impl App {
     pub fn current_person(&self) -> Option<Rc<PersonPage>> {
         match self.current_page() {
             Some(Page::Person(page)) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub fn current_server_settings(&self) -> Option<Rc<ServerSettingsPage>> {
+        match self.current_page() {
+            Some(Page::ServerSettings(page)) => Some(page),
             _ => None,
         }
     }

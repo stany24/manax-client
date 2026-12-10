@@ -11,12 +11,13 @@ use crate::browse::BrowsePage;
 use crate::history::History;
 use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
+use crate::notices::{self, Notices};
 use crate::popup::Popup;
 use crate::runtime::background;
 use crate::store::{self, Store};
 use crate::{
     AppWindow, Screen, account, browse, language, person, persons, popup, reader, serie_edit, serie_page, series,
-    sidebar, tags, users,
+    server_settings, sidebar, tags, users,
 };
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
@@ -30,6 +31,7 @@ pub struct App {
     /// The popup on screen.
     pub(crate) popup: RefCell<Option<Rc<Popup>>>,
     pub serie_edit: serie_edit::Slot,
+    pub(crate) notices: RefCell<Notices>,
 }
 
 impl App {
@@ -42,6 +44,7 @@ impl App {
             user: RefCell::default(),
             popup: RefCell::default(),
             serie_edit: Default::default(),
+            notices: RefCell::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -56,6 +59,8 @@ impl App {
         serie_edit::attach(&app, window);
         users::attach(&app, window);
         account::attach(&app, window);
+        server_settings::attach(&app, window);
+        notices::attach(&app, window);
         app
     }
 
@@ -108,6 +113,7 @@ impl App {
         let api = self.api.borrow_mut().take()?;
         self.clear_history();
         self.store.clear();
+        notices::clear(self);
         let window = self.window();
         window.set_sidebar_access(Default::default());
         window.set_login_error(reason.into());
