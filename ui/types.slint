@@ -1,4 +1,4 @@
-export enum Screen { login, series, chapters, reader, placeholder }
+export enum Screen { login, browse, chapters, reader, placeholder }
 
 /// The sidebar entries. `none` for the pages that have none (chapters, reader).
 export enum Section { none, home, issues, users, ranks, tags, upload, persons, server-settings, app-settings, user-stats, server-stats }
@@ -24,6 +24,56 @@ export struct SerieCard {
 
 export struct SerieRow {
     cards: [SerieCard],
+}
+
+/// A library tab of the browse page.
+export struct BrowseTab {
+    id: int,
+    name: string,
+}
+
+export struct TagOption {
+    id: int,
+    name: string,
+    // 0 off, 1 included, 2 excluded.
+    state: int,
+}
+
+export struct PersonOption {
+    id: int,
+    name: string,
+}
+
+export struct TagChip {
+    name: string,
+    color: color,
+}
+
+export struct PersonChip {
+    name: string,
+    role: string,
+}
+
+/// A recently added serie.
+export struct RecentCard {
+    id: int,
+    title: string,
+    description: string,
+    poster: image,
+    tags: [TagChip],
+    persons: [PersonChip],
+}
+
+/// A serie being read, with the chapter to go on with.
+export struct ContinueCard {
+    chapter-id: int,
+    serie-id: int,
+    title: string,
+    number: int,
+    poster: image,
+    started: bool,
+    // From 0 to 1.
+    progress: float,
 }
 
 export struct ChapterItem {

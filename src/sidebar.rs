@@ -6,9 +6,9 @@ use std::sync::Arc;
 use manax_library::dto::permission::Permission;
 
 use crate::app::App;
+use crate::browse::BrowsePage;
 use crate::navigation::Page;
 use crate::runtime::background;
-use crate::series::SeriesPage;
 use crate::{AppWindow, Section, SidebarAccess};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -32,7 +32,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         // As in C#, an entry opens a new page each time, even the one already shown.
         let page = match section {
             Section::None => return,
-            Section::Home => Page::Series(SeriesPage::new(&app)),
+            Section::Home => Page::Browse(BrowsePage::new(&app)),
             section => Page::Placeholder(section),
         };
         app.open_page(page);
@@ -61,7 +61,7 @@ pub fn load_permissions(app: &Rc<App>) {
 
 /// Shows the entries the user's permissions open, and tells the store.
 pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
-    app.store().set_permissions(permissions);
+    app.store().set_permissions(app, permissions);
     app.window().set_sidebar_access(access(permissions));
 }
 

@@ -1,0 +1,351 @@
+//! The recent tab, as C# `RecentSeriesPage`: the series added last, and the ones the user is reading.
+
+use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
+
+use manax_library::dto::permission::Permission;
+use manax_library::dto::read::ContinueReadingDto;
+use manax_library::dto::serie::SerieDto;
+use slint::{Color, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+
+use crate::app::App;
+use crate::browse::full_name;
+use crate::images::decode_to_cover;
+use crate::models::patch;
+use crate::navigation::Page;
+use crate::reader::ReaderPage;
+use crate::runtime::{background, compute, poster_permits};
+use crate::store::Change;
+use crate::{AppWindow, BrowseData, ContinueCard, PersonChip, RecentCard, TagChip, collate};
+
+const RECENT_COUNT: usize = 10;
+const CONTINUE_COUNT: u32 = 30;
+const REFRESH_DELAY: Duration = Duration::from_secs(1);
+/// The poster of a recently added serie, in logical pixels; the other cards show it smaller.
+const POSTER_WIDTH: f32 = 100.0;
+const POSTER_HEIGHT: f32 = 150.0;
+
+#[derive(Default)]
+pub struct Recent {
+    state: RefCell<RecentState>,
+}
+
+#[derive(Default)]
+struct RecentState {
+    shown: bool,
+    added: Rc<VecModel<RecentCard>>,
+    continuing: Rc<VecModel<ContinueCard>>,
+    /// What the server last said the user is reading.
+    items: Vec<ContinueReadingDto>,
+    /// Moves when the list asked for would be out of date.
+    version: u64,
+    /// By serie; `None` while loading and when there is none.
+    posters: HashMap<i64, Option<slint::Image>>,
+    timer: Rc<Timer>,
+    /// The serie and chapter to open once the chapters of the serie are loaded.
+    opening: Option<(i64, i64)>,
+}
+
+impl Recent {
+    /// Follows the store as long as it lives.
+    pub fn new(app: &Rc<App>) -> Rc<Self> {
+        let recent = Rc::new(Self::default());
+        app.store().subscribe(&recent, changed);
+        recent
+    }
+}
+
+/// `current` gives the recent tab on screen.
+pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option<Rc<Recent>>) {
+    let weak = Rc::downgrade(app);
+    window.global::<BrowseData>().on_continue_reading(move |chapter_id| {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(recent) = current(&app) else { return };
+        let item = recent
+            .state
+            .borrow()
+            .items
+            .iter()
+            .find(|item| item.chapter.id == chapter_id as i64)
+            .map(|item| (item.chapter.serie_id, item.chapter.id));
+        if let Some((serie_id, chapter_id)) = item {
+            recent.state.borrow_mut().opening = Some((serie_id, chapter_id));
+            app.store().ensure_reads(&app, serie_id);
+            app.store().ensure_chapters(&app, serie_id);
+            open_pending(&app, &recent);
+        }
+    });
+}
+
+pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {
+    {
+        let mut state = recent.state.borrow_mut();
+        state.shown = true;
+        let window = app.window();
+        let data = window.global::<BrowseData>();
+        data.set_recent(ModelRc::from(state.added.clone()));
+        data.set_continuing(ModelRc::from(state.continuing.clone()));
+    }
+    render(app, recent);
+    refresh(app, recent);
+}
+
+pub fn closed(recent: &Rc<Recent>) {
+    let mut state = recent.state.borrow_mut();
+    state.shown = false;
+    state.version += 1;
+    state.opening = None;
+    state.timer.stop();
+    // Loads in flight are dropped with their entry.
+    state.posters.retain(|_, poster| poster.is_some());
+}
+
+/// Opens the reader on the chapter asked for, once the serie's chapters are there.
+fn open_pending(app: &Rc<App>, recent: &Rc<Recent>) {
+    let Some((serie_id, chapter_id)) = recent.state.borrow().opening else {
+        return;
+    };
+    let Some(chapters) = app.store().chapters(serie_id) else {
+        return;
+    };
+    recent.state.borrow_mut().opening = None;
+    let Some(index) = chapters.iter().position(|chapter| chapter.id == chapter_id) else {
+        return;
+    };
+    let title = app
+        .store()
+        .serie(serie_id)
+        .map(|serie| serie.title.clone())
+        .unwrap_or_default();
+    app.open_page(Page::Reader(ReaderPage::new(title, chapters, index)));
+}
+
+/// Asks for the series in progress again.
+fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
+    let version = {
+        let mut state = recent.state.borrow_mut();
+        state.version += 1;
+        state.version
+    };
+    let allowed = app.store().can(Permission::ReadChapterRead) && app.store().can(Permission::ReadChapters);
+    let Some(api) = app.api().filter(|_| allowed) else {
+        recent.state.borrow_mut().items.clear();
+        render(app, recent);
+        return;
+    };
+    let app = app.clone();
+    let recent = Rc::downgrade(recent);
+    App::spawn(async move {
+        let result = background(async move { api.continue_reading(CONTINUE_COUNT).await }).await;
+        let Some(recent) = recent.upgrade() else { return };
+        if recent.state.borrow().version != version {
+            return;
+        }
+        match result {
+            Ok(items) => {
+                recent.state.borrow_mut().items = items;
+                render(&app, &recent);
+            }
+            Err(error) => {
+                app.failed(&error);
+            }
+        }
+    });
+}
+
+/// Refreshes once the changes stop for a moment.
+fn refresh_later(app: &Rc<App>, recent: &Rc<Recent>) {
+    let timer = {
+        let mut state = recent.state.borrow_mut();
+        // A list asked for before the change would bring back the previous read.
+        state.version += 1;
+        if !state.shown {
+            return;
+        }
+        state.timer.clone()
+    };
+    let app = Rc::downgrade(app);
+    let recent = Rc::downgrade(recent);
+    timer.start(TimerMode::SingleShot, REFRESH_DELAY, move || {
+        if let (Some(app), Some(recent)) = (app.upgrade(), recent.upgrade()) {
+            refresh(&app, &recent);
+        }
+    });
+}
+
+/// The series added last, newest first.
+fn newest(mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
+    series.sort_by_key(|serie| Reverse((serie.creation, serie.id)));
+    series.truncate(RECENT_COUNT);
+    series
+}
+
+fn render(app: &Rc<App>, recent: &Rc<Recent>) {
+    if !recent.state.borrow().shown {
+        return;
+    }
+    let store = app.store();
+    let added = newest(store.series().unwrap_or_default());
+    let mut tags = store.tags().unwrap_or_default();
+    tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+    let persons: HashMap<i64, String> = store
+        .persons()
+        .unwrap_or_default()
+        .iter()
+        .map(|person| (person.id, full_name(person)))
+        .collect();
+    let roles: HashMap<i64, String> = store
+        .person_roles()
+        .unwrap_or_default()
+        .iter()
+        .map(|role| (role.id, role.name.clone()))
+        .collect();
+
+    let mut state = recent.state.borrow_mut();
+    let continuing: Vec<(Rc<SerieDto>, &ContinueReadingDto)> = state
+        .items
+        .iter()
+        .filter_map(|item| Some((store.serie(item.chapter.serie_id)?, item)))
+        .collect();
+    let wanted: HashSet<i64> = added
+        .iter()
+        .map(|serie| serie.id)
+        .chain(continuing.iter().map(|(serie, _)| serie.id))
+        .collect();
+    let poster = |id: i64| state.posters.get(&id).cloned().flatten().unwrap_or_default();
+    let added: Vec<RecentCard> = added
+        .iter()
+        .map(|serie| RecentCard {
+            id: serie.id as i32,
+            title: serie.title.as_str().into(),
+            description: serie.description.as_str().into(),
+            poster: poster(serie.id),
+            tags: model(
+                tags.iter()
+                    .filter(|tag| serie.tag_ids.contains(&tag.id))
+                    .map(|tag| TagChip {
+                        name: tag.name.as_str().into(),
+                        color: Color::from_argb_encoded(tag.color_argb as u32),
+                    })
+                    .collect(),
+            ),
+            persons: model(
+                serie
+                    .persons
+                    .iter()
+                    .filter_map(|credit| {
+                        Some(PersonChip {
+                            name: persons.get(&credit.person_id)?.as_str().into(),
+                            role: roles.get(&credit.person_role_id)?.as_str().into(),
+                        })
+                    })
+                    .collect(),
+            ),
+        })
+        .collect();
+    let continuing: Vec<ContinueCard> = continuing
+        .iter()
+        .map(|(serie, item)| ContinueCard {
+            chapter_id: item.chapter.id as i32,
+            serie_id: serie.id as i32,
+            title: serie.title.as_str().into(),
+            number: item.chapter.number as i32,
+            poster: poster(serie.id),
+            started: item.read.is_some(),
+            progress: item.read.as_ref().map_or(0.0, |read| {
+                (read.page + 1) as f32 / item.chapter.number_of_pages.max(1) as f32
+            }),
+        })
+        .collect();
+    patch(&state.added, added, |card| card.id);
+    patch(&state.continuing, continuing, |card| card.serie_id);
+
+    let missing: Vec<i64> = wanted
+        .into_iter()
+        .filter(|id| !state.posters.contains_key(id))
+        .collect();
+    for &id in &missing {
+        state.posters.insert(id, None);
+    }
+    drop(state);
+    for id in missing {
+        load_poster(app, Rc::downgrade(recent), id);
+    }
+}
+
+fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+fn load_poster(app: &Rc<App>, recent: Weak<Recent>, id: i64) {
+    let Some(api) = app.api() else { return };
+    let scale = app.window().window().scale_factor();
+    let width = (POSTER_WIDTH * scale).round() as u32;
+    let height = (POSTER_HEIGHT * scale).round() as u32;
+    let app = app.clone();
+    App::spawn(async move {
+        let result = background(async move {
+            let _permit = poster_permits().acquire_owned().await;
+            let Some(bytes) = api.serie_poster(id).await? else {
+                return Ok(None);
+            };
+            Ok(match compute(move || decode_to_cover(&bytes, width, height)).await {
+                Ok(pixels) => Some(pixels),
+                Err(error) => {
+                    tracing::warn!(serie = id, error = error.0, "unreadable poster");
+                    None
+                }
+            })
+        })
+        .await;
+        match result {
+            Ok(Some(pixels)) => {
+                let Some(recent) = recent.upgrade() else { return };
+                match recent.state.borrow_mut().posters.get_mut(&id) {
+                    Some(poster) => *poster = Some(pixels.into_image()),
+                    // Closed or changed meanwhile.
+                    None => return,
+                }
+                render(&app, &recent);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                app.failed(&error);
+            }
+        }
+    });
+}
+
+/// Follows the store: the series and what their cards show, and what changes the series in progress.
+fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
+    match change {
+        Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
+        Change::Poster(id) => {
+            recent.state.borrow_mut().posters.remove(id);
+            render(app, recent);
+        }
+        Change::Read(_) | Change::UnknownChapterRemoved => refresh_later(app, recent),
+        // A new chapter, or a new page count, can finish a serie or open it again.
+        Change::Chapters(_) => {
+            refresh_later(app, recent);
+            open_pending(app, recent);
+        }
+        Change::ChaptersFailed(serie_id, _) => {
+            let mut state = recent.state.borrow_mut();
+            if state.opening.is_some_and(|(serie, _)| serie == *serie_id) {
+                state.opening = None;
+            }
+        }
+        Change::Resync => {
+            recent.state.borrow_mut().posters.clear();
+            if recent.state.borrow().shown {
+                refresh(app, recent);
+            }
+        }
+        Change::Permissions if recent.state.borrow().shown => refresh(app, recent),
+        _ => {}
+    }
+}

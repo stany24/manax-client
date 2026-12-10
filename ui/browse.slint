@@ -1,0 +1,126 @@
+import { Palette } from "std-widgets.slint";
+import { BrowseData } from "browse-data.slint";
+import { FilterPanel } from "filter.slint";
+import { RecentView } from "recent.slint";
+import { SeriesView } from "series.slint";
+import { Texts } from "texts.slint";
+import { SerieRow } from "types.slint";
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 40px;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: root.selected ? 600 : 400;
+            opacity: root.selected || touch.has-hover ? 1 : 0.7;
+        }
+    }
+
+    if root.selected: Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: Palette.accent-background;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// The recent tab and one tab per library.
+export component BrowseView inherits Rectangle {
+    in property <[SerieRow]> rows;
+    // A key of `Texts`, about the series of the library shown.
+    in property <string> status;
+    out property <int> columns: grid.columns;
+    out property <length> row-height: grid.row-height;
+    in-out property <length> content-y <=> grid.content-y;
+    callback open-serie(int);
+    callback columns-changed(int);
+    callback viewport-changed(length, length);
+
+    VerticalLayout {
+        Flickable {
+            height: 40px;
+            HorizontalLayout {
+                alignment: start;
+                Tab {
+                    text: @tr("Home");
+                    selected: BrowseData.selected == 0;
+                    clicked => {
+                        BrowseData.select-tab(0);
+                    }
+                }
+
+                for tab in BrowseData.tabs: Tab {
+                    text: tab.name;
+                    selected: BrowseData.selected == tab.id;
+                    clicked => {
+                        BrowseData.select-tab(tab.id);
+                    }
+                }
+            }
+        }
+
+        if BrowseData.status != "": Text {
+            text: Texts.text(BrowseData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            property <bool> library: BrowseData.selected != 0;
+            property <bool> wide: self.width >= 900px;
+            // No filter for a library without series.
+            property <bool> filtered: self.library && root.status == "";
+            property <length> panel-height: min(panel.natural-height, self.height - 40px);
+
+            RecentView {
+                visible: !body.library;
+                open-serie(id) => {
+                    root.open-serie(id);
+                }
+            }
+
+            grid := SeriesView {
+                visible: body.library;
+                x: 0px;
+                y: body.filtered && !body.wide ? body.panel-height + 24px : 0px;
+                width: body.filtered && body.wide ? body.width - 352px : body.width;
+                height: body.height - self.y;
+                rows: root.rows;
+                status: root.status;
+                columns-changed(columns) => {
+                    root.columns-changed(columns);
+                }
+                viewport-changed(y, height) => {
+                    root.viewport-changed(y, height);
+                }
+                open-serie(id) => {
+                    root.open-serie(id);
+                }
+            }
+
+            panel := FilterPanel {
+                visible: body.filtered;
+                wide: body.wide;
+                x: body.wide ? body.width - 336px : 16px;
+                y: 8px;
+                width: body.wide ? 320px : body.width - 32px;
+                height: body.wide ? body.height - 16px : body.panel-height;
+            }
+        }
+    }
+}

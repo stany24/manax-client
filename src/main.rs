@@ -1,12 +1,17 @@
 mod app;
+mod browse;
 mod chapters;
+mod collate;
+mod filter;
 mod history;
 mod images;
 mod language;
 mod login_store;
 mod logs;
+mod models;
 mod navigation;
 mod reader;
+mod recent;
 mod runtime;
 mod series;
 mod sidebar;

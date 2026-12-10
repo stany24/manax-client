@@ -6,13 +6,13 @@ use std::sync::Arc;
 use manax_library::api::{ApiError, ManaxApi};
 use slint::ComponentHandle;
 
+use crate::browse::BrowsePage;
 use crate::history::History;
 use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
 use crate::runtime::background;
-use crate::series::SeriesPage;
 use crate::store::{self, Store};
-use crate::{AppWindow, Screen, chapters, language, reader, series, sidebar};
+use crate::{AppWindow, Screen, browse, chapters, language, reader, series, sidebar};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
@@ -32,6 +32,7 @@ impl App {
         });
         language::attach(window);
         sidebar::attach(&app, window);
+        browse::attach(&app, window);
         series::attach(&app, window);
         chapters::attach(&app, window);
         reader::attach(&app, window);
@@ -197,7 +198,7 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, username: &str, r
     app.window().set_password(Default::default());
     sidebar::load_permissions(app);
     store::listen(app, &api);
-    app.open_page(Page::Series(SeriesPage::new(app)));
+    app.open_page(Page::Browse(BrowsePage::new(app)));
 }
 
 /// Saves each refresh token the server hands out, which replaces the remembered one, and forgets the remembered

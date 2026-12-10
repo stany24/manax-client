@@ -1,5 +1,6 @@
-//! The series grid. Rows are virtualized by the list; posters are fetched for the rows on screen (and a few around),
-//! decoded at card size, and dropped again past `MAX_POSTERS`, least recently seen first.
+//! The series grid of a library tab, filtered and sorted by its [`Filter`]. Rows are virtualized by the list;
+//! posters are fetched for the rows on screen (and a few around), decoded at card size, and dropped again past
+//! `MAX_POSTERS`, least recently seen first.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -8,11 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ApiError;
-use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
 use crate::chapters::ChaptersPage;
+use crate::filter::Filter;
 use crate::images::{Pixels, decode_to_cover};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, poster_permits};
@@ -23,6 +24,7 @@ const MAX_POSTERS: usize = 600;
 /// Rows above and below the screen whose posters are loaded too.
 const ROW_MARGIN: usize = 2;
 
+#[derive(PartialEq)]
 pub struct SerieEntry {
     pub id: i64,
     pub title: String,
@@ -47,19 +49,26 @@ enum PosterResult {
     Failed(Option<ApiError>),
 }
 
-/// The series grid page. Each one has its own list, posters and scroll position.
+/// The grid of one library. Each one has its own filter, list, posters and scroll position.
 pub struct SeriesPage {
+    library_id: i64,
     state: RefCell<SeriesState>,
 }
 
 impl SeriesPage {
     /// Follows the store as long as it lives.
-    pub fn new(app: &Rc<App>) -> Rc<Self> {
+    pub fn new(app: &Rc<App>, library_id: i64) -> Rc<Self> {
         let page = Rc::new(Self {
+            library_id,
             state: RefCell::default(),
         });
         app.store().subscribe(&page, changed);
         page
+    }
+
+    /// The filter of the grid; [`refilter`] applies a change to it.
+    pub fn with_filter<R>(&self, work: impl FnOnce(&mut Filter) -> R) -> R {
+        work(&mut self.state.borrow_mut().filter)
     }
 }
 
@@ -74,6 +83,7 @@ enum Load {
 pub struct SeriesState {
     load: Load,
     status: String,
+    filter: Filter,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
     series: Vec<SerieEntry>,
@@ -92,6 +102,7 @@ impl Default for SeriesState {
         Self {
             load: Load::NotStarted,
             status: String::new(),
+            filter: Filter::default(),
             scroll: 0.0,
             series: Vec::new(),
             positions: HashMap::new(),
@@ -107,10 +118,6 @@ impl Default for SeriesState {
 }
 
 impl SeriesState {
-    pub fn get(&self, id: i64) -> Option<&SerieEntry> {
-        self.positions.get(&id).map(|&position| &self.series[position])
-    }
-
     fn card(&self, position: usize) -> SerieCard {
         let serie = &self.series[position];
         SerieCard {
@@ -124,13 +131,26 @@ impl SeriesState {
         }
     }
 
-    /// Sorts the series and rebuilds the positions and rows.
-    fn sort(&mut self) {
-        self.series.sort_by_cached_key(sort_key);
-        self.reindex();
-    }
-
-    fn reindex(&mut self) {
+    /// Shows these series, in this order. The rows are rebuilt only when the series or their order change;
+    /// otherwise the changed cards are.
+    fn show(&mut self, series: Vec<SerieEntry>) {
+        let same_places =
+            self.series.len() == series.len() && self.series.iter().zip(&series).all(|(a, b)| a.id == b.id);
+        if same_places {
+            let changed: Vec<i64> = self
+                .series
+                .iter()
+                .zip(&series)
+                .filter(|(a, b)| a != b)
+                .map(|(a, _)| a.id)
+                .collect();
+            self.series = series;
+            for id in changed {
+                self.refresh_card(id);
+            }
+            return;
+        }
+        self.series = series;
         self.positions = self
             .series
             .iter()
@@ -138,39 +158,6 @@ impl SeriesState {
             .map(|(position, serie)| (serie.id, position))
             .collect();
         self.rebuild_rows();
-    }
-
-    /// Adds or replaces a serie. The rows are rebuilt only when it moves; otherwise its card is.
-    fn upsert(&mut self, serie: SerieEntry) {
-        let Some(&position) = self.positions.get(&serie.id) else {
-            self.series.push(serie);
-            self.sort();
-            return;
-        };
-        let key = sort_key(&serie);
-        let in_order = position
-            .checked_sub(1)
-            .is_none_or(|before| sort_key(&self.series[before]) <= key)
-            && self.series.get(position + 1).is_none_or(|after| key <= sort_key(after));
-        let id = serie.id;
-        self.series[position] = serie;
-        if in_order {
-            self.refresh_card(id);
-        } else {
-            self.sort();
-        }
-    }
-
-    /// Removes a serie; returns whether none is left.
-    fn remove(&mut self, id: i64) -> bool {
-        if let Some(position) = self.positions.get(&id).copied() {
-            self.series.remove(position);
-            if let Some(Poster::Loading(cancel)) = self.posters.remove(&id) {
-                cancel.store(true, Ordering::Relaxed);
-            }
-            self.reindex();
-        }
-        self.series.is_empty()
     }
 
     fn rebuild_rows(&mut self) {
@@ -251,15 +238,12 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     let weak = Rc::downgrade(app);
     window.on_open_serie(move |id| {
+        // Also from the cards of the recent tab.
         let Some(app) = weak.upgrade() else { return };
-        let Some(page) = app.current_series() else { return };
         let id = id as i64;
-        let title = page
-            .state
-            .borrow()
-            .get(id)
-            .map(|serie| serie.title.clone())
-            .unwrap_or_default();
+        let Some(title) = app.store().serie(id).map(|serie| serie.title.clone()) else {
+            return;
+        };
         app.open_page(Page::Chapters(ChaptersPage::new(&app, id, title)));
     });
 }
@@ -333,31 +317,36 @@ fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
     }
 }
 
-fn entry(serie: &SerieDto) -> SerieEntry {
-    SerieEntry {
-        id: serie.id,
-        title: serie.title.clone(),
-        chapter_count: serie.chapter_count,
-    }
-}
-
-/// The order of the grid.
-fn sort_key(entry: &SerieEntry) -> String {
-    entry.title.to_lowercase()
-}
-
+/// Fills the grid with the series of the library passing the filter, in its order.
 fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
-    let Some(series) = app.store().series() else { return };
-    let empty = {
+    let Some(mut series) = app.store().series() else { return };
+    series.retain(|serie| serie.library_id == Some(page.library_id));
+    let empty = series.is_empty();
+    {
         let mut state = page.state.borrow_mut();
-        state.series = series.iter().map(|serie| entry(serie)).collect();
+        let entries = state
+            .filter
+            .apply(series)
+            .into_iter()
+            .map(|serie| SerieEntry {
+                id: serie.id,
+                title: serie.title.clone(),
+                chapter_count: serie.chapter_count,
+            })
+            .collect();
         state.load = Load::Done;
-        state.sort();
-        state.series.is_empty()
-    };
+        state.show(entries);
+    }
     set_status(app, page, if empty { "NoSeries".into() } else { String::new() });
     if is_current(app, page) {
         update_visible(app, page);
+    }
+}
+
+/// Applies a change of the filter.
+pub fn refilter(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    if page.state.borrow().load == Load::Done {
+        build(app, page);
     }
 }
 
@@ -382,26 +371,7 @@ fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
             page.state.borrow_mut().load = Load::NotStarted;
             set_status(app, page, key.clone());
         }
-        Change::Serie(id) if done => {
-            let Some(serie) = app.store().serie(*id) else { return };
-            let empty_before = page.state.borrow().series.is_empty();
-            page.state.borrow_mut().upsert(entry(&serie));
-            if empty_before {
-                set_status(app, page, String::new());
-            }
-            if is_current(app, page) {
-                update_visible(app, page);
-            }
-        }
-        Change::SerieRemoved(id) if done => {
-            let empty = page.state.borrow_mut().remove(*id);
-            if empty {
-                set_status(app, page, "NoSeries".into());
-            }
-            if is_current(app, page) {
-                update_visible(app, page);
-            }
-        }
+        Change::Serie(_) | Change::SerieRemoved(_) if done => build(app, page),
         Change::Poster(id) => {
             {
                 let mut state = page.state.borrow_mut();
@@ -567,37 +537,28 @@ mod tests {
     fn grid() -> SeriesState {
         let mut state = SeriesState {
             columns: 2,
-            series: vec![entry(1, "Alpha"), entry(2, "Beta"), entry(3, "Gamma")],
             ..SeriesState::default()
         };
-        state.sort();
+        state.show(vec![entry(1, "Alpha"), entry(2, "Beta"), entry(3, "Gamma")]);
         state
     }
 
     #[test]
-    fn a_rename_in_place_updates_its_card() {
+    fn a_change_in_place_keeps_the_rows() {
         let mut state = grid();
-        state.upsert(entry(2, "Bravo"));
+        let row = state.row_models[0].clone();
+        state.show(vec![entry(1, "Alpha"), entry(2, "Bravo"), entry(3, "Gamma")]);
         assert_eq!(titles(&state), ["Alpha", "Bravo", "Gamma"]);
-        assert_eq!(state.get(2).unwrap().title, "Bravo");
+        assert!(std::rc::Rc::ptr_eq(&row, &state.row_models[0]));
     }
 
     #[test]
-    fn a_rename_moves_the_serie_to_its_place() {
+    fn a_new_order_rebuilds_the_rows() {
         let mut state = grid();
-        state.upsert(entry(1, "Zeta"));
-        assert_eq!(titles(&state), ["Beta", "Gamma", "Zeta"]);
-        assert_eq!(state.positions[&1], 2);
-        assert_eq!(state.rows.row_count(), 2);
-    }
-
-    #[test]
-    fn created_and_removed_series_follow() {
-        let mut state = grid();
-        state.upsert(entry(4, "Delta"));
-        assert_eq!(titles(&state), ["Alpha", "Beta", "Delta", "Gamma"]);
-        assert!(!state.remove(2));
-        assert_eq!(titles(&state), ["Alpha", "Delta", "Gamma"]);
-        assert_eq!(state.positions[&3], 2);
+        state.show(vec![entry(3, "Gamma"), entry(1, "Alpha")]);
+        assert_eq!(titles(&state), ["Gamma", "Alpha"]);
+        assert_eq!(state.positions[&1], 1);
+        assert!(!state.positions.contains_key(&2));
+        assert_eq!(state.rows.row_count(), 1);
     }
 }

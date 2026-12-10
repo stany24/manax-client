@@ -1,12 +1,46 @@
 import { LoginView } from "login.slint";
-import { SeriesView } from "series.slint";
+import { BrowseView } from "browse.slint";
+import { BrowseData } from "browse-data.slint";
 import { ChaptersView } from "chapters.slint";
 import { ReaderView } from "reader.slint";
 import { Sidebar } from "sidebar.slint";
 import { PlaceholderView } from "placeholder.slint";
-import { CardMetrics, ChapterItem, PageSlot, Screen, Section, SerieCard, SerieRow, SidebarAccess } from "types.slint";
+import {
+    BrowseTab,
+    CardMetrics,
+    ChapterItem,
+    ContinueCard,
+    PageSlot,
+    PersonChip,
+    PersonOption,
+    RecentCard,
+    Screen,
+    Section,
+    SerieCard,
+    SerieRow,
+    SidebarAccess,
+    TagChip,
+    TagOption,
+} from "types.slint";
 
-export { CardMetrics, ChapterItem, PageSlot, Screen, Section, SerieCard, SerieRow, SidebarAccess }
+export {
+    BrowseData,
+    BrowseTab,
+    CardMetrics,
+    ChapterItem,
+    ContinueCard,
+    PageSlot,
+    PersonChip,
+    PersonOption,
+    RecentCard,
+    Screen,
+    Section,
+    SerieCard,
+    SerieRow,
+    SidebarAccess,
+    TagChip,
+    TagOption,
+}
 
 // One view per kind of page. The pages of the history own their state and bind it to their view when opened. The
 // views stay alive when hidden.
@@ -67,8 +101,8 @@ export component AppWindow inherits Window {
     callback reader-next();
     callback reader-viewport-changed(length, length, length);
 
-    out property <int> series-columns: series.columns;
-    out property <length> series-row-height: series.row-height;
+    out property <int> series-columns: browse.columns;
+    out property <length> series-row-height: browse.row-height;
     out property <length> reader-fallback-width: root.width;
 
     // The reader takes the whole window, as in C#.
@@ -122,8 +156,8 @@ export component AppWindow inherits Window {
                 }
             }
 
-            series := SeriesView {
-                visible: root.screen == Screen.series;
+            browse := BrowseView {
+                visible: root.screen == Screen.browse;
                 rows: root.serie-rows;
                 status: root.series-status;
                 content-y <=> root.series-viewport-y;
