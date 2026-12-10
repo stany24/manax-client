@@ -81,6 +81,13 @@ export component PersonView inherits Rectangle {
                             alignment: start;
                             spacing: 8px;
                             if PersonData.can-write: Button {
+                                text: @tr("Fetch from MangaUpdates");
+                                enabled: !PersonData.enriching;
+                                clicked => {
+                                    PersonData.enrich();
+                                }
+                            }
+                            if PersonData.can-write: Button {
                                 text: @tr("Edit");
                                 clicked => {
                                     PersonData.edit();

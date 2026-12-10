@@ -34,6 +34,8 @@ pub struct Form {
     pub role: i32,
     /// The codes of the permissions checked.
     pub permissions: Vec<i32>,
+    /// The author picked among those of MangaUpdates.
+    pub candidate: Option<usize>,
 }
 
 pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
@@ -141,6 +143,8 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_delete_permissions(ModelRc::default());
     data.set_other_permissions(ModelRc::default());
     data.set_value(form.value.as_str().into());
+    data.set_candidate(form.candidate.map_or(-1, |index| index as i32));
+    data.set_candidates(ModelRc::default());
     data.set_preview(0);
     data.set_refusal(Default::default());
     data.set_busy(false);
@@ -178,6 +182,7 @@ fn read(app: &App) -> Form {
         description: trimmed(data.get_description()),
         password: trimmed(data.get_password()),
         value: trimmed(data.get_value()),
+        candidate: usize::try_from(data.get_candidate()).ok(),
         role: data.get_role(),
         permissions: [
             data.get_read_permissions(),
@@ -207,6 +212,7 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
         .is_valid(),
         PopupKind::NewUser => !form.name.is_empty() && !form.password.is_empty(),
         PopupKind::User => !form.name.is_empty(),
+        PopupKind::PickAuthor => form.candidate.is_some(),
         _ => true,
     }
 }

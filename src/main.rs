@@ -8,6 +8,7 @@ mod images;
 mod language;
 mod login_store;
 mod logs;
+mod manga_updates;
 mod models;
 mod navigation;
 mod notices;

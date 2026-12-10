@@ -4,20 +4,23 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::{PersonDto, PersonSerieDto, PersonUpdateDto};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::App;
 use crate::browse::full_name;
+use crate::manga_updates::{self, Author, Candidate};
 use crate::models::patch;
 use crate::navigation::Page;
+use crate::notices;
 use crate::popup::{self, Form, Popup};
 use crate::posters::{self, Owner};
+use crate::runtime::background;
 use crate::store::{Change, Domain};
-use crate::{AppWindow, LinkedCard, PersonData, PopupKind, RoleRow};
+use crate::{AppWindow, LinkedCard, PersonData, PopupData, PopupKind, RoleRow};
 
 /// The sizes of the posters, in logical pixels.
 const POSTER: (f32, f32) = (180.0, 240.0);
@@ -44,6 +47,8 @@ struct PersonState {
     serie_posters: HashMap<i64, Option<slint::Image>>,
     /// Set when the page closes, for the posters still queued.
     canceled: Arc<AtomicBool>,
+    /// Asking MangaUpdates.
+    enriching: bool,
 }
 
 impl PersonPage {
@@ -102,6 +107,13 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     });
 
     let weak = Rc::downgrade(app);
+    data.on_enrich(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(page) = app.current_person() else { return };
+        enrich(&app, &page);
+    });
+
+    let weak = Rc::downgrade(app);
     data.on_delete(move || {
         let Some(app) = weak.upgrade() else { return };
         let Some(page) = app.current_person() else { return };
@@ -126,6 +138,167 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
 fn person(app: &App, id: i64) -> Option<Rc<PersonDto>> {
     app.store().persons()?.into_iter().find(|person| person.id == id)
+}
+
+/// The name MangaUpdates is asked about: the real one, else the pseudonym.
+fn search_name(person: &PersonDto) -> String {
+    let real = format!("{} {}", person.first_name, person.last_name);
+    match real.trim() {
+        "" => person.pseudonym.trim().to_owned(),
+        real => real.to_owned(),
+    }
+}
+
+/// The candidate with the searched name, case, punctuation and spacing aside.
+fn clear_match<'a>(candidates: &'a [Candidate], query: &str) -> Option<&'a Candidate> {
+    fn normalized(name: &str) -> String {
+        let kept: String = name.chars().filter(|c| !c.is_ascii_punctuation()).collect();
+        kept.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    }
+    let query = normalized(query);
+    candidates.iter().find(|candidate| normalized(&candidate.name) == query)
+}
+
+fn set_enriching(app: &Rc<App>, page: &Rc<PersonPage>, enriching: bool) {
+    page.state.borrow_mut().enriching = enriching;
+    render(app, page);
+}
+
+/// C# `EnrichFromMangaUpdates`: applies the author of the same name, else asks which of those found it is.
+fn enrich(app: &Rc<App>, page: &Rc<PersonPage>) {
+    if page.state.borrow().enriching {
+        return;
+    }
+    let Some(person) = person(app, page.person_id) else {
+        return;
+    };
+    set_enriching(app, page, true);
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        let name = search_name(&person);
+        tracing::info!(person = person.id, name, "searching MangaUpdates");
+        let query = name.clone();
+        match background(async move { manga_updates::search_authors(&query).await }).await {
+            Err(error) => {
+                tracing::warn!(person = person.id, %error, "MangaUpdates search failed");
+                notices::show(&app, "EnrichFailed");
+            }
+            Ok(candidates) if candidates.is_empty() => notices::show(&app, "EnrichNotFound"),
+            Ok(candidates) => {
+                if let Some(found) = clear_match(&candidates, &name) {
+                    apply(&app, person.id, found.id).await;
+                } else if app.current_person().is_some_and(|current| Rc::ptr_eq(&current, &page)) {
+                    // Not over another page, if this one was left meanwhile.
+                    pick_author(&app, page.clone(), &name, candidates);
+                }
+            }
+        }
+        set_enriching(&app, &page, false);
+    });
+}
+
+fn pick_author(app: &Rc<App>, page: Rc<PersonPage>, name: &str, candidates: Vec<Candidate>) {
+    // Nothing goes to the server before the popup closes.
+    let chosen = Arc::new(AtomicUsize::new(0));
+    let choice = chosen.clone();
+    let names: Vec<SharedString> = candidates
+        .iter()
+        .map(|candidate| candidate.name.as_str().into())
+        .collect();
+    let popup = Popup::new(PopupKind::PickAuthor, move |_, form| {
+        choice.store(form.candidate.unwrap_or_default(), Ordering::Relaxed);
+        async { Ok(()) }
+    })
+    .then(move |app| {
+        let Some(candidate) = candidates.get(chosen.load(Ordering::Relaxed)) else {
+            return;
+        };
+        let (app, page, author) = (app.clone(), page.clone(), candidate.id);
+        set_enriching(&app, &page, true);
+        App::spawn(async move {
+            apply(&app, page.person_id, author).await;
+            set_enriching(&app, &page, false);
+        });
+    });
+    let form = Form {
+        name: name.to_owned(),
+        ..Form::default()
+    };
+    popup::open(app, popup, form);
+    let window = app.window();
+    window
+        .global::<PopupData>()
+        .set_candidates(ModelRc::from(Rc::new(VecModel::from(names))));
+}
+
+/// Gives the person the description and poster of this MangaUpdates author.
+async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
+    let Author { description, image_url } = match background(manga_updates::author(author_id)).await {
+        Ok(author) => author,
+        Err(error) => {
+            tracing::warn!(person = person_id, author = author_id, %error, "MangaUpdates author not read");
+            notices::show(app, "EnrichFailed");
+            return;
+        }
+    };
+    if description.trim().is_empty() && image_url.trim().is_empty() {
+        notices::show(app, "EnrichEmpty");
+        return;
+    }
+    // Signed out or deleted meanwhile.
+    let (Some(api), Some(person)) = (app.api(), person(app, person_id)) else {
+        return;
+    };
+    let mut done = true;
+
+    if !description.trim().is_empty() {
+        let update = PersonUpdateDto {
+            first_name: person.first_name.clone(),
+            last_name: person.last_name.clone(),
+            pseudonym: person.pseudonym.clone(),
+            description,
+        };
+        let api = api.clone();
+        if let Err(error) = background(async move { api.update_person(person_id, &update).await }).await {
+            let key = app.failed(&error);
+            notices::show(app, &key);
+            done = false;
+        }
+    }
+
+    if !image_url.trim().is_empty() {
+        match background(async move { manga_updates::image(&image_url).await }).await {
+            Ok(image) => {
+                let upload = async move { api.set_person_poster(person_id, &image, "poster.jpg").await };
+                match background(upload).await {
+                    Ok(()) => reload_poster(app, person_id),
+                    Err(error) => {
+                        let key = app.failed(&error);
+                        notices::show(app, &key);
+                        done = false;
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::warn!(person = person_id, %error, "MangaUpdates image not downloaded");
+                notices::show(app, "EnrichFailed");
+                done = false;
+            }
+        }
+    }
+
+    if done {
+        notices::show(app, "EnrichSuccess");
+    }
+}
+
+/// Fetches the poster again if the page of this person is shown; the others load it when opened.
+fn reload_poster(app: &Rc<App>, person_id: i64) {
+    let Some(page) = app.current_person().filter(|page| page.person_id == person_id) else {
+        return;
+    };
+    page.state.borrow_mut().poster = None;
+    render(app, &page);
 }
 
 /// Binds the page to the person view, loads what is missing and puts the scroll position back.
@@ -245,6 +418,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
 
     data.set_name(full_name(&person).into());
     data.set_description(person.description.as_str().into());
+    data.set_enriching(state.enriching);
     data.set_selected_role(state.role.unwrap_or(0) as i32);
     data.set_poster(state.poster.clone().flatten().unwrap_or_default());
 
@@ -317,9 +491,43 @@ fn changed(app: &Rc<App>, page: &Rc<PersonPage>, change: &Change) {
 
 #[cfg(test)]
 mod tests {
-    use manax_library::dto::person::PersonSerieDto;
+    use manax_library::dto::person::{PersonDto, PersonSerieDto};
 
-    use super::credits;
+    use super::{clear_match, credits, search_name};
+    use crate::manga_updates::Candidate;
+
+    #[test]
+    fn the_real_name_is_searched_before_the_pseudonym() {
+        let person = |first: &str, last: &str| PersonDto {
+            first_name: first.into(),
+            last_name: last.into(),
+            pseudonym: "ONE".into(),
+            id: 1,
+            description: String::new(),
+            serie_ids: Vec::new(),
+            series: Vec::new(),
+        };
+        assert_eq!(search_name(&person("Eiichiro", "Oda")), "Eiichiro Oda");
+        assert_eq!(search_name(&person("", "Oda")), "Oda");
+        assert_eq!(search_name(&person("", " ")), "ONE");
+    }
+
+    #[test]
+    fn a_clear_match_ignores_case_punctuation_and_spacing() {
+        let candidates: Vec<Candidate> = ["ODA Eiichiro", "ODA, Tomohito"]
+            .iter()
+            .zip(1..)
+            .map(|(name, id)| Candidate {
+                id,
+                name: (*name).into(),
+            })
+            .collect();
+        assert_eq!(
+            clear_match(&candidates, " oda  tomohito").map(|found| found.id),
+            Some(2)
+        );
+        assert!(clear_match(&candidates, "Oda").is_none());
+    }
 
     #[test]
     fn series_are_listed_once_and_filtered_by_role() {

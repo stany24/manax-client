@@ -97,6 +97,10 @@ export global Texts {
         if key == "NoSavePoints" { return @tr("No save points configured"); }
         if key == "NoAgeRatings" { return @tr("No age ratings yet."); }
         if key == "PasswordChanged" { return @tr("Password changed."); }
+        if key == "EnrichSuccess" { return @tr("Person filled from MangaUpdates."); }
+        if key == "EnrichNotFound" { return @tr("No author found on MangaUpdates."); }
+        if key == "EnrichEmpty" { return @tr("MangaUpdates has no description or picture for this author."); }
+        if key == "EnrichFailed" { return @tr("MangaUpdates could not be read."); }
         if key == "" { return ""; }
         return @tr("Unexpected error: {}", key);
     }
