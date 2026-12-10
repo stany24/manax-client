@@ -1079,3 +1079,21 @@ msgstr "Go"
 msgctxt "size unit"
 msgid "TB"
 msgstr "To"
+
+msgid "Person filled from MangaUpdates."
+msgstr "Personne complétée depuis MangaUpdates."
+
+msgid "No author found on MangaUpdates."
+msgstr "Aucun auteur trouvé sur MangaUpdates."
+
+msgid "MangaUpdates has no description or picture for this author."
+msgstr "MangaUpdates n'a ni description ni image pour cet auteur."
+
+msgid "MangaUpdates could not be read."
+msgstr "Impossible de lire MangaUpdates."
+
+msgid "Choose the author"
+msgstr "Choisir l'auteur"
+
+msgid "Fetch from MangaUpdates"
+msgstr "Récupérer depuis MangaUpdates"

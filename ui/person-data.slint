@@ -16,9 +16,12 @@ export global PersonData {
     in property <string> status;
     in property <bool> can-write;
     in property <bool> can-delete;
+    // Asking MangaUpdates.
+    in property <bool> enriching;
     in-out property <length> content-y;
     callback open(int);
     callback select-role(int);
     callback edit();
+    callback enrich();
     callback delete();
 }

@@ -50,6 +50,9 @@ export global PopupData {
     in property <bool> busy;
     // A key of `Texts`.
     in property <string> error;
+    // The MangaUpdates authors to pick one of, and its index; -1 for none.
+    in property <[string]> candidates;
+    in-out property <int> candidate;
     callback edited();
     callback hex-edited();
     callback pick-color(color);
@@ -142,6 +145,7 @@ export component PopupLayer inherits Rectangle {
     pure function title(kind: PopupKind) -> string {
         if kind == PopupKind.tag { return @tr("Tag"); }
         if kind == PopupKind.person { return @tr("Person"); }
+        if kind == PopupKind.pick-author { return @tr("Choose the author"); }
         if kind == PopupKind.role { return @tr("Person role"); }
         if kind == PopupKind.new-user { return @tr("New user"); }
         if kind == PopupKind.user { return @tr("User"); }
@@ -215,6 +219,27 @@ export component PopupLayer inherits Rectangle {
                         wrap: word-wrap;
                         init => {
                             scope.focus();
+                        }
+                    }
+                    if PopupData.kind == PopupKind.pick-author: VerticalLayout {
+                        spacing: 6px;
+                        // No field to type in: for Escape to work.
+                        init => {
+                            scope.focus();
+                        }
+                        Text {
+                            text: PopupData.name;
+                            opacity: 0.6;
+                            wrap: word-wrap;
+                        }
+
+                        for name[index] in PopupData.candidates: Choice {
+                            text: name;
+                            selected: PopupData.candidate == index;
+                            clicked => {
+                                PopupData.candidate = index;
+                                PopupData.edited();
+                            }
                         }
                     }
                     if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role || PopupData.kind == PopupKind.library || PopupData.kind == PopupKind.age-rating: Field {
