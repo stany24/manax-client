@@ -1,3 +1,6 @@
+import { PersonData } from "person-data.slint";
+import { PersonChip } from "types.slint";
+
 export component Chip inherits Rectangle {
     border-radius: 8px;
     background: #8882;
@@ -23,5 +26,37 @@ export component Poster inherits Rectangle {
         height: parent.height;
         source: root.source;
         image-fit: cover;
+    }
+}
+
+/// A person of a serie with their role; opens their page.
+export component PersonTag inherits Rectangle {
+    in property <PersonChip> person;
+    // 0 for the default size.
+    in property <length> name-size: 0px;
+    in property <length> role-size: 11px;
+
+    VerticalLayout {
+        Chip {
+            VerticalLayout {
+                Text {
+                    text: root.person.name;
+                    font-size: root.name-size;
+                }
+
+                Text {
+                    text: root.person.role;
+                    font-size: root.role-size;
+                    opacity: 0.6;
+                }
+            }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            PersonData.open(root.person.id);
+        }
     }
 }

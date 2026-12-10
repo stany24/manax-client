@@ -10,9 +10,10 @@ use crate::browse::BrowsePage;
 use crate::history::History;
 use crate::login_store::{self, LoginValues};
 use crate::navigation::Page;
+use crate::popup::Popup;
 use crate::runtime::background;
 use crate::store::{self, Store};
-use crate::{AppWindow, Screen, browse, language, reader, serie_page, series, sidebar};
+use crate::{AppWindow, Screen, browse, language, person, persons, popup, reader, serie_page, series, sidebar, tags};
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
@@ -20,6 +21,8 @@ pub struct App {
     api: RefCell<Option<Arc<ManaxApi>>>,
     pub(crate) history: RefCell<History<Page>>,
     store: Store,
+    /// The popup on screen.
+    pub(crate) popup: RefCell<Option<Rc<Popup>>>,
 }
 
 impl App {
@@ -29,6 +32,7 @@ impl App {
             api: RefCell::default(),
             history: RefCell::default(),
             store: Store::default(),
+            popup: RefCell::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -36,6 +40,10 @@ impl App {
         series::attach(&app, window);
         serie_page::attach(&app, window);
         reader::attach(&app, window);
+        tags::attach(&app, window);
+        persons::attach(&app, window);
+        person::attach(&app, window);
+        popup::attach(&app, window);
         app
     }
 

@@ -1,7 +1,7 @@
 import { Palette, ProgressIndicator, ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { ContinueCard, RecentCard } from "types.slint";
-import { Chip, Poster } from "widgets.slint";
+import { Chip, PersonTag, Poster } from "widgets.slint";
 
 component Heading inherits Text {
     font-size: 18px;
@@ -73,19 +73,10 @@ component AddedCard inherits Rectangle {
             }
             if root.card.persons.length > 0: FlexboxLayout {
                 spacing: 6px;
-                for person in root.card.persons: Chip {
-                    VerticalLayout {
-                        Text {
-                            text: person.name;
-                            font-size: 12px;
-                        }
-
-                        Text {
-                            text: person.role;
-                            font-size: 10px;
-                            opacity: 0.6;
-                        }
-                    }
+                for person in root.card.persons: PersonTag {
+                    person: person;
+                    name-size: 12px;
+                    role-size: 10px;
                 }
             }
         }

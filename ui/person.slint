@@ -1,0 +1,136 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { PersonData } from "person-data.slint";
+import { LinkedSerie } from "serie.slint";
+import { Poster } from "widgets.slint";
+import { Texts } from "texts.slint";
+
+component RoleChip inherits Rectangle {
+    in property <string> text;
+    in property <int> role;
+    property <bool> selected: PersonData.selected-role == self.role;
+
+    border-radius: 8px;
+    background: self.selected ? Palette.accent-background : #8882;
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: root.selected ? Palette.accent-foreground : Palette.foreground;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            PersonData.select-role(root.role);
+        }
+    }
+}
+
+export component PersonView inherits Rectangle {
+    callback open-serie(int);
+
+    VerticalLayout {
+        if PersonData.status != "": Text {
+            text: Texts.text(PersonData.status);
+            horizontal-alignment: center;
+            height: 64px;
+            vertical-alignment: center;
+        }
+
+        list := ListView {
+            content-y <=> PersonData.content-y;
+
+            // One row holding the whole page.
+            for _ in PersonData.known ? 1 : 0: VerticalLayout {
+                width: list.visible-width;
+                padding: 16px;
+                spacing: 16px;
+
+                HorizontalLayout {
+                    spacing: 20px;
+                    VerticalLayout {
+                        alignment: start;
+                        Poster {
+                            width: 180px;
+                            height: 240px;
+                            source: PersonData.poster;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: PersonData.name;
+                            font-size: 22px;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: PersonData.description != "" ? PersonData.description : @tr("No description.");
+                            wrap: word-wrap;
+                            opacity: 0.8;
+                        }
+
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 8px;
+                            if PersonData.can-write: Button {
+                                text: @tr("Edit");
+                                clicked => {
+                                    PersonData.edit();
+                                }
+                            }
+                            if PersonData.can-delete: Button {
+                                text: @tr("Delete");
+                                clicked => {
+                                    PersonData.delete();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: @tr("Related series");
+                    font-size: 18px;
+                    font-weight: 600;
+                }
+
+                FlexboxLayout {
+                    spacing: 6px;
+                    RoleChip {
+                        text: @tr("All roles");
+                        role: 0;
+                    }
+
+                    for item in PersonData.roles: RoleChip {
+                        text: item.name;
+                        role: item.id;
+                    }
+                }
+
+                if PersonData.series.length == 0: Text {
+                    text: @tr("No related series.");
+                    horizontal-alignment: center;
+                    opacity: 0.6;
+                }
+
+                FlexboxLayout {
+                    spacing: 16px;
+                    for card in PersonData.series: LinkedSerie {
+                        card: card;
+                        clicked => {
+                            root.open-serie(card.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

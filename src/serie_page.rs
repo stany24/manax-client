@@ -438,6 +438,7 @@ fn person_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<PersonChip> {
         .iter()
         .filter_map(|credit| {
             Some(PersonChip {
+                id: credit.person_id as i32,
                 name: persons.get(&credit.person_id)?.as_str().into(),
                 role: roles.get(&credit.person_role_id)?.as_str().into(),
             })

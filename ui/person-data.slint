@@ -1,0 +1,24 @@
+import { LinkedCard, RoleRow } from "types.slint";
+
+/// What the person page shows. `open` is also how the person chips of other views open it.
+export global PersonData {
+    // False until the person is known.
+    in property <bool> known;
+    in property <string> name;
+    in property <string> description;
+    in property <image> poster;
+    // The roles the person had, to filter the series by.
+    in property <[RoleRow]> roles;
+    // 0 for every role.
+    in property <int> selected-role;
+    in property <[LinkedCard]> series;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    in property <bool> can-delete;
+    in-out property <length> content-y;
+    callback open(int);
+    callback select-role(int);
+    callback edit();
+    callback delete();
+}

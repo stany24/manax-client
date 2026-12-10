@@ -1,6 +1,6 @@
 import { ListView, Palette } from "std-widgets.slint";
 import { LinkedCard, OtherTitle, PersonChip, SeriePageRow, SerieRowKind, TagChip } from "types.slint";
-import { Chip, Poster } from "widgets.slint";
+import { Chip, PersonTag, Poster } from "widgets.slint";
 import { Texts } from "texts.slint";
 
 /// What the serie page shows.
@@ -311,7 +311,7 @@ component ChapterRow inherits Rectangle {
     }
 }
 
-component LinkedSerie inherits VerticalLayout {
+export component LinkedSerie inherits VerticalLayout {
     in property <LinkedCard> card;
     callback clicked();
 
@@ -408,18 +408,8 @@ export component SerieView inherits Rectangle {
                 padding: 16px;
                 FlexboxLayout {
                     spacing: 6px;
-                    for person in SerieData.persons: Chip {
-                        VerticalLayout {
-                            Text {
-                                text: person.name;
-                            }
-
-                            Text {
-                                text: person.role;
-                                font-size: 11px;
-                                opacity: 0.6;
-                            }
-                        }
+                    for person in SerieData.persons: PersonTag {
+                        person: person;
                     }
                 }
             }

@@ -90,6 +90,8 @@ export global Texts {
         if key == "UserCategoryDoesNotExist" { return @tr("The category does not exist"); }
         if key == "InvalidUserCategoryData" { return @tr("The category is invalid"); }
         if key == "UserCategoryAlreadyExists" { return @tr("You already have a category with this name"); }
+        if key == "NoTags" { return @tr("No tags yet."); }
+        if key == "NoPersons" { return @tr("No people yet."); }
         if key == "" { return ""; }
         return @tr("Unexpected error: {}", key);
     }
