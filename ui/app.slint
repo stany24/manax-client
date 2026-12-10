@@ -5,6 +5,11 @@ import { SerieData, SerieView } from "serie.slint";
 import { ReaderView } from "reader.slint";
 import { Sidebar } from "sidebar.slint";
 import { PlaceholderView } from "placeholder.slint";
+import { TagsData, TagsView } from "tags.slint";
+import { PersonsData, PersonsView } from "persons.slint";
+import { PersonData } from "person-data.slint";
+import { PersonView } from "person.slint";
+import { PopupData, PopupLayer } from "popup.slint";
 import {
     BrowseTab,
     CardMetrics,
@@ -24,6 +29,12 @@ import {
     SidebarAccess,
     TagChip,
     TagOption,
+    AgeOption,
+    PersonCard,
+    PersonRow,
+    PopupKind,
+    RoleRow,
+    TagRow,
 } from "types.slint";
 
 export {
@@ -47,6 +58,16 @@ export {
     SidebarAccess,
     TagChip,
     TagOption,
+    AgeOption,
+    PersonCard,
+    PersonRow,
+    PopupKind,
+    RoleRow,
+    TagRow,
+    TagsData,
+    PersonsData,
+    PersonData,
+    PopupData,
 }
 
 // One view per kind of page. The pages of the history own their state and bind it to their view when opened. The
@@ -102,6 +123,7 @@ export component AppWindow inherits Window {
     callback reader-viewport-changed(length, length, length);
 
     out property <int> series-columns: browse.columns;
+    out property <int> persons-columns: persons.columns;
     out property <length> series-row-height: browse.row-height;
     out property <length> reader-view-width: reader.view-width;
     out property <length> reader-view-height: reader.view-height;
@@ -206,10 +228,28 @@ export component AppWindow inherits Window {
                 }
             }
 
+            TagsView {
+                visible: root.screen == Screen.tags;
+            }
+
+            persons := PersonsView {
+                visible: root.screen == Screen.persons;
+            }
+
+            PersonView {
+                visible: root.screen == Screen.person;
+                open-serie(id) => {
+                    root.open-serie(id);
+                }
+            }
+
             PlaceholderView {
                 visible: root.screen == Screen.placeholder;
                 section: root.section;
             }
         }
     }
+
+    // Over everything, the sidebar included.
+    if PopupData.kind != PopupKind.none: PopupLayer { }
 }

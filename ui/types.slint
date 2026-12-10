@@ -1,4 +1,4 @@
-export enum Screen { login, browse, serie, reader, placeholder }
+export enum Screen { login, browse, serie, reader, tags, persons, person, placeholder }
 
 /// The sidebar entries. `none` for the pages that have none (serie, reader).
 export enum Section { none, home, issues, users, ranks, tags, upload, persons, server-settings, app-settings, user-stats, server-stats }
@@ -50,9 +50,38 @@ export struct TagChip {
 }
 
 export struct PersonChip {
+    id: int,
     name: string,
     role: string,
 }
+
+export struct TagRow {
+    id: int,
+    name: string,
+    color: color,
+}
+
+export struct PersonCard {
+    id: int,
+    name: string,
+    poster: image,
+}
+
+export struct PersonRow {
+    cards: [PersonCard],
+}
+
+export struct RoleRow {
+    id: int,
+    name: string,
+}
+
+export struct AgeOption {
+    id: int,
+    name: string,
+}
+
+export enum PopupKind { none, tag, person, role, delete-tag, delete-person, delete-role }
 
 /// A recently added serie.
 export struct RecentCard {

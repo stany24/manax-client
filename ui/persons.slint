@@ -1,0 +1,162 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { PersonRow, RoleRow } from "types.slint";
+import { PersonData } from "person-data.slint";
+import { Poster } from "widgets.slint";
+import { Texts } from "texts.slint";
+
+/// What the persons page shows: the persons, and the person roles.
+export global PersonsData {
+    in property <[PersonRow]> rows;
+    in property <int> count;
+    in property <[RoleRow]> roles;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    in property <bool> can-write-roles;
+    in property <bool> can-delete-roles;
+    in-out property <length> content-y;
+    callback columns-changed(int);
+    // With the first and last name offered.
+    callback create-person(string, string);
+    // With the name offered.
+    callback create-role(string);
+    callback edit-role(int);
+    callback delete-role(int);
+}
+
+export component PersonsView inherits Rectangle {
+    property <bool> wide: self.width >= 900px;
+    property <length> card-width: 150px;
+    out property <int> columns: max(1, floor((people.visible-width - 8px) / (self.card-width + 8px)));
+
+    changed columns => {
+        PersonsData.columns-changed(self.columns);
+    }
+
+    // Persons beside the roles on wide windows, above them on narrow ones.
+    VerticalLayout {
+        x: 16px;
+        y: 16px;
+        width: root.wide ? root.width - 368px : root.width - 32px;
+        height: root.wide ? root.height - 32px : (root.height - 48px) * 0.65;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: @tr("People ({})", PersonsData.count);
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            if PersonsData.can-write: Button {
+                text: @tr("New person");
+                clicked => {
+                    PersonsData.create-person(@tr("default first name" => "New"), @tr("default last name" => "Person"));
+                }
+            }
+        }
+
+        if PersonsData.status != "": Text {
+            text: Texts.text(PersonsData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        people := ListView {
+            content-y <=> PersonsData.content-y;
+            for row in PersonsData.rows: HorizontalLayout {
+                height: 252px;
+                padding-bottom: 8px;
+                spacing: 8px;
+                alignment: start;
+                for person in row.cards: Rectangle {
+                    width: root.card-width;
+                    VerticalLayout {
+                        spacing: 4px;
+                        Poster {
+                            height: 200px;
+                            source: person.poster;
+                        }
+
+                        Text {
+                            text: person.name;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            horizontal-alignment: center;
+                            height: 40px;
+                        }
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            PersonData.open(person.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: root.wide ? root.width - 336px : 16px;
+        y: root.wide ? 16px : (root.height - 48px) * 0.65 + 32px;
+        width: root.wide ? 320px : root.width - 32px;
+        height: root.wide ? root.height - 32px : (root.height - 48px) * 0.35;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: @tr("Person roles ({})", PersonsData.roles.length);
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            if PersonsData.can-write-roles: Button {
+                text: @tr("New role");
+                clicked => {
+                    PersonsData.create-role(@tr("New role"));
+                }
+            }
+        }
+
+        ListView {
+            for role in PersonsData.roles: VerticalLayout {
+                padding-bottom: 8px;
+                Rectangle {
+                    border-radius: 8px;
+                    background: Palette.alternate-background;
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        Text {
+                            text: role.name;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        if PersonsData.can-write-roles: Button {
+                            text: @tr("Edit");
+                            clicked => {
+                                PersonsData.edit-role(role.id);
+                            }
+                        }
+                        if PersonsData.can-delete-roles: Button {
+                            text: @tr("Delete");
+                            clicked => {
+                                PersonsData.delete-role(role.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,83 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { TagRow } from "types.slint";
+import { Texts } from "texts.slint";
+
+/// What the tags page shows.
+export global TagsData {
+    in property <[TagRow]> rows;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    in property <bool> can-delete;
+    in-out property <length> content-y;
+    // With the name offered.
+    callback create(string);
+    callback edit(int);
+    callback delete(int);
+}
+
+export component TagsView inherits Rectangle {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        if TagsData.can-write: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("New tag");
+                clicked => {
+                    TagsData.create(@tr("New tag"));
+                }
+            }
+        }
+        if TagsData.status != "": Text {
+            text: Texts.text(TagsData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        ListView {
+            content-y <=> TagsData.content-y;
+            for tag in TagsData.rows: VerticalLayout {
+                padding-bottom: 8px;
+                Rectangle {
+                    border-radius: 8px;
+                    background: Palette.alternate-background;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 16px;
+                                background: tag.color;
+                            }
+                        }
+
+                        Text {
+                            text: tag.name;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        if TagsData.can-write: Button {
+                            text: @tr("Edit");
+                            clicked => {
+                                TagsData.edit(tag.id);
+                            }
+                        }
+                        if TagsData.can-delete: Button {
+                            text: @tr("Delete");
+                            clicked => {
+                                TagsData.delete(tag.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

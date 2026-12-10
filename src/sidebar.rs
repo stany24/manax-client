@@ -8,7 +8,9 @@ use manax_library::dto::permission::Permission;
 use crate::app::App;
 use crate::browse::BrowsePage;
 use crate::navigation::Page;
+use crate::persons::PersonsPage;
 use crate::runtime::background;
+use crate::tags::TagsPage;
 use crate::{AppWindow, Section, SidebarAccess};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -33,6 +35,8 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let page = match section {
             Section::None => return,
             Section::Home => Page::Browse(BrowsePage::new(&app)),
+            Section::Tags => Page::Tags(TagsPage::new(&app)),
+            Section::Persons => Page::Persons(PersonsPage::new(&app)),
             section => Page::Placeholder(section),
         };
         app.open_page(page);

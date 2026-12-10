@@ -9,6 +9,10 @@ mod login_store;
 mod logs;
 mod models;
 mod navigation;
+mod person;
+mod persons;
+mod popup;
+mod posters;
 mod reader;
 mod recent;
 mod runtime;
@@ -17,6 +21,7 @@ mod series;
 mod sidebar;
 mod storage;
 mod store;
+mod tags;
 
 use std::rc::Rc;
 

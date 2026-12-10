@@ -479,3 +479,93 @@ msgstr "Non lu"
 
 msgid "Continue reading"
 msgstr "Reprendre la lecture"
+
+msgid "No tags yet."
+msgstr "Aucune étiquette pour l'instant."
+
+msgid "No people yet."
+msgstr "Aucune personne pour l'instant."
+
+msgid "Tag"
+msgstr "Étiquette"
+
+msgid "Person"
+msgstr "Personne"
+
+msgid "Person role"
+msgstr "Rôle de personne"
+
+msgid "Delete this tag?"
+msgstr "Supprimer cette étiquette ?"
+
+msgid "Delete this person?"
+msgstr "Supprimer cette personne ?"
+
+msgid "Delete this person role?"
+msgstr "Supprimer ce rôle ?"
+
+msgid "Color"
+msgstr "Couleur"
+
+msgid "Age rating"
+msgstr "Classification d'âge"
+
+msgid "First name"
+msgstr "Prénom"
+
+msgid "Last name"
+msgstr "Nom de famille"
+
+msgid "Pseudonym"
+msgstr "Pseudonyme"
+
+msgid "Description"
+msgstr "Description"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Delete"
+msgstr "Supprimer"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "New tag"
+msgstr "Nouvelle étiquette"
+
+msgid "Edit"
+msgstr "Modifier"
+
+msgid "People ({})"
+msgstr "Personnes ({})"
+
+msgid "New person"
+msgstr "Nouvelle personne"
+
+msgid "Person roles ({})"
+msgstr "Rôles ({})"
+
+msgid "New role"
+msgstr "Nouveau rôle"
+
+msgid "No description."
+msgstr "Aucune description."
+
+msgid "All roles"
+msgstr "Tous les rôles"
+
+msgid "No related series."
+msgstr "Aucune série liée."
+
+msgctxt "age rating"
+msgid "None"
+msgstr "Aucune"
+
+msgctxt "default first name"
+msgid "New"
+msgstr "Nouvelle"
+
+msgctxt "default last name"
+msgid "Person"
+msgstr "Personne"

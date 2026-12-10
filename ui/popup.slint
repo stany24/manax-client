@@ -1,0 +1,257 @@
+import { Button, LineEdit, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { AgeOption, PopupKind } from "types.slint";
+import { Texts } from "texts.slint";
+
+/// The form or confirmation of the popup, filled by `src/popup.rs`.
+export global PopupData {
+    in property <PopupKind> kind;
+    // The name of a tag or role; of what is deleted.
+    in-out property <string> name;
+    in-out property <string> hex;
+    in-out property <color> color;
+    in-out property <string> first-name;
+    in-out property <string> last-name;
+    in-out property <string> pseudonym;
+    in-out property <string> description;
+    // -1 for none.
+    in-out property <int> age-rating;
+    in property <[AgeOption]> age-ratings;
+    in property <bool> show-age-rating;
+    in property <bool> valid;
+    in property <bool> busy;
+    // A key of `Texts`.
+    in property <string> error;
+    callback edited();
+    callback hex-edited();
+    callback pick-color(color);
+    callback confirm();
+    callback cancel();
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text;
+    in property <bool> first;
+
+    spacing: 4px;
+    Text {
+        text: root.label;
+    }
+
+    edit := LineEdit {
+        text <=> root.text;
+        init => {
+            if root.first {
+                self.focus();
+            }
+        }
+        edited => {
+            PopupData.edited();
+        }
+        accepted => {
+            PopupData.confirm();
+        }
+    }
+}
+
+component Option inherits Rectangle {
+    in property <string> text;
+    in property <int> value;
+    property <bool> selected: PopupData.age-rating == self.value;
+
+    border-radius: 8px;
+    background: self.selected ? Palette.accent-background : #8882;
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: root.selected ? Palette.accent-foreground : Palette.foreground;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            PopupData.age-rating = root.value;
+        }
+    }
+}
+
+/// A modal layer: clicking beside the card or pressing Escape cancels.
+export component PopupLayer inherits Rectangle {
+    background: #0008;
+    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role;
+
+    TouchArea {
+        clicked => {
+            PopupData.cancel();
+        }
+        scroll-event => {
+            accept
+        }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                PopupData.cancel();
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            width: min(440px, root.width - 32px);
+            height: min(content.preferred-height, root.height - 32px);
+            border-radius: 12px;
+            background: Palette.background;
+
+            // Keeps clicks on the card from reaching the backdrop.
+            TouchArea { }
+
+            scroll := ScrollView {
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: scroll.visible-width;
+                    padding: 20px;
+                    spacing: 12px;
+
+                    Text {
+                        font-size: 18px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        text: PopupData.kind == PopupKind.tag ? @tr("Tag") : PopupData.kind == PopupKind.person ? @tr("Person") : PopupData.kind == PopupKind.role ? @tr("Person role") : PopupData.kind == PopupKind.delete-tag ? @tr("Delete this tag?") : PopupData.kind == PopupKind.delete-person ? @tr("Delete this person?") : @tr("Delete this person role?");
+                    }
+
+                    if root.deleting: Text {
+                        text: PopupData.name;
+                        wrap: word-wrap;
+                        init => {
+                            scope.focus();
+                        }
+                    }
+                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role: Field {
+                        label: @tr("Name");
+                        text <=> PopupData.name;
+                        first: true;
+                    }
+                    if PopupData.kind == PopupKind.tag: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Color");
+                        }
+
+                        FlexboxLayout {
+                            spacing: 8px;
+                            for swatch in [#f44336, #e91e63, #9c27b0, #673ab7, #3f51b5, #0000ff, #2196f3, #00bcd4, #009688, #4caf50, #8bc34a, #cddc39, #ffeb3b, #ffc107, #ff9800, #ff5722, #795548, #9e9e9e, #607d8b, #000000, #ffffff]: Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: swatch;
+                                border-width: PopupData.color == swatch ? 3px : 1px;
+                                border-color: PopupData.color == swatch ? Palette.foreground : #8888;
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        PopupData.pick-color(swatch);
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 32px;
+                                border-radius: 6px;
+                                background: PopupData.color;
+                            }
+
+                            LineEdit {
+                                text <=> PopupData.hex;
+                                placeholder-text: "#RRGGBB";
+                                edited => {
+                                    PopupData.hex-edited();
+                                }
+                                accepted => {
+                                    PopupData.confirm();
+                                }
+                            }
+                        }
+                    }
+                    if PopupData.kind == PopupKind.tag && PopupData.show-age-rating: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Age rating");
+                        }
+
+                        FlexboxLayout {
+                            spacing: 6px;
+                            Option {
+                                text: @tr("age rating" => "None");
+                                value: -1;
+                            }
+
+                            for rating in PopupData.age-ratings: Option {
+                                text: rating.name;
+                                value: rating.id;
+                            }
+                        }
+                    }
+                    if PopupData.kind == PopupKind.person: Field {
+                        label: @tr("First name");
+                        text <=> PopupData.first-name;
+                        first: true;
+                    }
+                    if PopupData.kind == PopupKind.person: Field {
+                        label: @tr("Last name");
+                        text <=> PopupData.last-name;
+                    }
+                    if PopupData.kind == PopupKind.person: Field {
+                        label: @tr("Pseudonym");
+                        text <=> PopupData.pseudonym;
+                    }
+                    if PopupData.kind == PopupKind.person: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: @tr("Description");
+                        }
+
+                        TextEdit {
+                            height: 100px;
+                            wrap: word-wrap;
+                            text <=> PopupData.description;
+                        }
+                    }
+                    if PopupData.error != "": Text {
+                        text: Texts.text(PopupData.error);
+                        color: #e53935;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+                        Button {
+                            text: @tr("Cancel");
+                            clicked => {
+                                PopupData.cancel();
+                            }
+                        }
+
+                        Button {
+                            text: root.deleting ? @tr("Delete") : @tr("Save");
+                            primary: true;
+                            enabled: PopupData.valid && !PopupData.busy;
+                            clicked => {
+                                PopupData.confirm();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

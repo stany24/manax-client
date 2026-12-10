@@ -5,10 +5,13 @@ use std::rc::Rc;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
+use crate::person::PersonPage;
+use crate::persons::PersonsPage;
 use crate::reader::ReaderPage;
 use crate::serie_page::SeriePage;
 use crate::series::SeriesPage;
-use crate::{Screen, Section, browse, reader, serie_page};
+use crate::tags::TagsPage;
+use crate::{Screen, Section, browse, person, persons, popup, reader, serie_page, tags};
 
 #[derive(Clone)]
 pub enum Page {
@@ -16,6 +19,9 @@ pub enum Page {
     Browse(Rc<BrowsePage>),
     Serie(Rc<SeriePage>),
     Reader(Rc<ReaderPage>),
+    Tags(Rc<TagsPage>),
+    Persons(Rc<PersonsPage>),
+    Person(Rc<PersonPage>),
     /// A sidebar page that is not built yet.
     Placeholder(Section),
 }
@@ -26,6 +32,9 @@ impl Page {
             Page::Browse(_) => Screen::Browse,
             Page::Serie(_) => Screen::Serie,
             Page::Reader(_) => Screen::Reader,
+            Page::Tags(_) => Screen::Tags,
+            Page::Persons(_) => Screen::Persons,
+            Page::Person(_) => Screen::Person,
             Page::Placeholder(_) => Screen::Placeholder,
         }
     }
@@ -34,7 +43,9 @@ impl Page {
     pub fn section(&self) -> Section {
         match self {
             Page::Browse(_) => Section::Home,
-            Page::Serie(_) | Page::Reader(_) => Section::None,
+            Page::Serie(_) | Page::Reader(_) | Page::Person(_) => Section::None,
+            Page::Tags(_) => Section::Tags,
+            Page::Persons(_) => Section::Persons,
             Page::Placeholder(section) => *section,
         }
     }
@@ -45,6 +56,9 @@ impl Page {
             Page::Browse(page) => browse::opened(app, page),
             Page::Serie(page) => serie_page::opened(app, page),
             Page::Reader(page) => reader::opened(app, page),
+            Page::Tags(page) => tags::opened(app, page),
+            Page::Persons(page) => persons::opened(app, page),
+            Page::Person(page) => person::opened(app, page),
             Page::Placeholder(_) => {}
         }
     }
@@ -55,6 +69,9 @@ impl Page {
             Page::Browse(page) => browse::closed(app, page),
             Page::Serie(page) => serie_page::closed(app, page),
             Page::Reader(page) => reader::closed(app, page),
+            Page::Tags(page) => tags::closed(app, page),
+            Page::Persons(page) => persons::closed(app, page),
+            Page::Person(page) => person::closed(app, page),
             Page::Placeholder(_) => {}
         }
     }
@@ -64,6 +81,9 @@ impl Page {
             Page::Browse(_) => "browse",
             Page::Serie(_) => "serie",
             Page::Reader(_) => "reader",
+            Page::Tags(_) => "tags",
+            Page::Persons(_) => "persons",
+            Page::Person(_) => "person",
             Page::Placeholder(_) => "placeholder",
         }
     }
@@ -132,7 +152,23 @@ impl App {
         }
     }
 
+    pub fn current_persons(&self) -> Option<Rc<PersonsPage>> {
+        match self.current_page() {
+            Some(Page::Persons(page)) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub fn current_person(&self) -> Option<Rc<PersonPage>> {
+        match self.current_page() {
+            Some(Page::Person(page)) => Some(page),
+            _ => None,
+        }
+    }
+
     fn close_current(self: &Rc<Self>) {
+        // A popup belongs to the page it was opened from.
+        popup::close(self);
         if let Some(page) = self.current_page() {
             tracing::info!(page = page.name(), "closed");
             page.closed(self);
