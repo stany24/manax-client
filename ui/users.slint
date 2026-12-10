@@ -1,0 +1,79 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { UserRow } from "types.slint";
+import { Texts } from "texts.slint";
+import { Permissions } from "permissions.slint";
+
+/// What the users page shows.
+export global UsersData {
+    in property <[UserRow]> rows;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    in property <bool> can-delete;
+    in-out property <length> content-y;
+    callback create();
+    callback edit(int);
+    callback delete(int);
+}
+
+export component UsersView inherits Rectangle {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        if UsersData.can-write: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("New user");
+                clicked => {
+                    UsersData.create();
+                }
+            }
+        }
+        if UsersData.status != "": Text {
+            text: Texts.text(UsersData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        ListView {
+            content-y <=> UsersData.content-y;
+            for user in UsersData.rows: VerticalLayout {
+                padding-bottom: 8px;
+                Rectangle {
+                    border-radius: 8px;
+                    background: Palette.alternate-background;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 16px;
+                        Text {
+                            text: user.name;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: Permissions.role(user.role);
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            opacity: 0.7;
+                        }
+
+                        if UsersData.can-write: Button {
+                            text: @tr("Edit");
+                            clicked => {
+                                UsersData.edit(user.id);
+                            }
+                        }
+                        if UsersData.can-delete: Button {
+                            text: @tr("Delete");
+                            clicked => {
+                                UsersData.delete(user.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

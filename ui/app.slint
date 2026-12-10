@@ -10,6 +10,8 @@ import { PersonsData, PersonsView } from "persons.slint";
 import { PersonData } from "person-data.slint";
 import { PersonView } from "person.slint";
 import { PopupData, PopupLayer } from "popup.slint";
+import { UsersData, UsersView } from "users.slint";
+import { AccountData, SettingsView } from "settings.slint";
 import {
     BrowseTab,
     CardMetrics,
@@ -35,6 +37,8 @@ import {
     PopupKind,
     RoleRow,
     TagRow,
+    PermissionRow,
+    UserRow,
 } from "types.slint";
 
 export {
@@ -68,6 +72,10 @@ export {
     PersonsData,
     PersonData,
     PopupData,
+    UsersData,
+    AccountData,
+    PermissionRow,
+    UserRow,
 }
 
 // One view per kind of page. The pages of the history own their state and bind it to their view when opened. The
@@ -241,6 +249,14 @@ export component AppWindow inherits Window {
                 open-serie(id) => {
                     root.open-serie(id);
                 }
+            }
+
+            UsersView {
+                visible: root.screen == Screen.users;
+            }
+
+            SettingsView {
+                visible: root.screen == Screen.settings;
             }
 
             PlaceholderView {

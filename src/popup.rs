@@ -7,12 +7,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::feature::FeatureType;
+use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonUpdateDto;
-use slint::{Color, ComponentHandle, ModelRc};
+use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
 use crate::runtime::background;
-use crate::{AppWindow, PopupData, PopupKind};
+use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
 
 /// The fields of the forms; each kind uses some.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -24,6 +26,11 @@ pub struct Form {
     pub last_name: String,
     pub pseudonym: String,
     pub description: String,
+    pub password: String,
+    /// A `UserRole` number.
+    pub role: i32,
+    /// The codes of the permissions checked.
+    pub permissions: Vec<i32>,
 }
 
 pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
@@ -34,6 +41,8 @@ pub struct Popup {
     kind: PopupKind,
     submit: Box<dyn Fn(Arc<ManaxApi>, Form) -> Call>,
     done: Option<Done>,
+    /// The user a user form edits.
+    user: Option<i64>,
 }
 
 impl Popup {
@@ -46,6 +55,7 @@ impl Popup {
             kind,
             submit: Box::new(move |api, form| Box::pin(submit(api, form))),
             done: None,
+            user: None,
         }
     }
 
@@ -53,6 +63,15 @@ impl Popup {
     pub fn then(mut self, done: impl Fn(&Rc<App>) + 'static) -> Self {
         self.done = Some(Box::new(done));
         self
+    }
+
+    pub fn for_user(mut self, id: i64) -> Self {
+        self.user = Some(id);
+        self
+    }
+
+    pub fn user(&self) -> Option<i64> {
+        self.user
     }
 }
 
@@ -75,7 +94,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
         validate(app);
     }));
-    data.on_confirm(on(confirm));
+    data.on_confirm(on(|app| confirm(app, None)));
     data.on_cancel(on(close));
 
     let weak = Rc::downgrade(app);
@@ -107,6 +126,17 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_age_rating(form.age_rating_id.map_or(-1, |id| id as i32));
     data.set_age_ratings(ModelRc::default());
     data.set_show_age_rating(false);
+    data.set_password(form.password.as_str().into());
+    data.set_role(form.role);
+    data.set_roles(ModelRc::default());
+    data.set_new_password(Default::default());
+    data.set_can_reset(false);
+    data.set_can_edit_permissions(false);
+    data.set_permissions_loaded(false);
+    data.set_read_permissions(ModelRc::default());
+    data.set_write_permissions(ModelRc::default());
+    data.set_delete_permissions(ModelRc::default());
+    data.set_other_permissions(ModelRc::default());
     data.set_busy(false);
     data.set_error(Default::default());
     *app.popup.borrow_mut() = Some(popup.clone());
@@ -140,6 +170,19 @@ fn read(app: &App) -> Form {
         last_name: trimmed(data.get_last_name()),
         pseudonym: trimmed(data.get_pseudonym()),
         description: trimmed(data.get_description()),
+        password: trimmed(data.get_password()),
+        role: data.get_role(),
+        permissions: [
+            data.get_read_permissions(),
+            data.get_write_permissions(),
+            data.get_delete_permissions(),
+            data.get_other_permissions(),
+        ]
+        .iter()
+        .flat_map(|rows| rows.iter())
+        .filter(|row| row.checked)
+        .map(|row| row.code)
+        .collect(),
     }
 }
 
@@ -154,6 +197,8 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
             description: String::new(),
         }
         .is_valid(),
+        PopupKind::NewUser => !form.name.is_empty() && !form.password.is_empty(),
+        PopupKind::User => !form.name.is_empty(),
         _ => true,
     }
 }
@@ -166,10 +211,23 @@ fn validate(app: &Rc<App>) {
     let data = window.global::<PopupData>();
     // A color typed halfway is not saved.
     let color_ok = kind != PopupKind::Tag || parse_color(&data.get_hex(), 0xff).is_some();
-    data.set_valid(color_ok && is_valid(kind, &read(app)));
+    let form = read(app);
+    // A new user gets a rating when one can be chosen; permissions not loaded would all be removed.
+    let ready = match kind {
+        PopupKind::NewUser => !data.get_show_age_rating() || form.age_rating_id.is_some(),
+        PopupKind::Permissions => data.get_permissions_loaded(),
+        _ => true,
+    };
+    data.set_valid(color_ok && ready && is_valid(kind, &form));
 }
 
-fn confirm(app: &Rc<App>) {
+/// Checks the form again, after what it needs was loaded.
+pub fn revalidate(app: &Rc<App>) {
+    validate(app);
+}
+
+/// Sends the form; `then` also runs once the server took it.
+pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
     let Some(popup) = app.popup.borrow().clone() else {
         return;
     };
@@ -193,6 +251,9 @@ fn confirm(app: &Rc<App>) {
                 if let Some(done) = &popup.done {
                     done(&app);
                 }
+                if let (Some(then), Some(user)) = (then, popup.user) {
+                    then(&app, user);
+                }
             }
             Err(error) => {
                 let key = app.failed(&error);
@@ -205,6 +266,57 @@ fn confirm(app: &Rc<App>) {
             }
         }
     });
+}
+
+/// Offers the age ratings in the popup, as C#: with the feature on, to those who may read them. `select_first` picks
+/// the lowest when none is chosen. Returns whether they are offered.
+pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -> bool {
+    if !app.store().feature(FeatureType::AgeRating) || !app.store().can(Permission::ReadAgeRatings) {
+        return false;
+    }
+    let Some(api) = app.api() else { return false };
+    let app = app.clone();
+    let popup = popup.clone();
+    App::spawn(async move {
+        match background(async move { api.age_ratings().await }).await {
+            Ok(mut ratings) => {
+                if !is_open(&app, &popup) {
+                    return;
+                }
+                ratings.sort_by_key(|rating| (rating.value, rating.id));
+                let options: Vec<AgeOption> = ratings
+                    .iter()
+                    .map(|rating| AgeOption {
+                        id: rating.id as i32,
+                        name: rating.name.as_str().into(),
+                    })
+                    .collect();
+                let window = app.window();
+                let data = window.global::<PopupData>();
+                if select_first && data.get_age_rating() < 0 {
+                    data.set_age_rating(options.first().map_or(-1, |option| option.id));
+                }
+                data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
+                data.set_show_age_rating(true);
+                validate(&app);
+            }
+            Err(error) => {
+                app.failed(&error);
+            }
+        }
+    });
+    true
+}
+
+/// A column of the permission editor.
+pub fn permission_rows(permissions: impl Iterator<Item = (Permission, bool)>) -> ModelRc<PermissionRow> {
+    let rows: Vec<PermissionRow> = permissions
+        .map(|(permission, checked)| PermissionRow {
+            code: permission as i32,
+            checked,
+        })
+        .collect();
+    ModelRc::from(Rc::new(VecModel::from(rows)))
 }
 
 /// `#RRGGBB`, the `#` being optional.

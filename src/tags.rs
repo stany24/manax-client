@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::tag::{TagCreateDto, TagDto, TagUpdateDto};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
@@ -11,9 +10,8 @@ use slint::{Color, ComponentHandle, ModelRc, VecModel};
 use crate::app::App;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
-use crate::runtime::background;
 use crate::store::{Change, Domain};
-use crate::{AgeOption, AppWindow, PopupData, PopupKind, TagRow, TagsData, collate};
+use crate::{AppWindow, PopupKind, TagRow, TagsData, collate};
 
 /// The color of a new tag, C#'s `Color.Blue`.
 const NEW_COLOR: u32 = 0xff00_00ff;
@@ -111,37 +109,7 @@ fn edit(app: &Rc<App>, tag: &TagDto) {
         ..Form::default()
     };
     let popup = popup::open(app, popup, form);
-
-    // As in C#, the age rating is offered with the feature on, to those who may read the ratings.
-    if !app.store().feature(FeatureType::AgeRating) || !app.store().can(Permission::ReadAgeRatings) {
-        return;
-    }
-    let Some(api) = app.api() else { return };
-    let app = app.clone();
-    App::spawn(async move {
-        match background(async move { api.age_ratings().await }).await {
-            Ok(mut ratings) => {
-                if !popup::is_open(&app, &popup) {
-                    return;
-                }
-                ratings.sort_by_key(|rating| (rating.value, rating.id));
-                let options: Vec<AgeOption> = ratings
-                    .iter()
-                    .map(|rating| AgeOption {
-                        id: rating.id as i32,
-                        name: rating.name.as_str().into(),
-                    })
-                    .collect();
-                let window = app.window();
-                let data = window.global::<PopupData>();
-                data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
-                data.set_show_age_rating(true);
-            }
-            Err(error) => {
-                app.failed(&error);
-            }
-        }
-    });
+    popup::offer_age_ratings(app, &popup, false);
 }
 
 /// Binds the page to the tags view and loads what is missing.

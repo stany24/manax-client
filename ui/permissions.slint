@@ -1,0 +1,60 @@
+// The names of the permissions and roles, from their numbers. One permission per line: the tests read this file.
+export global Permissions {
+    public pure function label(code: int) -> string {
+        if code == 1 { return @tr("permission" => "Read permissions"); }
+        if code == 2 { return @tr("permission" => "Write permissions"); }
+        if code == 11 { return @tr("permission" => "Read series"); }
+        if code == 12 { return @tr("permission" => "Write series"); }
+        if code == 13 { return @tr("permission" => "Delete series"); }
+        if code == 21 { return @tr("permission" => "Read chapters"); }
+        if code == 22 { return @tr("permission" => "Upload chapters"); }
+        if code == 23 { return @tr("permission" => "Delete chapters"); }
+        if code == 31 { return @tr("permission" => "Read users"); }
+        if code == 32 { return @tr("permission" => "Write users"); }
+        if code == 33 { return @tr("permission" => "Delete users"); }
+        if code == 34 { return @tr("permission" => "Reset passwords"); }
+        if code == 41 { return @tr("permission" => "Read all issues"); }
+        if code == 42 { return @tr("permission" => "Write issues"); }
+        if code == 43 { return @tr("permission" => "Delete issues"); }
+        if code == 51 { return @tr("permission" => "Read ranks"); }
+        if code == 52 { return @tr("permission" => "Write ranks"); }
+        if code == 53 { return @tr("permission" => "Delete ranks"); }
+        if code == 54 { return @tr("permission" => "Set my rank"); }
+        if code == 61 { return @tr("permission" => "Read server settings"); }
+        if code == 62 { return @tr("permission" => "Write server settings"); }
+        if code == 71 { return @tr("permission" => "Read server stats"); }
+        if code == 72 { return @tr("permission" => "Read my stats"); }
+        if code == 81 { return @tr("permission" => "Read save points"); }
+        if code == 82 { return @tr("permission" => "Write save points"); }
+        if code == 91 { return @tr("permission" => "Read libraries"); }
+        if code == 92 { return @tr("permission" => "Write libraries"); }
+        if code == 93 { return @tr("permission" => "Delete libraries"); }
+        if code == 101 { return @tr("permission" => "Write chapter reads"); }
+        if code == 102 { return @tr("permission" => "Read chapter reads"); }
+        if code == 111 { return @tr("permission" => "Read tags"); }
+        if code == 112 { return @tr("permission" => "Write tags"); }
+        if code == 113 { return @tr("permission" => "Delete tags"); }
+        if code == 121 { return @tr("permission" => "Read features"); }
+        if code == 122 { return @tr("permission" => "Write features"); }
+        if code == 131 { return @tr("permission" => "Read people"); }
+        if code == 132 { return @tr("permission" => "Write people"); }
+        if code == 133 { return @tr("permission" => "Delete people"); }
+        if code == 141 { return @tr("permission" => "Write person roles"); }
+        if code == 142 { return @tr("permission" => "Delete person roles"); }
+        if code == 151 { return @tr("permission" => "Read age ratings"); }
+        if code == 152 { return @tr("permission" => "Write age ratings"); }
+        if code == 153 { return @tr("permission" => "Delete age ratings"); }
+        if code == 161 { return @tr("permission" => "Read volumes"); }
+        if code == 162 { return @tr("permission" => "Write volumes"); }
+        if code == 163 { return @tr("permission" => "Delete volumes"); }
+        if code == 171 { return @tr("permission" => "Read my categories"); }
+        if code == 172 { return @tr("permission" => "Write my categories"); }
+        return "";
+    }
+
+    public pure function role(role: int) -> string {
+        if role == 3 { return @tr("role" => "Owner"); }
+        if role == 2 { return @tr("role" => "Administrator"); }
+        return @tr("role" => "User");
+    }
+}

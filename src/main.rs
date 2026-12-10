@@ -1,3 +1,4 @@
+mod account;
 mod app;
 mod browse;
 mod collate;
@@ -22,6 +23,7 @@ mod sidebar;
 mod storage;
 mod store;
 mod tags;
+mod users;
 
 use std::rc::Rc;
 
