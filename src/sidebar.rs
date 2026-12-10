@@ -12,6 +12,7 @@ use crate::persons::PersonsPage;
 use crate::runtime::background;
 use crate::server_settings::ServerSettingsPage;
 use crate::tags::TagsPage;
+use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{AppWindow, Section, SidebarAccess};
 
@@ -42,6 +43,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::Users => Page::Users(UsersPage::new(&app)),
             Section::ServerSettings => Page::ServerSettings(ServerSettingsPage::new(&app)),
             Section::AppSettings => Page::Settings,
+            Section::Upload => Page::Upload(UploadPage::new(&app)),
             section => Page::Placeholder(section),
         };
         app.open_page(page);

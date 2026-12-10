@@ -14,6 +14,7 @@ import { SerieEditData } from "serie-edit.slint";
 import { UsersData, UsersView } from "users.slint";
 import { AccountData, SettingsView } from "settings.slint";
 import { ServerSettingsData, ServerSettingsView } from "server-settings.slint";
+import { UploadData, UploadSettingsData, UploadSource, UploadTab, UploadView } from "upload.slint";
 import { NoticesData, NoticeStack } from "notices.slint";
 import {
     BrowseTab,
@@ -100,6 +101,10 @@ export {
     AgeRatingRow,
     FeatureRow,
     Notice,
+    UploadData,
+    UploadSettingsData,
+    UploadSource,
+    UploadTab,
 }
 
 // One view per kind of page. The pages of the history own their state and bind it to their view when opened. The
@@ -281,10 +286,15 @@ export component AppWindow inherits Window {
 
             SettingsView {
                 visible: root.screen == Screen.settings;
+                upload: root.sidebar-access.upload;
             }
 
             ServerSettingsView {
                 visible: root.screen == Screen.server-settings;
+            }
+
+            UploadView {
+                visible: root.screen == Screen.upload;
             }
 
             PlaceholderView {

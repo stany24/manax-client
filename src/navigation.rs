@@ -12,9 +12,10 @@ use crate::serie_page::SeriePage;
 use crate::series::SeriesPage;
 use crate::server_settings::ServerSettingsPage;
 use crate::tags::TagsPage;
+use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, account, browse, person, persons, popup, reader, serie_page, server_settings, tags, users,
+    Screen, Section, account, browse, person, persons, popup, reader, serie_page, server_settings, tags, upload, users,
 };
 
 #[derive(Clone)]
@@ -28,7 +29,8 @@ pub enum Page {
     Person(Rc<PersonPage>),
     Users(Rc<UsersPage>),
     ServerSettings(Rc<ServerSettingsPage>),
-    /// The UI settings: only the account's for now.
+    Upload(Rc<UploadPage>),
+    /// The UI settings: only the account's and the upload's for now.
     Settings,
     /// A sidebar page that is not built yet.
     Placeholder(Section),
@@ -45,6 +47,7 @@ impl Page {
             Page::Person(_) => Screen::Person,
             Page::Users(_) => Screen::Users,
             Page::ServerSettings(_) => Screen::ServerSettings,
+            Page::Upload(_) => Screen::Upload,
             Page::Settings => Screen::Settings,
             Page::Placeholder(_) => Screen::Placeholder,
         }
@@ -59,6 +62,7 @@ impl Page {
             Page::Persons(_) => Section::Persons,
             Page::Users(_) => Section::Users,
             Page::ServerSettings(_) => Section::ServerSettings,
+            Page::Upload(_) => Section::Upload,
             Page::Settings => Section::AppSettings,
             Page::Placeholder(section) => *section,
         }
@@ -75,7 +79,11 @@ impl Page {
             Page::Person(page) => person::opened(app, page),
             Page::Users(page) => users::opened(app, page),
             Page::ServerSettings(page) => server_settings::opened(app, page),
-            Page::Settings => account::clear(app),
+            Page::Upload(page) => upload::opened(app, page),
+            Page::Settings => {
+                account::clear(app);
+                upload::show_settings(app);
+            }
             Page::Placeholder(_) => {}
         }
     }
@@ -91,6 +99,8 @@ impl Page {
             Page::Person(page) => person::closed(app, page),
             Page::Users(page) => users::closed(app, page),
             Page::ServerSettings(page) => server_settings::closed(app, page),
+            // A fetch goes on, into the page's own models.
+            Page::Upload(_) => {}
             // No typed password stays behind.
             Page::Settings => account::clear(app),
             Page::Placeholder(_) => {}
@@ -107,6 +117,7 @@ impl Page {
             Page::Person(_) => "person",
             Page::Users(_) => "users",
             Page::ServerSettings(_) => "server-settings",
+            Page::Upload(_) => "upload",
             Page::Settings => "settings",
             Page::Placeholder(_) => "placeholder",
         }

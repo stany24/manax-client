@@ -1097,3 +1097,72 @@ msgstr "Choisir l'auteur"
 
 msgid "Fetch from MangaUpdates"
 msgstr "Récupérer depuis MangaUpdates"
+
+msgid "Add a source"
+msgstr "Ajouter une source"
+
+msgid "Auto cleanup"
+msgstr "Nettoyage automatique"
+
+msgid "Browse..."
+msgstr "Parcourir..."
+
+msgid "Distance, in pixels, the images of the manual cleanup move at each wheel step."
+msgstr "Distance, en pixels, parcourue par les images de la page de nettoyage manuel à chaque cran de la molette."
+
+msgid "Fetch all"
+msgstr "Tout récupérer"
+
+msgid "Fetch from sources"
+msgstr "Récupération depuis la source"
+
+msgid "Folders where the manga and chapter files are"
+msgstr "Dossiers où se trouvent les fichiers manga/chapitres"
+
+msgid "Image width"
+msgstr "Largeur des images"
+
+msgid "Images per row"
+msgstr "Images par ligne"
+
+msgid "Images shorter than this, in pixels, are merged with the one before by the auto cleanup."
+msgstr "Les images plus courtes que cette valeur, en pixels, sont fusionnées avec l'image qui les précède lors du nettoyage automatique."
+
+msgid "Manual cleanup scroll speed"
+msgstr "Vitesse de défilement du nettoyage manuel"
+
+msgid "Manual cleanup zoom"
+msgstr "Zoom du nettoyage manuel"
+
+msgid "No folder selected"
+msgstr "Aucun dossier sélectionné"
+
+msgid "Processing folder"
+msgstr "Dossier de traitement"
+
+msgid "Remove"
+msgstr "Supprimer"
+
+msgid "Skip"
+msgstr "Passer"
+
+msgid "Small image height"
+msgstr "Hauteur des petites images"
+
+msgid "Some files could not be fetched, see the log."
+msgstr "Certains fichiers n'ont pas pu être récupérés, voir le journal."
+
+msgid "Source folders"
+msgstr "Dossiers sources"
+
+msgid "The zoom the manual cleanup opens with: a number of images per row, or the width the images should be close to."
+msgstr "Zoom avec lequel la page de nettoyage manuel s'ouvre : un nombre d'images par ligne, ou la largeur dont les images doivent s'approcher."
+
+msgid "Upload"
+msgstr "Téléversement"
+
+msgid "Where the files of the source folders are moved, to be processed before the upload. It needs enough disk space."
+msgstr "Là où les fichiers des dossiers sources sont déplacés, pour être traités avant le téléversement. Il faut assez d'espace disque."
+
+msgid "{} / {} series"
+msgstr "{} / {} séries"

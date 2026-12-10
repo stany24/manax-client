@@ -35,6 +35,7 @@ use tokio::task::JoinSet;
 use crate::app::App;
 use crate::notices;
 use crate::runtime::{background, detach};
+use crate::upload;
 
 /// Events waiting for the UI thread; the server drops a connection that reads too slowly.
 const EVENT_QUEUE: usize = 1024;
@@ -757,6 +758,7 @@ impl Store {
             Notification::SavePointDeletionFailed(deletion) => notices::deletion_ended(app, deletion, true),
             _ => {}
         }
+        upload::follow_uploads(app, &event);
         let kind = event.kind();
         let changes = self.caches.borrow_mut().apply(event);
         if changes.contains(&Change::Resync) {

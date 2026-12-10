@@ -1,5 +1,6 @@
-import { Button, LineEdit } from "std-widgets.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
+import { UploadSettingsView } from "upload.slint";
 
 /// The password form of the signed-in user.
 export global AccountData {
@@ -31,55 +32,67 @@ component PasswordField inherits VerticalLayout {
 }
 
 export component SettingsView inherits Rectangle {
+    // Whether the user may upload.
+    in property <bool> upload;
     property <bool> mismatch: AccountData.confirmation != "" && AccountData.password != AccountData.confirmation;
 
-    VerticalLayout {
-        padding: 16px;
-        alignment: start;
-
-        HorizontalLayout {
+    ScrollView {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 32px;
             alignment: start;
-            VerticalLayout {
-                width: 360px;
-                spacing: 8px;
-                Text {
-                    text: @tr("Change password");
-                    font-size: 18px;
-                    font-weight: 600;
-                }
 
-                PasswordField {
-                    label: @tr("Current password");
-                    text <=> AccountData.current;
-                }
-
-                PasswordField {
-                    label: @tr("New password");
-                    text <=> AccountData.password;
-                }
-
-                PasswordField {
-                    label: @tr("Confirm the new password");
-                    text <=> AccountData.confirmation;
-                }
-
-                if root.mismatch: Text {
-                    text: @tr("The passwords do not match.");
-                    color: #e53935;
-                }
-                if AccountData.status != "": Text {
-                    text: Texts.text(AccountData.status);
-                    color: AccountData.failed ? #e53935 : #43a047;
-                    wrap: word-wrap;
-                }
-
-                Button {
-                    text: @tr("Change password");
-                    primary: true;
-                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
-                    clicked => {
-                        AccountData.change();
+            HorizontalLayout {
+                alignment: start;
+                VerticalLayout {
+                    width: 360px;
+                    spacing: 8px;
+                    Text {
+                        text: @tr("Change password");
+                        font-size: 18px;
+                        font-weight: 600;
                     }
+
+                    PasswordField {
+                        label: @tr("Current password");
+                        text <=> AccountData.current;
+                    }
+
+                    PasswordField {
+                        label: @tr("New password");
+                        text <=> AccountData.password;
+                    }
+
+                    PasswordField {
+                        label: @tr("Confirm the new password");
+                        text <=> AccountData.confirmation;
+                    }
+
+                    if root.mismatch: Text {
+                        text: @tr("The passwords do not match.");
+                        color: #e53935;
+                    }
+                    if AccountData.status != "": Text {
+                        text: Texts.text(AccountData.status);
+                        color: AccountData.failed ? #e53935 : #43a047;
+                        wrap: word-wrap;
+                    }
+
+                    Button {
+                        text: @tr("Change password");
+                        primary: true;
+                        enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
+                        clicked => {
+                            AccountData.change();
+                        }
+                    }
+                }
+            }
+    
+            if root.upload: HorizontalLayout {
+                alignment: start;
+                UploadSettingsView {
+                    width: 480px;
                 }
             }
         }
