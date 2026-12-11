@@ -2,12 +2,14 @@ import { Button, Palette, ScrollView, SpinBox, Switch } from "std-widgets.slint"
 import { AgeRatingRow, FeatureRow, NamedRow } from "types.slint";
 import { Choice } from "widgets.slint";
 import { Texts } from "texts.slint";
+import { MigrationTab } from "migration.slint";
 
 /// What the server settings page shows, filled by `src/server_settings.rs`.
 export global ServerSettingsData {
-    // 0 general, 1 storage, 2 issue detection.
+    // 0 general, 1 storage, 2 issue detection, 3 Komga migration.
     in-out property <int> tab;
     in property <bool> show-issues;
+    in property <bool> show-migration;
 
     in property <bool> show-features;
     in property <bool> can-write-features;
@@ -229,6 +231,14 @@ export component ServerSettingsView inherits Rectangle {
                     ServerSettingsData.tab = 2;
                 }
             }
+
+            if ServerSettingsData.show-migration: Choice {
+                text: @tr("Komga migration");
+                selected: ServerSettingsData.tab == 3;
+                clicked => {
+                    ServerSettingsData.tab = 3;
+                }
+            }
         }
 
         scroll := ScrollView {
@@ -334,7 +344,9 @@ export component ServerSettingsView inherits Rectangle {
                     }
                 }
 
-                if ServerSettingsData.tab != 0 && ServerSettingsData.status != "": Status {
+                if ServerSettingsData.tab == 3 && ServerSettingsData.show-migration: MigrationTab { }
+
+                if ServerSettingsData.tab != 0 && ServerSettingsData.tab != 3 && ServerSettingsData.status != "": Status {
                     key: ServerSettingsData.status;
                 }
 
