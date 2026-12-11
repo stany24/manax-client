@@ -1,0 +1,631 @@
+//! The manual cleanup tab of the upload page (C# `ManualCleanupTabViewModel`): the chapters of the processing folder,
+//! their images, what is done to them and the list of those to edit.
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+
+use crate::app::App;
+use crate::navigation::Page;
+use crate::runtime::{compute, page_permits};
+use crate::upload::UploadPage;
+use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
+use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures, storage};
+
+const MAX_COLUMNS: u32 = 20;
+const SPACING: f32 = 8.0;
+/// The file name under each image.
+const NAME_HEIGHT: f32 = 20.0;
+const PREVIEW_WIDTH: u32 = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Command {
+    Merge,
+    Delete,
+    DeleteUpTo,
+    Edit,
+    NextChapter,
+    PreviousChapter,
+    MoveUp,
+    MoveDown,
+}
+
+/// The actions on the image under the pointer come first, as in C#.
+fn command_of(settings: &UploadSettings, shortcut: &Shortcut, on_image: bool) -> Option<Command> {
+    use Command::*;
+    let commands = [
+        Merge,
+        Delete,
+        DeleteUpTo,
+        Edit,
+        NextChapter,
+        PreviousChapter,
+        MoveUp,
+        MoveDown,
+    ];
+    let order: [usize; 8] = [1, 2, 3, 0, 4, 5, 6, 7];
+    let shortcuts = settings.shortcuts.all();
+    order
+        .into_iter()
+        .filter(|&index| on_image || index > 3)
+        .find(|&index| shortcuts[index] == shortcut)
+        .map(|index| commands[index])
+}
+
+struct Image {
+    path: PathBuf,
+    size: (u32, u32),
+}
+
+pub struct ManualState {
+    series: RefCell<Vec<chapters::SerieFolder>>,
+    serie_rows: Rc<VecModel<CleanupSerie>>,
+    selected: RefCell<Option<PathBuf>>,
+    images: RefCell<Vec<Image>>,
+    rows: Rc<VecModel<CleanupImage>>,
+    to_edit: RefCell<Vec<PathBuf>>,
+    to_edit_rows: Rc<VecModel<SharedString>>,
+    edits: Arc<Mutex<chapters::Edits>>,
+    columns: Cell<u32>,
+    zoomed_by_user: Cell<bool>,
+    view: Cell<(f32, f32)>,
+    scroll: Cell<f32>,
+    hovered: Cell<Option<usize>>,
+    /// Tells the previews of a chapter left from those of the one shown.
+    generation: Cell<u64>,
+    /// A merge is running.
+    busy: Cell<bool>,
+    loaded: Cell<bool>,
+}
+
+impl ManualState {
+    pub fn new() -> Self {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let trash =
+            storage::data_folder()
+                .join("manual-trash")
+                .join(format!("{}-{}", std::process::id(), since.as_nanos()));
+        let settings = upload_settings::load(&upload_settings::file());
+        Self {
+            series: RefCell::default(),
+            serie_rows: Rc::default(),
+            selected: RefCell::default(),
+            images: RefCell::default(),
+            rows: Rc::default(),
+            to_edit: RefCell::default(),
+            to_edit_rows: Rc::default(),
+            edits: Arc::new(Mutex::new(chapters::Edits::new(trash))),
+            columns: Cell::new(settings.zoom_columns.clamp(1, MAX_COLUMNS)),
+            zoomed_by_user: Cell::new(false),
+            view: Cell::default(),
+            scroll: Cell::new(0.0),
+            hovered: Cell::new(None),
+            generation: Cell::new(0),
+            busy: Cell::new(false),
+            loaded: Cell::new(false),
+        }
+    }
+}
+
+fn current(app: &Rc<App>) -> Option<Rc<UploadPage>> {
+    match app.current_page() {
+        Some(Page::Upload(page)) => Some(page),
+        _ => None,
+    }
+}
+
+fn is_current(app: &App, page: &Rc<UploadPage>) -> bool {
+    matches!(app.current_page(), Some(Page::Upload(current)) if Rc::ptr_eq(&current, page))
+}
+
+/// A small copy of an image of any format the auto cleanup reads.
+pub fn preview(path: &Path, width: u32) -> Result<SharedPixelBuffer<Rgba8Pixel>, pictures::PictureError> {
+    let image = pictures::decode(path)?;
+    let image = cleanup::resize(image, width.min(PREVIEW_WIDTH))?.into_rgba8();
+    Ok(SharedPixelBuffer::clone_from_slice(
+        image.as_raw(),
+        image.width(),
+        image.height(),
+    ))
+}
+
+/// Binds the tab to the window, reading the processing folder the first time.
+pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let state = &page.manual;
+    let window = app.window();
+    let data = window.global::<ManualData>();
+    let settings = upload_settings::load(&upload_settings::file());
+    data.set_series(ModelRc::from(state.serie_rows.clone()));
+    data.set_images(ModelRc::from(state.rows.clone()));
+    data.set_to_edit(ModelRc::from(state.to_edit_rows.clone()));
+    data.set_scroll_step(settings.scroll_step as f32);
+    data.set_show_merge(settings.show_merge_button);
+    data.set_chapter(
+        state
+            .selected
+            .borrow()
+            .as_deref()
+            .map(chapters::name_of)
+            .unwrap_or_default()
+            .into(),
+    );
+    data.set_scroll_y(state.scroll.get());
+    // The view only tells its size when it changes: another upload page may have had it last.
+    if data.get_view_width() > 0.0 {
+        state.view.set((data.get_view_width(), data.get_view_height()));
+    }
+    if !state.loaded.replace(true) {
+        reload(app, page);
+    } else {
+        layout(app, page);
+    }
+}
+
+/// Reads the processing folder again, keeping the chapter shown if it is still there.
+fn reload(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let state = &page.manual;
+    let processing = upload_settings::load(&upload_settings::file()).processing_folder;
+    let series = chapters::series(&processing).unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not read the processing folder");
+        notices::show(app, "CleanupFolderMissing");
+        Vec::new()
+    });
+    state.serie_rows.set_vec(
+        series
+            .iter()
+            .map(|serie| {
+                let names: Vec<SharedString> = serie.chapters.iter().map(|c| chapters::name_of(c).into()).collect();
+                CleanupSerie {
+                    name: serie.name.as_str().into(),
+                    chapters: ModelRc::new(VecModel::from(names)),
+                }
+            })
+            .collect::<Vec<_>>(),
+    );
+    let selected = state
+        .selected
+        .borrow()
+        .clone()
+        .filter(|selected| series.iter().any(|serie| serie.chapters.contains(selected)))
+        .or_else(|| series.first().and_then(|serie| serie.chapters.first().cloned()));
+    state.series.replace(series);
+    state.to_edit.borrow_mut().retain(|image| image.is_file());
+    show_to_edit(page);
+    select(app, page, selected);
+}
+
+fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
+    let state = &page.manual;
+    if *state.selected.borrow() != chapter {
+        state.scroll.set(0.0);
+    }
+    state.selected.replace(chapter.clone());
+    if is_current(app, page) {
+        let data = app.window();
+        let data = data.global::<ManualData>();
+        data.set_chapter(chapter.as_deref().map(chapters::name_of).unwrap_or_default().into());
+        data.set_scroll_y(state.scroll.get());
+    }
+    load_images(app, page);
+}
+
+/// Lists the images of the chapter shown, their previews coming as they are decoded.
+fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let state = &page.manual;
+    let generation = state.generation.get() + 1;
+    state.generation.set(generation);
+    state.hovered.set(None);
+    let Some(chapter) = state.selected.borrow().clone() else {
+        state.images.borrow_mut().clear();
+        state.rows.set_vec(Vec::new());
+        layout(app, page);
+        return;
+    };
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        let listed = compute(move || {
+            chapters::images(&chapter).map(|images| {
+                images
+                    .into_iter()
+                    .map(|path| {
+                        let size = pictures::dimensions(&path).unwrap_or((2, 3));
+                        Image { path, size }
+                    })
+                    .collect::<Vec<_>>()
+            })
+        })
+        .await;
+        let state = &page.manual;
+        if state.generation.get() != generation {
+            return;
+        }
+        let images = listed.unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not list a chapter");
+            Vec::new()
+        });
+        let paths: Vec<PathBuf> = images.iter().map(|image| image.path.clone()).collect();
+        state.rows.set_vec(
+            paths
+                .iter()
+                .map(|path| CleanupImage {
+                    name: chapters::name_of(path).into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>(),
+        );
+        state.images.replace(images);
+        layout(&app, &page);
+        for (row, path) in paths.into_iter().enumerate() {
+            let page = page.clone();
+            App::spawn(async move {
+                let Ok(_permit) = page_permits().acquire_owned().await else {
+                    return;
+                };
+                if page.manual.generation.get() != generation {
+                    return;
+                }
+                let decoded = compute(move || preview(&path, PREVIEW_WIDTH)).await;
+                if page.manual.generation.get() != generation {
+                    return;
+                }
+                if let (Ok(pixels), Some(mut shown)) = (decoded, page.manual.rows.row_data(row)) {
+                    shown.source = slint::Image::from_rgba8(pixels);
+                    page.manual.rows.set_row_data(row, shown);
+                }
+            });
+        }
+    });
+}
+
+/// Where each image goes: a grid of equal columns, each row as high as its highest image.
+fn grid(sizes: &[(u32, u32)], columns: u32, width: f32) -> (Vec<(f32, f32, f32, f32)>, f32) {
+    let columns = columns.max(1) as usize;
+    let cell = ((width - SPACING * (columns - 1) as f32) / columns as f32).max(1.0);
+    let mut places = Vec::with_capacity(sizes.len());
+    let mut top = 0.0;
+    for row in sizes.chunks(columns) {
+        let heights = row
+            .iter()
+            .map(|&(w, h)| cell * h as f32 / w.max(1) as f32 + NAME_HEIGHT);
+        let mut tallest: f32 = 0.0;
+        for (column, height) in heights.enumerate() {
+            places.push((column as f32 * (cell + SPACING), top, cell, height));
+            tallest = tallest.max(height);
+        }
+        top += tallest + SPACING;
+    }
+    (places, (top - SPACING).max(0.0))
+}
+
+/// How many images of about `image_width` fit side by side.
+fn columns_for(width: f32, image_width: u32) -> u32 {
+    let columns = ((width + SPACING) / (image_width as f32 + SPACING)).round();
+    (columns as u32).clamp(1, MAX_COLUMNS)
+}
+
+fn layout(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let state = &page.manual;
+    let sizes: Vec<(u32, u32)> = state.images.borrow().iter().map(|image| image.size).collect();
+    let (places, height) = grid(&sizes, state.columns.get(), state.view.get().0);
+    for (row, (x, y, width, tall)) in places.into_iter().enumerate() {
+        if let Some(mut shown) = state.rows.row_data(row) {
+            (shown.x, shown.y, shown.width, shown.height) = (x, y, width, tall);
+            state.rows.set_row_data(row, shown);
+        }
+    }
+    if is_current(app, page) {
+        app.window().global::<ManualData>().set_content_height(height);
+    }
+}
+
+fn show_to_edit(page: &UploadPage) {
+    page.manual.to_edit_rows.set_vec(
+        page.manual
+            .to_edit
+            .borrow()
+            .iter()
+            .map(|path| path.display().to_string().into())
+            .collect::<Vec<SharedString>>(),
+    );
+}
+
+/// The chapter `step` away, going over to the next or previous serie.
+fn neighbour(series: &[chapters::SerieFolder], chapter: &Path, forward: bool) -> Option<PathBuf> {
+    let (serie, index) = series.iter().enumerate().find_map(|(serie, folder)| {
+        let index = folder.chapters.iter().position(|c| c == chapter)?;
+        Some((serie, index))
+    })?;
+    if forward {
+        series[serie]
+            .chapters
+            .get(index + 1)
+            .or_else(|| series.get(serie + 1)?.chapters.first())
+    } else if index > 0 {
+        series[serie].chapters.get(index - 1)
+    } else {
+        series.get(serie.checked_sub(1)?)?.chapters.last()
+    }
+    .cloned()
+}
+
+fn run(app: &Rc<App>, page: &Rc<UploadPage>, command: Command, image: Option<usize>) {
+    let state = &page.manual;
+    let Some(chapter) = state.selected.borrow().clone() else {
+        return;
+    };
+    let paths: Vec<PathBuf> = state.images.borrow().iter().map(|i| i.path.clone()).collect();
+    let path = image.and_then(|index| paths.get(index));
+    match command {
+        Command::NextChapter | Command::PreviousChapter => {
+            let next = neighbour(&state.series.borrow(), &chapter, command == Command::NextChapter);
+            if next.is_some() {
+                select(app, page, next);
+            }
+        }
+        Command::MoveUp | Command::MoveDown => {
+            let content = app.window().global::<ManualData>().get_content_height();
+            let end = (state.view.get().1 - content).min(0.0);
+            state.scroll.set(if command == Command::MoveUp { 0.0 } else { end });
+            app.window().global::<ManualData>().set_scroll_y(state.scroll.get());
+        }
+        Command::Edit => {
+            if let Some(path) = path {
+                let mut to_edit = state.to_edit.borrow_mut();
+                if !to_edit.contains(path) {
+                    to_edit.push(path.clone());
+                }
+                drop(to_edit);
+                show_to_edit(page);
+            }
+        }
+        // A merge changes the files in the background.
+        _ if state.busy.get() => {}
+        Command::Delete | Command::DeleteUpTo => {
+            let Some(index) = image.filter(|&index| index < paths.len()) else {
+                return;
+            };
+            let first = if command == Command::Delete { index } else { 0 };
+            let removed = state
+                .edits
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delete(&chapter, &paths[first..=index]);
+            if let Err(error) = removed {
+                tracing::warn!(%error, "could not remove images");
+                notices::show(app, "FileActionFailed");
+            }
+            load_images(app, page);
+        }
+        Command::Merge => {
+            let (Some(path), Some(next)) = (path.cloned(), image.and_then(|index| paths.get(index + 1)).cloned())
+            else {
+                return;
+            };
+            state.busy.set(true);
+            let edits = state.edits.clone();
+            let (app, page) = (app.clone(), page.clone());
+            App::spawn(async move {
+                let merged = compute(move || {
+                    edits
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .merge(&chapter, &path, &next)
+                })
+                .await;
+                page.manual.busy.set(false);
+                if let Err(error) = merged {
+                    tracing::warn!(%error, "could not merge images");
+                    notices::show(&app, "MergeFailed");
+                }
+                load_images(&app, &page);
+            });
+        }
+    }
+}
+
+fn undo(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let state = &page.manual;
+    let Some(chapter) = state.selected.borrow().clone() else {
+        return;
+    };
+    if state.busy.get() {
+        return;
+    }
+    let undone = state
+        .edits
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .undo(&chapter);
+    match undone {
+        Ok(false) => return,
+        Ok(true) => {}
+        Err(error) => {
+            tracing::warn!(%error, "could not undo");
+            notices::show(app, "FileActionFailed");
+        }
+    }
+    load_images(app, page);
+}
+
+/// The saved images have new previews, the ones of chapters not shown are read when selected.
+pub fn images_edited(app: &Rc<App>, page: &Rc<UploadPage>) {
+    load_images(app, page);
+}
+
+fn button_of(button: i32) -> Option<Button> {
+    match button {
+        0 => Some(Button::Left),
+        1 => Some(Button::Right),
+        2 => Some(Button::Middle),
+        _ => None,
+    }
+}
+
+pub fn attach(app: &Rc<App>, data: ManualData) {
+    /// Runs `$body` with the app and the upload page on screen.
+    macro_rules! on {
+        ($on:ident, |$app:ident, $page:ident $(, $argument:ident)*| $body:expr) => {
+            let weak = Rc::downgrade(app);
+            data.$on(move |$($argument),*| {
+                if let Some($app) = weak.upgrade()
+                    && let Some($page) = current(&$app)
+                {
+                    $body
+                }
+            });
+        };
+    }
+
+    on!(on_reload, |app, page| reload(&app, &page));
+    on!(on_select, |app, page, serie, chapter| {
+        let selected = page
+            .manual
+            .series
+            .borrow()
+            .get(serie as usize)
+            .and_then(|serie| serie.chapters.get(chapter as usize).cloned());
+        if selected.is_some() {
+            select(&app, &page, selected);
+        }
+    });
+    on!(on_resized, |app, page, width, height| {
+        let state = &page.manual;
+        let widened = state.view.get().0 != width;
+        state.view.set((width, height));
+        if widened {
+            let settings = upload_settings::load(&upload_settings::file());
+            if !state.zoomed_by_user.get() && settings.zoom_mode == ZoomMode::Width {
+                state.columns.set(columns_for(width, settings.zoom_image_width));
+            }
+            layout(&app, &page);
+        }
+    });
+    on!(on_zoom, |app, page, closer| {
+        let state = &page.manual;
+        state.zoomed_by_user.set(true);
+        let columns = state.columns.get();
+        let columns = if closer { columns.saturating_sub(1) } else { columns + 1 };
+        state.columns.set(columns.clamp(1, MAX_COLUMNS));
+        layout(&app, &page);
+    });
+    on!(on_scrolled, |_app, page, y| page.manual.scroll.set(y));
+    on!(on_hover, |_app, page, index, inside| {
+        let hovered = &page.manual.hovered;
+        if inside {
+            hovered.set(Some(index as usize));
+        } else if hovered.get() == Some(index as usize) {
+            hovered.set(None);
+        }
+    });
+    on!(on_pressed, |app, page, index, button| {
+        if let Some(button) = button_of(button) {
+            let settings = upload_settings::load(&upload_settings::file());
+            let image = usize::try_from(index).ok();
+            if let Some(command) = command_of(&settings, &Shortcut::Button(button), image.is_some()) {
+                run(&app, &page, command, image);
+            }
+        }
+    });
+    on!(on_merge, |app, page, index| run(
+        &app,
+        &page,
+        Command::Merge,
+        Some(index as usize)
+    ));
+    on!(on_remove_to_edit, |_app, page, index| {
+        let mut to_edit = page.manual.to_edit.borrow_mut();
+        if (index as usize) < to_edit.len() {
+            to_edit.remove(index as usize);
+        }
+        drop(to_edit);
+        show_to_edit(&page);
+    });
+    on!(on_clear_to_edit, |_app, page| {
+        page.manual.to_edit.borrow_mut().clear();
+        show_to_edit(&page);
+    });
+    on!(on_edit_selected, |app, page| {
+        let images: Vec<PathBuf> = page
+            .manual
+            .to_edit
+            .borrow()
+            .iter()
+            .filter(|i| i.is_file())
+            .cloned()
+            .collect();
+        if !images.is_empty() {
+            editor::open(&app, &page, images);
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_key(move |text, control| {
+        let Some(app) = weak.upgrade() else { return false };
+        let Some(page) = current(&app) else { return false };
+        if page.tab() != UploadTab::ManualCleanup {
+            return false;
+        }
+        let Some(key) = key_name(&text) else { return false };
+        if control {
+            let undoing = key == "Z";
+            if undoing {
+                undo(&app, &page);
+            }
+            return undoing;
+        }
+        let settings = upload_settings::load(&upload_settings::file());
+        let image = page.manual.hovered.get();
+        let command = command_of(&settings, &Shortcut::Key(key), image.is_some());
+        if let Some(command) = command {
+            run(&app, &page, command, image);
+        }
+        command.is_some()
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{Command, columns_for, command_of, grid, neighbour};
+    use crate::chapters::SerieFolder;
+    use crate::upload_settings::{Button, Shortcut, UploadSettings};
+
+    #[test]
+    fn the_grid_has_rows_as_high_as_their_highest_image() {
+        let (places, height) = grid(&[(100, 200), (100, 100), (100, 100)], 2, 208.0);
+        assert_eq!(places[1], (108.0, 0.0, 100.0, 120.0));
+        assert_eq!(places[2], (0.0, 228.0, 100.0, 120.0));
+        assert_eq!(height, 348.0);
+        assert_eq!(columns_for(1000.0, 300), 3);
+        assert_eq!(columns_for(10.0, 300), 1);
+    }
+
+    #[test]
+    fn image_shortcuts_need_an_image_and_chapter_ones_do_not() {
+        let settings = UploadSettings::default();
+        let right = Shortcut::Button(Button::Right);
+        assert_eq!(command_of(&settings, &right, true), Some(Command::Delete));
+        assert_eq!(command_of(&settings, &right, false), None);
+        let next = Shortcut::Key("Right".into());
+        assert_eq!(command_of(&settings, &next, false), Some(Command::NextChapter));
+    }
+
+    #[test]
+    fn chapters_are_walked_across_series() {
+        let serie = |name: &str, chapters: &[&str]| SerieFolder {
+            name: name.into(),
+            chapters: chapters.iter().map(PathBuf::from).collect(),
+        };
+        let series = [serie("a", &["a/1", "a/2"]), serie("b", &["b/1"])];
+        let step = |from: &str, forward| neighbour(&series, Path::new(from), forward);
+        assert_eq!(step("a/2", true), Some("b/1".into()));
+        assert_eq!(step("b/1", false), Some("a/2".into()));
+        assert_eq!(step("b/1", true), None);
+        assert_eq!(step("a/1", false), None);
+    }
+}

@@ -1217,3 +1217,135 @@ msgstr "Extension, ex. gif"
 
 msgid "Add"
 msgstr "Ajouter"
+
+msgid "Merge"
+msgstr "Fusionner"
+
+msgid "Series folders"
+msgstr "Dossiers des séries"
+
+msgid "Reload"
+msgstr "Recharger"
+
+msgid "To edit"
+msgstr "À modifier"
+
+msgid "Edit the selection"
+msgstr "Modifier la sélection"
+
+msgid "Clear the selection"
+msgstr "Vider la sélection"
+
+msgid "Tools"
+msgstr "Outils"
+
+msgid "Pencil"
+msgstr "Crayon"
+
+msgid "Crop"
+msgstr "Rogner"
+
+msgid "Circle"
+msgstr "Cercle"
+
+msgid "Rectangle"
+msgstr "Rectangle"
+
+msgid "Width and height"
+msgstr "Largeur et hauteur"
+
+msgid "Size"
+msgstr "Taille"
+
+msgid "Ctrl+click picks a colour, Shift+click draws a line from the last point."
+msgstr "Ctrl+clic prélève une couleur, Maj+clic trace un trait depuis le dernier point."
+
+msgid "Drag to select, then Enter or double-click to crop. Drag with the right button to remove rows."
+msgstr "Glissez pour sélectionner, puis Entrée ou double-clic pour rogner. Glissez avec le bouton droit pour supprimer des lignes."
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Save all"
+msgstr "Tout enregistrer"
+
+msgid "Undo"
+msgstr "Annuler l'action"
+
+msgid "Redo"
+msgstr "Rétablir"
+
+msgid "Fit"
+msgstr "Ajuster"
+
+msgid "Some images are not saved."
+msgstr "Des images ne sont pas enregistrées."
+
+msgid "Discard"
+msgstr "Abandonner"
+
+msgid "Show the merge button on the images of the manual cleanup"
+msgstr "Afficher le bouton de fusion sur les images du nettoyage manuel"
+
+msgid "Manual cleanup shortcuts"
+msgstr "Raccourcis du nettoyage manuel"
+
+msgid "The chapter shortcuts also move between the images of the editor."
+msgstr "Les raccourcis de chapitre changent aussi d'image dans l'éditeur."
+
+msgid "Merge with the next image"
+msgstr "Fusionner avec l'image suivante"
+
+msgid "Delete the image"
+msgstr "Supprimer l'image"
+
+msgid "Delete up to the image"
+msgstr "Supprimer jusqu'à l'image"
+
+msgid "Edit the image"
+msgstr "Modifier l'image"
+
+msgid "Next chapter"
+msgstr "Chapitre suivant"
+
+msgid "Previous chapter"
+msgstr "Chapitre précédent"
+
+msgid "Go to the top"
+msgstr "Aller en haut"
+
+msgid "Go to the bottom"
+msgstr "Aller en bas"
+
+msgid "Change"
+msgstr "Changer"
+
+msgid "Press a key or click here (Escape cancels)"
+msgstr "Appuyez sur une touche ou cliquez ici (Échap annule)"
+
+msgid "The processing folder cannot be read: choose it in the settings."
+msgstr "Le dossier de traitement est illisible : choisissez-le dans les paramètres."
+
+msgid "The images could not be merged."
+msgstr "Les images n'ont pas pu être fusionnées."
+
+msgid "The files could not be changed."
+msgstr "Les fichiers n'ont pas pu être modifiés."
+
+msgid "An image could not be opened."
+msgstr "Une image n'a pas pu être ouverte."
+
+msgid "The image could not be saved."
+msgstr "L'image n'a pas pu être enregistrée."
+
+msgid "Only JPEG, PNG and WebP images can be saved: run the auto cleanup first."
+msgstr "Seules les images JPEG, PNG et WebP peuvent être enregistrées : lancez d'abord le nettoyage automatique."
+
+msgid "Left click"
+msgstr "Clic gauche"
+
+msgid "Right click"
+msgstr "Clic droit"
+
+msgid "Middle click"
+msgstr "Clic milieu"
