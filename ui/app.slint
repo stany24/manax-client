@@ -14,7 +14,7 @@ import { SerieEditData } from "serie-edit.slint";
 import { UsersData, UsersView } from "users.slint";
 import { AccountData, SettingsView } from "settings.slint";
 import { ServerSettingsData, ServerSettingsView } from "server-settings.slint";
-import { UploadData, UploadSettingsData, UploadSource, UploadTab, UploadView } from "upload.slint";
+import { UploadData, UploadError, UploadSettingsData, UploadSource, UploadTab, UploadView } from "upload.slint";
 import { NoticesData, NoticeStack } from "notices.slint";
 import {
     BrowseTab,
@@ -105,6 +105,7 @@ export {
     UploadSettingsData,
     UploadSource,
     UploadTab,
+    UploadError,
 }
 
 // One view per kind of page. The pages of the history own their state and bind it to their view when opened. The

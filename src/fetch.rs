@@ -2,18 +2,22 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::files::{move_file, move_folder};
 
-/// One fetch at a time: a second page's would move the same files.
-static FETCHING: Mutex<()> = Mutex::new(());
+/// One fetch or cleanup at a time: a second page's would work on the same files.
+static FILES: Mutex<()> = Mutex::new(());
+
+pub fn lock() -> MutexGuard<'static, ()> {
+    FILES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Moves the files of `source`, then its folders (the series), telling `progress` how many series are moved of how
 /// many. A source or processing folder that does not exist is left alone. What cannot be moved stays in the source,
 /// the rest still moves; the last failure is returned.
 pub fn fetch(source: &Path, processing: &Path, mut progress: impl FnMut(usize, usize)) -> io::Result<()> {
-    let _fetching = FETCHING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _busy = lock();
     if !source.is_dir() || !processing.is_dir() {
         return Ok(());
     }

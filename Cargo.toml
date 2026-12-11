@@ -8,7 +8,10 @@ dirs = "7.0.0"
 fast_image_resize = "6.2.0"
 icu_collator = "2.4.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+jxl-oxide = { version = "0.12.6", default-features = false, features = ["image"] }
+libheif-rs = { version = "3", default-features = false, features = ["image", "v1_17"] }
 manax-library = { version = "0.1.0", path = "../manax-library" }
+rars = { version = "0.13.3", default-features = false, features = ["encryption", "cjk-names", "parallel"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rfd = "0.18.0"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -17,6 +20,8 @@ slint = { version = "1.19.1", features = ["unstable-winit-030"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+webp = { version = "0.3.1", default-features = false }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
