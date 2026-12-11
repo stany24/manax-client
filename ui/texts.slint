@@ -102,6 +102,15 @@ export global Texts {
         if key == "EnrichNotFound" { return @tr("No author found on MangaUpdates."); }
         if key == "EnrichEmpty" { return @tr("MangaUpdates has no description or picture for this author."); }
         if key == "EnrichFailed" { return @tr("MangaUpdates could not be read."); }
+        if key == "CleanupFolderMissing" { return @tr("The processing folder cannot be read: choose it in the settings."); }
+        if key == "MergeFailed" { return @tr("The images could not be merged."); }
+        if key == "FileActionFailed" { return @tr("The files could not be changed."); }
+        if key == "ImageLoadFailed" { return @tr("An image could not be opened."); }
+        if key == "ImageSaveFailed" { return @tr("The image could not be saved."); }
+        if key == "ImageSaveFormat" { return @tr("Only JPEG, PNG and WebP images can be saved: run the auto cleanup first."); }
+        if key == "MouseLeft" { return @tr("Left click"); }
+        if key == "MouseRight" { return @tr("Right click"); }
+        if key == "MouseMiddle" { return @tr("Middle click"); }
         if key == "" { return ""; }
         return @tr("Unexpected error: {}", key);
     }

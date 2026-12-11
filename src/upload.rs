@@ -1,5 +1,5 @@
-//! The upload page (C# `UploadPageViewModel` and its tabs; the fetching and auto cleanup tabs are built) and the
-//! upload settings of the UI settings page.
+//! The upload page (C# `UploadPageViewModel` and its tabs; the auto upload tab is not built) and the upload settings
+//! of the UI settings page.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -11,10 +11,15 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::cleanup::{self, CleanupError, Event};
+use crate::editor::{self, Editor};
+use crate::manual::{self, ManualState};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
-use crate::upload_settings::{self, UploadSettings, ZoomMode};
-use crate::{AppWindow, UploadData, UploadError, UploadSettingsData, UploadSource, UploadTab, fetch};
+use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
+use crate::{
+    AppWindow, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData, UploadSource,
+    UploadTab, fetch,
+};
 
 pub struct UploadPage {
     tab: Cell<UploadTab>,
@@ -27,6 +32,8 @@ pub struct UploadPage {
     archives: Cell<(usize, usize)>,
     images: Cell<(usize, usize)>,
     errors: Rc<VecModel<UploadError>>,
+    pub manual: ManualState,
+    pub editor: RefCell<Option<Editor>>,
 }
 
 impl UploadPage {
@@ -51,7 +58,17 @@ impl UploadPage {
             archives: Cell::default(),
             images: Cell::default(),
             errors: Rc::default(),
+            manual: ManualState::new(),
+            editor: RefCell::default(),
         })
+    }
+
+    pub fn tab(&self) -> UploadTab {
+        self.tab.get()
+    }
+
+    pub fn set_tab(&self, tab: UploadTab) {
+        self.tab.set(tab);
     }
 
     /// Follows the settings, which may have changed since the page was last shown.
@@ -104,7 +121,30 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
     });
 
+    manual::attach(app, window.global::<ManualData>());
+    editor::attach(app, window.global::<EditorData>());
+
     let settings = window.global::<UploadSettingsData>();
+    let weak = Rc::downgrade(app);
+    settings.on_bind_key(move |index, text| {
+        let (Some(app), Some(key)) = (weak.upgrade(), key_name(&text)) else {
+            return false;
+        };
+        bind_shortcut(&app, index, Shortcut::Key(key));
+        true
+    });
+    let weak = Rc::downgrade(app);
+    settings.on_bind_button(move |index, button| {
+        let button = match button {
+            0 => Button::Left,
+            1 => Button::Right,
+            2 => Button::Middle,
+            _ => return,
+        };
+        if let Some(app) = weak.upgrade() {
+            bind_shortcut(&app, index, Shortcut::Button(button));
+        }
+    });
     let weak = Rc::downgrade(app);
     settings.on_add_sources(move || {
         if let Some(app) = weak.upgrade() {
@@ -167,6 +207,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             settings.zoom_columns = data.get_zoom_columns().max(1) as u32;
             settings.zoom_image_width = data.get_zoom_width().max(1) as u32;
             settings.scroll_step = data.get_scroll_step().max(1) as u32;
+            settings.show_merge_button = data.get_show_merge_button();
         });
     });
 }
@@ -182,8 +223,16 @@ pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {
     show(app, page);
 }
 
+fn bind_shortcut(app: &App, index: i32, shortcut: Shortcut) {
+    change_settings(app, |settings| {
+        if let Some(slot) = usize::try_from(index).ok().and_then(|i| settings.shortcuts.get_mut(i)) {
+            *slot = shortcut;
+        }
+    });
+}
+
 /// Writes the page's state to the window, if it is the page on screen.
-fn show(app: &App, page: &Rc<UploadPage>) {
+pub(crate) fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     if !matches!(app.current_page(), Some(Page::Upload(current)) if Rc::ptr_eq(&current, page)) {
         return;
     }
@@ -198,6 +247,11 @@ fn show(app: &App, page: &Rc<UploadPage>) {
     let (done, total) = page.images.get();
     data.set_images_done(done as i32);
     data.set_images(total as i32);
+    match page.tab.get() {
+        UploadTab::ManualCleanup => manual::show(app, page),
+        UploadTab::ImageEditor => editor::show(app, page),
+        _ => {}
+    }
 }
 
 /// Where an error goes in the list: by step, then by file, digits as numbers.
@@ -369,6 +423,23 @@ fn bind_settings(app: &App, settings: &UploadSettings) {
     data.set_scroll_step(settings.scroll_step as i32);
     let formats: Vec<SharedString> = settings.formats_to_delete.iter().map(Into::into).collect();
     data.set_formats(ModelRc::new(VecModel::from(formats)));
+    data.set_show_merge_button(settings.show_merge_button);
+    let shortcuts: Vec<ShortcutRow> = settings
+        .shortcuts
+        .all()
+        .into_iter()
+        .map(|shortcut| match shortcut {
+            Shortcut::Button(button) => ShortcutRow {
+                button: format!("Mouse{button:?}").into(),
+                key: SharedString::new(),
+            },
+            Shortcut::Key(key) => ShortcutRow {
+                button: SharedString::new(),
+                key: key.into(),
+            },
+        })
+        .collect();
+    data.set_shortcuts(ModelRc::new(VecModel::from(shortcuts)));
 }
 
 fn change_settings(app: &App, change: impl FnOnce(&mut UploadSettings)) {

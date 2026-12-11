@@ -1,7 +1,15 @@
-import { Button, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, SpinBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, SpinBox } from "std-widgets.slint";
 import { Texts } from "texts.slint";
+import { ManualCleanupTab } from "manual-cleanup.slint";
+import { ImageEditorTab } from "image-editor.slint";
 
-export enum UploadTab { fetch, auto-cleanup, manual-cleanup }
+export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor }
+
+// A key name, or a key of `Texts` for a mouse button.
+export struct ShortcutRow {
+    button: string,
+    key: string,
+}
 
 /// What the auto cleanup could not process.
 export struct UploadError {
@@ -53,7 +61,13 @@ export global UploadSettingsData {
     callback add-sources();
     callback remove-source(int);
     callback pick-processing-folder();
-    // A number or the zoom mode changed.
+    // In the order of `Shortcuts`.
+    in property <[ShortcutRow]> shortcuts;
+    in-out property <bool> show-merge-button;
+    // False when the key cannot be bound.
+    callback bind-key(int, string) -> bool;
+    callback bind-button(int, int);
+    // A number, the zoom mode or the merge button changed.
     callback save();
 }
 
@@ -223,18 +237,78 @@ export component UploadView inherits Rectangle {
         padding: 16px;
         if UploadData.tab == UploadTab.fetch: FetchTab { }
         if UploadData.tab == UploadTab.auto-cleanup: AutoCleanupTab { }
-        if UploadData.tab == UploadTab.manual-cleanup: VerticalLayout {
-            alignment: center;
-            spacing: 8px;
-            Title {
-                text: @tr("Manual cleanup");
-                horizontal-alignment: center;
+        if UploadData.tab == UploadTab.manual-cleanup: ManualCleanupTab { }
+        if UploadData.tab == UploadTab.image-editor: ImageEditorTab { }
+    }
+}
+
+component ShortcutPicker inherits VerticalLayout {
+    in property <string> label;
+    in property <int> index;
+    property <bool> capturing;
+    property <ShortcutRow> shortcut: UploadSettingsData.shortcuts[root.index];
+
+    function stop() {
+        root.capturing = false;
+        capture.clear-focus();
+    }
+
+    spacing: 4px;
+    Text {
+        text: root.label;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: root.shortcut.button != "" ? Texts.text(root.shortcut.button) : root.shortcut.key;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        if !root.capturing: Button {
+            text: @tr("Change");
+            clicked => {
+                root.capturing = true;
+                capture.focus();
+            }
+        }
+
+        capture := FocusScope {
+            width: root.capturing ? 300px : 0px;
+            height: 32px;
+            key-pressed(event) => {
+                if !root.capturing {
+                    return reject;
+                }
+                if event.text == Key.Escape || UploadSettingsData.bind-key(root.index, event.text) {
+                    root.stop();
+                }
+                accept
+            }
+            focus-changed-event => {
+                if !self.has-focus {
+                    root.capturing = false;
+                }
             }
 
-            Text {
-                text: @tr("Not available yet.");
-                horizontal-alignment: center;
-                opacity: 0.6;
+            if root.capturing: Rectangle {
+                border-width: 1px;
+                border-color: #8888;
+                border-radius: 4px;
+
+                Text {
+                    text: @tr("Press a key or click here (Escape cancels)");
+                }
+
+                TouchArea {
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down {
+                            UploadSettingsData.bind-button(root.index, event.button == PointerEventButton.left ? 0 : event.button == PointerEventButton.right ? 1 : event.button == PointerEventButton.middle ? 2 : -1);
+                            root.stop();
+                        }
+                    }
+                }
             }
         }
     }
@@ -433,5 +507,30 @@ export component UploadSettingsView inherits VerticalLayout {
         description: @tr("Distance, in pixels, the images of the manual cleanup move at each wheel step.");
         minimum: 1;
         value <=> UploadSettingsData.scroll-step;
+    }
+
+    CheckBox {
+        text: @tr("Show the merge button on the images of the manual cleanup");
+        checked <=> UploadSettingsData.show-merge-button;
+        toggled => {
+            UploadSettingsData.save();
+        }
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Manual cleanup shortcuts");
+            font-weight: 600;
+        }
+
+        Description {
+            text: @tr("The chapter shortcuts also move between the images of the editor.");
+        }
+
+        for label[index] in [@tr("Merge with the next image"), @tr("Delete the image"), @tr("Delete up to the image"), @tr("Edit the image"), @tr("Next chapter"), @tr("Previous chapter"), @tr("Go to the top"), @tr("Go to the bottom")]: ShortcutPicker {
+            label: label;
+            index: index;
+        }
     }
 }

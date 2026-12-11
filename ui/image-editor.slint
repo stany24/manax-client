@@ -1,0 +1,661 @@
+import { Button, LineEdit, ScrollView, SpinBox } from "std-widgets.slint";
+
+export struct EditorEntry {
+    name: string,
+    folder: string,
+    thumbnail: image,
+    modified: bool,
+}
+
+// A horizontal strip of the image, in image pixels.
+export struct EditorTile {
+    source: image,
+    y: int,
+    height: int,
+}
+
+export global EditorData {
+    in property <[EditorEntry]> entries;
+    in property <[EditorTile]> tiles;
+    in property <int> selected;
+    in property <string> name;
+    in property <bool> loading;
+    in property <int> image-width;
+    in property <int> image-height;
+    in property <float> zoom;
+    in property <length> origin-x;
+    in property <length> origin-y;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in property <bool> modified;
+    in property <bool> confirm-back;
+    in property <bool> crop-tool;
+    in property <bool> has-crop;
+    in property <int> crop-x;
+    in property <int> crop-y;
+    in property <int> crop-width;
+    in property <int> crop-height;
+    in property <length> selection-x;
+    in property <length> selection-y;
+    in property <length> selection-width;
+    in property <length> selection-height;
+    in property <bool> removing;
+    in property <length> removed-y;
+    in property <length> removed-height;
+    in property <int> pencil-size;
+    in property <int> pencil-height;
+    in property <bool> rectangle;
+    in property <color> color;
+    in property <string> color-hex;
+    in property <bool> brush-visible;
+    in property <length> brush-x;
+    in property <length> brush-y;
+    in property <length> brush-width;
+    in property <length> brush-height;
+    // Path commands from the last stroke to the pointer, with Shift.
+    in property <string> line;
+    // 0 cross, 1 and 2 diagonals, 3 horizontal, 4 vertical, 5 move.
+    in property <int> cursor;
+    in-out property <length> view-width;
+    in-out property <length> view-height;
+    callback select(int);
+    callback previous();
+    callback next();
+    callback resized(length, length);
+    callback fit();
+    // The place, the button (0 left, 1 right, 2 middle), Shift and Ctrl.
+    callback pressed(length, length, int, bool, bool);
+    callback moved(length, length, bool);
+    callback released(int);
+    callback exited();
+    callback wheel(length, length, length, length, bool, bool);
+    callback double-clicked();
+    callback select-tool(bool);
+    callback set-rectangle(bool);
+    callback set-pencil-size(int, int);
+    callback set-color-hex(string);
+    callback set-crop(int, int, int, int);
+    callback commit-crop();
+    callback cancel-crop();
+    callback undo();
+    callback redo();
+    callback save();
+    callback save-all();
+    callback back();
+    // 0 save, 1 discard, 2 stay.
+    callback answer-back(int);
+    callback key(string, bool, bool) -> bool;
+}
+
+component Title inherits Text {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+component Hint inherits Text {
+    wrap: word-wrap;
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+component Swatch inherits Rectangle {
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: gray;
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A frame seen on any background.
+component Frame inherits Rectangle {
+    in property <length> radius;
+    border-width: 1px;
+    border-color: white;
+    border-radius: root.radius;
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-width: 1px;
+        border-color: black;
+        border-radius: root.radius;
+    }
+}
+
+component Canvas inherits Rectangle {
+    pure function button(button: PointerEventButton) -> int {
+        button == PointerEventButton.left ? 0 : button == PointerEventButton.right ? 1 : button == PointerEventButton.middle ? 2 : -1
+    }
+
+    callback pressed();
+    clip: true;
+    background: #8881;
+
+    init => {
+        EditorData.view-width = self.width;
+        EditorData.view-height = self.height;
+        EditorData.resized(self.width, self.height);
+    }
+    changed width => {
+        EditorData.view-width = self.width;
+        EditorData.view-height = self.height;
+        EditorData.resized(self.width, self.height);
+    }
+    changed height => {
+        EditorData.view-width = self.width;
+        EditorData.view-height = self.height;
+        EditorData.resized(self.width, self.height);
+    }
+
+    for tile in EditorData.tiles: Image {
+        x: EditorData.origin-x;
+        y: EditorData.origin-y + tile.y * EditorData.zoom * 1px;
+        width: EditorData.image-width * EditorData.zoom * 1px;
+        height: tile.height * EditorData.zoom * 1px;
+        source: tile.source;
+        image-fit: fill;
+        image-rendering: EditorData.zoom >= 1 ? ImageRendering.pixelated : ImageRendering.smooth;
+    }
+
+    if EditorData.image-width > 0: Rectangle {
+        x: EditorData.origin-x;
+        y: EditorData.origin-y;
+        width: EditorData.image-width * EditorData.zoom * 1px;
+        height: EditorData.image-height * EditorData.zoom * 1px;
+        border-width: 1px;
+        border-color: gray;
+    }
+
+    // What the crop leaves out.
+    if EditorData.has-crop: Rectangle {
+        x: EditorData.origin-x;
+        y: EditorData.origin-y;
+        width: EditorData.image-width * EditorData.zoom * 1px;
+        height: EditorData.selection-y - EditorData.origin-y;
+        background: #00000096;
+    }
+    if EditorData.has-crop: Rectangle {
+        x: EditorData.origin-x;
+        y: EditorData.selection-y + EditorData.selection-height;
+        width: EditorData.image-width * EditorData.zoom * 1px;
+        height: max(0px, EditorData.origin-y + EditorData.image-height * EditorData.zoom * 1px - self.y);
+        background: #00000096;
+    }
+    if EditorData.has-crop: Rectangle {
+        x: EditorData.origin-x;
+        y: EditorData.selection-y;
+        width: EditorData.selection-x - EditorData.origin-x;
+        height: EditorData.selection-height;
+        background: #00000096;
+    }
+    if EditorData.has-crop: Rectangle {
+        x: EditorData.selection-x + EditorData.selection-width;
+        y: EditorData.selection-y;
+        width: max(0px, EditorData.origin-x + EditorData.image-width * EditorData.zoom * 1px - self.x);
+        height: EditorData.selection-height;
+        background: #00000096;
+    }
+    if EditorData.has-crop: Frame {
+        x: EditorData.selection-x;
+        y: EditorData.selection-y;
+        width: EditorData.selection-width;
+        height: EditorData.selection-height;
+    }
+
+    if EditorData.removing: Rectangle {
+        x: EditorData.origin-x;
+        y: EditorData.removed-y;
+        width: EditorData.image-width * EditorData.zoom * 1px;
+        height: EditorData.removed-height;
+        background: #dc282870;
+        border-width: 1px;
+        border-color: white;
+    }
+
+    if EditorData.brush-visible: Frame {
+        x: EditorData.brush-x;
+        y: EditorData.brush-y;
+        width: EditorData.brush-width;
+        height: EditorData.brush-height;
+        radius: EditorData.rectangle ? 0px : self.width / 2;
+    }
+
+    if EditorData.line != "": Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: EditorData.line;
+        stroke: black;
+        stroke-width: 1px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: EditorData.cursor == 1 ? MouseCursor.nwse-resize : EditorData.cursor == 2 ? MouseCursor.nesw-resize : EditorData.cursor == 3 ? MouseCursor.ew-resize : EditorData.cursor == 4 ? MouseCursor.ns-resize : EditorData.cursor == 5 ? MouseCursor.move : MouseCursor.crosshair;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.pressed();
+                EditorData.pressed(self.mouse-x, self.mouse-y, root.button(event.button), event.modifiers.shift, event.modifiers.control);
+            } else if event.kind == PointerEventKind.up {
+                EditorData.released(root.button(event.button));
+            } else if event.kind == PointerEventKind.move {
+                EditorData.moved(self.mouse-x, self.mouse-y, event.modifiers.shift);
+            }
+        }
+        scroll-event(event) => {
+            EditorData.wheel(self.mouse-x, self.mouse-y, event.delta-x, event.delta-y, event.modifiers.shift, event.modifiers.control);
+            accept
+        }
+        double-clicked => {
+            EditorData.double-clicked();
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                EditorData.exited();
+            }
+        }
+    }
+
+    if EditorData.loading: Text {
+        text: @tr("Loading…");
+    }
+}
+
+export component ImageEditorTab inherits FocusScope {
+    capture-key-pressed(event) => {
+        EditorData.key(event.text, event.modifiers.shift, event.modifiers.control) ? accept : reject
+    }
+    init => {
+        self.focus();
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+
+        ScrollView {
+            height: 110px;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                for entry[index] in EditorData.entries: Rectangle {
+                    width: 72px;
+                    height: 96px;
+                    border-width: index == EditorData.selected ? 2px : 0px;
+                    border-color: #2196f3;
+
+                    Image {
+                        x: 8px;
+                        y: 4px;
+                        width: 56px;
+                        height: 72px;
+                        source: entry.thumbnail;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        y: parent.height - 18px;
+                        width: parent.width;
+                        text: (entry.modified ? "● " : "") + entry.name;
+                        font-size: 10px;
+                        overflow: elide;
+                        horizontal-alignment: center;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            EditorData.select(index);
+                            root.focus();
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+
+            VerticalLayout {
+                width: 260px;
+                spacing: 8px;
+                Title {
+                    text: @tr("Tools");
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    Button {
+                        text: @tr("Pencil");
+                        primary: !EditorData.crop-tool;
+                        clicked => {
+                            EditorData.select-tool(false);
+                            root.focus();
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Crop");
+                        primary: EditorData.crop-tool;
+                        clicked => {
+                            EditorData.select-tool(true);
+                            root.focus();
+                        }
+                    }
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 8px;
+
+                        if !EditorData.crop-tool: VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button {
+                                    text: @tr("Circle");
+                                    primary: !EditorData.rectangle;
+                                    clicked => {
+                                        EditorData.set-rectangle(false);
+                                        root.focus();
+                                    }
+                                }
+
+                                Button {
+                                    text: @tr("Rectangle");
+                                    primary: EditorData.rectangle;
+                                    clicked => {
+                                        EditorData.set-rectangle(true);
+                                        root.focus();
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: EditorData.rectangle ? @tr("Width and height") : @tr("Size");
+                            }
+
+                            SpinBox {
+                                minimum: 1;
+                                maximum: 10000;
+                                value: EditorData.pencil-size;
+                                edited(value) => {
+                                    EditorData.set-pencil-size(value, EditorData.pencil-height);
+                                }
+                            }
+
+                            if EditorData.rectangle: SpinBox {
+                                minimum: 1;
+                                maximum: 10000;
+                                value: EditorData.pencil-height;
+                                edited(value) => {
+                                    EditorData.set-pencil-size(EditorData.pencil-size, value);
+                                }
+                            }
+
+                            Text {
+                                text: @tr("Color");
+                            }
+
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 8px;
+                                Rectangle {
+                                    width: 28px;
+                                    height: 28px;
+                                    background: EditorData.color;
+                                    border-width: 2px;
+                                    border-color: #2196f3;
+                                }
+
+                                Swatch {
+                                    background: white;
+                                    clicked => {
+                                        EditorData.set-color-hex("#FFFFFF");
+                                    }
+                                }
+
+                                Swatch {
+                                    background: black;
+                                    clicked => {
+                                        EditorData.set-color-hex("#000000");
+                                    }
+                                }
+                            }
+
+                            LineEdit {
+                                text: EditorData.color-hex;
+                                accepted(text) => {
+                                    EditorData.set-color-hex(text);
+                                    root.focus();
+                                }
+                            }
+
+                            Hint {
+                                text: @tr("Ctrl+click picks a colour, Shift+click draws a line from the last point.");
+                            }
+                        }
+
+                        if EditorData.crop-tool: VerticalLayout {
+                            spacing: 8px;
+                            Hint {
+                                text: @tr("Drag to select, then Enter or double-click to crop. Drag with the right button to remove rows.");
+                            }
+
+                            if EditorData.has-crop: VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: @tr("Position");
+                                }
+
+                                SpinBox {
+                                    maximum: EditorData.image-width;
+                                    value: EditorData.crop-x;
+                                    edited(value) => {
+                                        EditorData.set-crop(value, EditorData.crop-y, EditorData.crop-width, EditorData.crop-height);
+                                    }
+                                }
+
+                                SpinBox {
+                                    maximum: EditorData.image-height;
+                                    value: EditorData.crop-y;
+                                    edited(value) => {
+                                        EditorData.set-crop(EditorData.crop-x, value, EditorData.crop-width, EditorData.crop-height);
+                                    }
+                                }
+
+                                Text {
+                                    text: @tr("Size");
+                                }
+
+                                SpinBox {
+                                    minimum: 1;
+                                    maximum: EditorData.image-width;
+                                    value: EditorData.crop-width;
+                                    edited(value) => {
+                                        EditorData.set-crop(EditorData.crop-x, EditorData.crop-y, value, EditorData.crop-height);
+                                    }
+                                }
+
+                                SpinBox {
+                                    minimum: 1;
+                                    maximum: EditorData.image-height;
+                                    value: EditorData.crop-height;
+                                    edited(value) => {
+                                        EditorData.set-crop(EditorData.crop-x, EditorData.crop-y, EditorData.crop-width, value);
+                                    }
+                                }
+
+                                Button {
+                                    text: @tr("Crop");
+                                    clicked => {
+                                        EditorData.commit-crop();
+                                        root.focus();
+                                    }
+                                }
+
+                                Button {
+                                    text: @tr("Cancel");
+                                    clicked => {
+                                        EditorData.cancel-crop();
+                                        root.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    text: @tr("Save");
+                    enabled: EditorData.modified;
+                    clicked => {
+                        EditorData.save();
+                        root.focus();
+                    }
+                }
+
+                Button {
+                    text: @tr("Save all");
+                    clicked => {
+                        EditorData.save-all();
+                        root.focus();
+                    }
+                }
+
+                Button {
+                    text: @tr("Back");
+                    clicked => {
+                        EditorData.back();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    Title {
+                        text: EditorData.name;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Button {
+                        text: "◀";
+                        enabled: EditorData.selected > 0;
+                        clicked => {
+                            EditorData.previous();
+                            root.focus();
+                        }
+                    }
+
+                    Button {
+                        text: "▶";
+                        enabled: EditorData.selected + 1 < EditorData.entries.length;
+                        clicked => {
+                            EditorData.next();
+                            root.focus();
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Undo");
+                        enabled: EditorData.can-undo;
+                        clicked => {
+                            EditorData.undo();
+                            root.focus();
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Redo");
+                        enabled: EditorData.can-redo;
+                        clicked => {
+                            EditorData.redo();
+                            root.focus();
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Fit");
+                        clicked => {
+                            EditorData.fit();
+                            root.focus();
+                        }
+                    }
+                }
+
+                Canvas {
+                    vertical-stretch: 1;
+                    pressed => {
+                        root.focus();
+                    }
+                }
+            }
+        }
+    }
+
+    if EditorData.confirm-back: Rectangle {
+        background: #000000a0;
+        TouchArea { }
+
+        Rectangle {
+            width: 420px;
+            height: question.preferred-height;
+            background: #333;
+            border-radius: 8px;
+
+            question := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text {
+                    text: @tr("Some images are not saved.");
+                    color: white;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: @tr("Save all");
+                        primary: true;
+                        clicked => {
+                            EditorData.answer-back(0);
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Discard");
+                        clicked => {
+                            EditorData.answer-back(1);
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Cancel");
+                        clicked => {
+                            EditorData.answer-back(2);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

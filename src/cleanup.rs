@@ -224,7 +224,7 @@ fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> 
 }
 
 /// To a smaller width, keeping the ratio. Transparent images are filtered with Mitchell, as ImageMagick does.
-fn resize(image: DynamicImage, width: u32) -> Result<DynamicImage, PictureError> {
+pub(crate) fn resize(image: DynamicImage, width: u32) -> Result<DynamicImage, PictureError> {
     let height = (f64::from(image.height()) * f64::from(width) / f64::from(image.width())).round() as u32;
     let height = height.max(1);
     let (pixel, filter) = match &image {
