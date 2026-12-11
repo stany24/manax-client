@@ -1166,3 +1166,54 @@ msgstr "Là où les fichiers des dossiers sources sont déplacés, pour être tr
 
 msgid "{} / {} series"
 msgstr "{} / {} séries"
+
+msgid "Failed to extract the rar file {}: {}"
+msgstr "Échec de l'extraction du fichier rar {} : {}"
+
+msgid "Failed to extract the zip file {}: {}"
+msgstr "Échec de l'extraction du fichier zip {} : {}"
+
+msgid "Failed to convert the image {}: {}"
+msgstr "Échec de la conversion de l'image {} : {}"
+
+msgid "Another image has the same name as {}: rename one of them"
+msgstr "Une autre image porte le même nom que {} : renommez l'une des deux"
+
+msgid "Failed to merge the small images of {}: {}"
+msgstr "Échec de la fusion des petites images de {} : {}"
+
+msgid "Failed to load the server settings: {}"
+msgstr "Échec du chargement des paramètres du serveur : {}"
+
+msgid "Cleanup stopped: {}"
+msgstr "Nettoyage interrompu : {}"
+
+msgid "Archive processing"
+msgstr "Traitement des archives"
+
+msgid "Image processing"
+msgstr "Traitement des images"
+
+msgid "Processing…"
+msgstr "Traitement en cours…"
+
+msgid "Start cleanup"
+msgstr "Démarrer le nettoyage"
+
+msgid "Errors ({})"
+msgstr "Erreurs ({})"
+
+msgid "Manual cleanup"
+msgstr "Nettoyage manuel"
+
+msgid "Formats to delete"
+msgstr "Formats à supprimer"
+
+msgid "Files with these extensions are deleted during auto cleanup."
+msgstr "Les fichiers avec ces extensions sont supprimés lors du nettoyage automatique."
+
+msgid "Extension, e.g. gif"
+msgstr "Extension, ex. gif"
+
+msgid "Add"
+msgstr "Ajouter"

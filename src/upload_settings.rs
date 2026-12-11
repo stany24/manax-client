@@ -23,6 +23,8 @@ pub struct UploadSettings {
     pub processing_folder: PathBuf,
     pub source_folders: Vec<PathBuf>,
     pub small_image_height: u32,
+    /// Extensions of the files the auto cleanup deletes.
+    pub formats_to_delete: Vec<String>,
     pub zoom_mode: ZoomMode,
     pub zoom_columns: u32,
     pub zoom_image_width: u32,
@@ -35,6 +37,7 @@ impl Default for UploadSettings {
             processing_folder: PathBuf::new(),
             source_folders: Vec::new(),
             small_image_height: 150,
+            formats_to_delete: ["xml", "bin", "js", "css", "html", "part"].map(String::from).into(),
             zoom_mode: ZoomMode::default(),
             zoom_columns: 4,
             zoom_image_width: 300,

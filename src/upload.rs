@@ -1,5 +1,5 @@
-//! The upload page (C# `UploadPageViewModel` and its tabs; only the fetching tab is built) and the upload settings of
-//! the UI settings page.
+//! The upload page (C# `UploadPageViewModel` and its tabs; the fetching and auto cleanup tabs are built) and the
+//! upload settings of the UI settings page.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -10,10 +10,11 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc;
 
 use crate::app::App;
+use crate::cleanup::{self, CleanupError, Event};
 use crate::navigation::Page;
-use crate::runtime::{compute, detach};
+use crate::runtime::{background, compute, detach};
 use crate::upload_settings::{self, UploadSettings, ZoomMode};
-use crate::{AppWindow, UploadData, UploadSettingsData, UploadSource, UploadTab, fetch};
+use crate::{AppWindow, UploadData, UploadError, UploadSettingsData, UploadSource, UploadTab, fetch};
 
 pub struct UploadPage {
     tab: Cell<UploadTab>,
@@ -22,6 +23,10 @@ pub struct UploadPage {
     sources: Rc<VecModel<UploadSource>>,
     busy: Cell<bool>,
     failed: Cell<bool>,
+    /// How many of how many the cleanup has processed.
+    archives: Cell<(usize, usize)>,
+    images: Cell<(usize, usize)>,
+    errors: Rc<VecModel<UploadError>>,
 }
 
 impl UploadPage {
@@ -43,6 +48,9 @@ impl UploadPage {
             sources: Rc::default(),
             busy: Cell::new(false),
             failed: Cell::new(false),
+            archives: Cell::default(),
+            images: Cell::default(),
+            errors: Rc::default(),
         })
     }
 
@@ -76,11 +84,22 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
     });
     let weak = Rc::downgrade(app);
+    data.on_clean(move || {
+        if let Some(app) = weak.upgrade()
+            && let Some(Page::Upload(page)) = app.current_page()
+        {
+            clean(&app, &page);
+        }
+    });
+    let weak = Rc::downgrade(app);
     data.on_skip(move || {
         if let Some(app) = weak.upgrade()
             && let Some(Page::Upload(page)) = app.current_page()
         {
-            page.tab.set(UploadTab::AutoCleanup);
+            page.tab.set(match page.tab.get() {
+                UploadTab::Fetch => UploadTab::AutoCleanup,
+                _ => UploadTab::ManualCleanup,
+            });
             show(&app, &page);
         }
     });
@@ -110,6 +129,30 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
     });
     let weak = Rc::downgrade(app);
+    settings.on_add_format(move |format| {
+        let format = format.trim().trim_start_matches(['*', '.']).to_lowercase();
+        if let Some(app) = weak.upgrade()
+            && !format.is_empty()
+        {
+            change_settings(&app, |settings| {
+                if !settings.formats_to_delete.contains(&format) {
+                    settings.formats_to_delete.push(format);
+                }
+            });
+        }
+    });
+    let weak = Rc::downgrade(app);
+    settings.on_remove_format(move |index| {
+        if let Some(app) = weak.upgrade() {
+            change_settings(&app, |settings| {
+                let index = index as usize;
+                if index < settings.formats_to_delete.len() {
+                    settings.formats_to_delete.remove(index);
+                }
+            });
+        }
+    });
+    let weak = Rc::downgrade(app);
     settings.on_save(move || {
         let Some(app) = weak.upgrade() else { return };
         let window = app.window();
@@ -133,9 +176,9 @@ pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {
         page.load_sources();
     }
     let window = app.window();
-    window
-        .global::<UploadData>()
-        .set_sources(ModelRc::from(page.sources.clone()));
+    let data = window.global::<UploadData>();
+    data.set_sources(ModelRc::from(page.sources.clone()));
+    data.set_errors(ModelRc::from(page.errors.clone()));
     show(app, page);
 }
 
@@ -149,6 +192,116 @@ fn show(app: &App, page: &Rc<UploadPage>) {
     data.set_tab(page.tab.get());
     data.set_busy(page.busy.get());
     data.set_status(if page.failed.get() { "FetchFailed" } else { "" }.into());
+    let (done, total) = page.archives.get();
+    data.set_archives_done(done as i32);
+    data.set_archives(total as i32);
+    let (done, total) = page.images.get();
+    data.set_images_done(done as i32);
+    data.set_images(total as i32);
+}
+
+/// Where an error goes in the list: by step, then by file, digits as numbers.
+fn error_row(errors: &VecModel<UploadError>, error: &CleanupError) -> usize {
+    errors
+        .iter()
+        .take_while(|shown| {
+            shown
+                .key
+                .as_str()
+                .cmp(error.key)
+                .then_with(|| cleanup::natural_compare(shown.file.as_str().as_ref(), error.file.as_ref()))
+                .is_le()
+        })
+        .count()
+}
+
+fn add_error(page: &UploadPage, error: CleanupError) {
+    page.errors.insert(
+        error_row(&page.errors, &error),
+        UploadError {
+            key: error.key.into(),
+            file: error.file.into(),
+            detail: error.detail.into(),
+        },
+    );
+}
+
+/// Cleans the processing folder with the server's settings; goes on to the manual cleanup without an error.
+fn clean(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let Some(api) = app.api() else { return };
+    if page.busy.replace(true) {
+        return;
+    }
+    page.failed.set(false);
+    page.archives.set((0, 0));
+    page.images.set((0, 0));
+    page.errors.set_vec(Vec::new());
+    show(app, page);
+    let settings = upload_settings::load(&upload_settings::file());
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        match background(async move { api.server_settings().await }).await {
+            Ok(server) => {
+                let options = cleanup::Options {
+                    processing: settings.processing_folder,
+                    settings: server,
+                    small_image_height: settings.small_image_height,
+                    formats_to_delete: settings.formats_to_delete,
+                };
+                run_cleanup(&app, &page, options).await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not load the server settings");
+                add_error(
+                    &page,
+                    CleanupError {
+                        key: "LoadSettings",
+                        file: String::new(),
+                        detail: error.key(),
+                    },
+                );
+            }
+        }
+        page.busy.set(false);
+        if page.errors.row_count() == 0 {
+            page.tab.set(UploadTab::ManualCleanup);
+        }
+        show(&app, &page);
+    });
+}
+
+async fn run_cleanup(app: &Rc<App>, page: &Rc<UploadPage>, options: cleanup::Options) {
+    let (sender, mut events) = mpsc::unbounded_channel();
+    let (done, result) = tokio::sync::oneshot::channel();
+    detach(compute(move || {
+        cleanup::clean(&options, |event| {
+            let _ = sender.send(event);
+        });
+        let _ = done.send(());
+    }));
+    // Images end in any order: the highest count is the one reached.
+    let advance = |counts: &Cell<(usize, usize)>, done: usize, total: usize| {
+        counts.set((counts.get().0.max(done), total));
+    };
+    while let Some(event) = events.recv().await {
+        match event {
+            Event::Archives { done, total } => advance(&page.archives, done, total),
+            Event::Images { done, total } => advance(&page.images, done, total),
+            Event::Error(error) => add_error(page, error),
+        }
+        show(app, page);
+    }
+    // Dropped without an answer when the work panicked.
+    if result.await.is_err() {
+        add_error(
+            page,
+            CleanupError {
+                key: "CleanupStopped",
+                file: String::new(),
+                detail: String::new(),
+            },
+        );
+    }
 }
 
 fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
@@ -214,6 +367,8 @@ fn bind_settings(app: &App, settings: &UploadSettings) {
     data.set_zoom_columns(settings.zoom_columns as i32);
     data.set_zoom_width(settings.zoom_image_width as i32);
     data.set_scroll_step(settings.scroll_step as i32);
+    let formats: Vec<SharedString> = settings.formats_to_delete.iter().map(Into::into).collect();
+    data.set_formats(ModelRc::new(VecModel::from(formats)));
 }
 
 fn change_settings(app: &App, change: impl FnOnce(&mut UploadSettings)) {

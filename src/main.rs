@@ -1,6 +1,8 @@
 mod account;
 mod app;
+mod archives;
 mod browse;
+mod cleanup;
 mod collate;
 mod fetch;
 mod files;
@@ -16,6 +18,7 @@ mod navigation;
 mod notices;
 mod person;
 mod persons;
+mod pictures;
 mod popup;
 mod posters;
 mod reader;

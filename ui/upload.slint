@@ -1,7 +1,16 @@
-import { Button, ComboBox, ProgressIndicator, ScrollView, SpinBox } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, SpinBox } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 
-export enum UploadTab { fetch, auto-cleanup }
+export enum UploadTab { fetch, auto-cleanup, manual-cleanup }
+
+/// What the auto cleanup could not process.
+export struct UploadError {
+    // Which step failed.
+    key: string,
+    file: string,
+    // The reason; a key of `Texts` for the server settings.
+    detail: string,
+}
 
 export struct UploadSource {
     path: string,
@@ -17,7 +26,14 @@ export global UploadData {
     in property <bool> busy;
     // A key of `Texts`.
     in property <string> status;
+    in property <int> archives-done;
+    in property <int> archives;
+    in property <int> images-done;
+    in property <int> images;
+    in property <[UploadError]> errors;
     callback fetch();
+    callback clean();
+    // To the next tab.
     callback skip();
 }
 
@@ -31,6 +47,9 @@ export global UploadSettingsData {
     in-out property <int> zoom-columns;
     in-out property <int> zoom-width;
     in-out property <int> scroll-step;
+    in property <[string]> formats;
+    callback add-format(string);
+    callback remove-format(int);
     callback add-sources();
     callback remove-source(int);
     callback pick-processing-folder();
@@ -107,15 +126,108 @@ component FetchTab inherits VerticalLayout {
     }
 }
 
+component Progress inherits VerticalLayout {
+    in property <string> label;
+    in property <int> done;
+    in property <int> total;
+
+    spacing: 4px;
+    HorizontalLayout {
+        Text {
+            text: root.label;
+            font-weight: 600;
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: root.done + " / " + root.total;
+            opacity: 0.7;
+        }
+    }
+
+    ProgressIndicator {
+        progress: root.total == 0 ? 0 : root.done / root.total;
+    }
+}
+
+component AutoCleanupTab inherits VerticalLayout {
+    pure function message(error: UploadError) -> string {
+        if error.key == "ExtractRar" { return @tr("Failed to extract the rar file {}: {}", error.file, error.detail); }
+        if error.key == "ExtractZip" { return @tr("Failed to extract the zip file {}: {}", error.file, error.detail); }
+        if error.key == "ConvertImage" { return @tr("Failed to convert the image {}: {}", error.file, error.detail); }
+        if error.key == "SameName" { return @tr("Another image has the same name as {}: rename one of them", error.file); }
+        if error.key == "MergeImages" { return @tr("Failed to merge the small images of {}: {}", error.file, error.detail); }
+        if error.key == "LoadSettings" { return @tr("Failed to load the server settings: {}", Texts.text(error.detail)); }
+        return @tr("Cleanup stopped: {}", error.detail);
+    }
+
+    spacing: 12px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Title {
+            text: @tr("Auto cleanup");
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: @tr("Skip");
+            enabled: !UploadData.busy;
+            clicked => {
+                UploadData.skip();
+            }
+        }
+    }
+
+    Progress {
+        label: @tr("Archive processing");
+        done: UploadData.archives-done;
+        total: UploadData.archives;
+    }
+
+    Progress {
+        label: @tr("Image processing");
+        done: UploadData.images-done;
+        total: UploadData.images;
+    }
+
+    Button {
+        text: UploadData.busy ? @tr("Processing…") : @tr("Start cleanup");
+        primary: true;
+        enabled: !UploadData.busy;
+        clicked => {
+            UploadData.clean();
+        }
+    }
+
+    if UploadData.errors.length > 0: Text {
+        text: @tr("Errors ({})", UploadData.errors.length);
+        font-weight: 600;
+    }
+
+    ListView {
+        vertical-stretch: 1;
+        for error in UploadData.errors: VerticalLayout {
+            padding-bottom: 6px;
+            Text {
+                text: root.message(error);
+                color: #e53935;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
 export component UploadView inherits Rectangle {
     VerticalLayout {
         padding: 16px;
         if UploadData.tab == UploadTab.fetch: FetchTab { }
-        if UploadData.tab == UploadTab.auto-cleanup: VerticalLayout {
+        if UploadData.tab == UploadTab.auto-cleanup: AutoCleanupTab { }
+        if UploadData.tab == UploadTab.manual-cleanup: VerticalLayout {
             alignment: center;
             spacing: 8px;
             Title {
-                text: @tr("Auto cleanup");
+                text: @tr("Manual cleanup");
                 horizontal-alignment: center;
             }
 
@@ -230,6 +342,53 @@ export component UploadSettingsView inherits VerticalLayout {
         label: @tr("Small image height");
         description: @tr("Images shorter than this, in pixels, are merged with the one before by the auto cleanup.");
         value <=> UploadSettingsData.small-image-height;
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Formats to delete");
+            font-weight: 600;
+        }
+
+        Description {
+            text: @tr("Files with these extensions are deleted during auto cleanup.");
+        }
+
+        for format[index] in UploadSettingsData.formats: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: format;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: @tr("Remove");
+                clicked => {
+                    UploadSettingsData.remove-format(index);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            format-input := LineEdit {
+                placeholder-text: @tr("Extension, e.g. gif");
+                accepted(text) => {
+                    UploadSettingsData.add-format(text);
+                    self.text = "";
+                }
+            }
+
+            Button {
+                text: @tr("Add");
+                clicked => {
+                    UploadSettingsData.add-format(format-input.text);
+                    format-input.text = "";
+                }
+            }
+        }
     }
 
     VerticalLayout {
