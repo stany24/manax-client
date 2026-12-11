@@ -81,13 +81,22 @@ export struct AgeOption {
     name: string,
 }
 
-export enum PopupKind { none, tag, person, role, new-user, user, permissions, delete-tag, delete-person, delete-role, delete-user, serie, inverse, library, delete-library, age-rating, delete-age-rating, save-point, delete-save-point, pick-author }
+export enum PopupKind { none, tag, person, role, new-user, user, permissions, delete-tag, delete-person, delete-role, delete-user, serie, inverse, library, delete-library, age-rating, delete-age-rating, save-point, delete-save-point, pick-author, replace-chapter, merge-chapters }
 
 export struct UserRow {
     id: int,
     name: string,
     // A `UserRole` number.
     role: int,
+}
+
+/// A chapter split in several folders of the processing folder.
+export struct SplitRow {
+    serie: string,
+    number: int,
+    // The names of the folders, in the order their pages end up in.
+    parts: string,
+    checked: bool,
 }
 
 export struct PermissionRow {

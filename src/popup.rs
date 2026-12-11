@@ -36,6 +36,8 @@ pub struct Form {
     pub permissions: Vec<i32>,
     /// The author picked among those of MangaUpdates.
     pub candidate: Option<usize>,
+    /// The split chapters checked, by position.
+    pub splits: Vec<usize>,
 }
 
 pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
@@ -146,6 +148,8 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_candidate(form.candidate.map_or(-1, |index| index as i32));
     data.set_candidates(ModelRc::default());
     data.set_preview(0);
+    data.set_folder(Default::default());
+    data.set_splits(ModelRc::default());
     data.set_refusal(Default::default());
     data.set_busy(false);
     data.set_error(Default::default());
@@ -184,6 +188,13 @@ fn read(app: &App) -> Form {
         value: trimmed(data.get_value()),
         candidate: usize::try_from(data.get_candidate()).ok(),
         role: data.get_role(),
+        splits: data
+            .get_splits()
+            .iter()
+            .enumerate()
+            .filter(|(_, split)| split.checked)
+            .map(|(index, _)| index)
+            .collect(),
         permissions: [
             data.get_read_permissions(),
             data.get_write_permissions(),
@@ -213,6 +224,7 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
         PopupKind::NewUser => !form.name.is_empty() && !form.password.is_empty(),
         PopupKind::User => !form.name.is_empty(),
         PopupKind::PickAuthor => form.candidate.is_some(),
+        PopupKind::MergeChapters => !form.splits.is_empty(),
         _ => true,
     }
 }
@@ -231,6 +243,7 @@ fn validate(app: &Rc<App>) {
         PopupKind::NewUser => !data.get_show_age_rating() || form.age_rating_id.is_some(),
         PopupKind::Serie => serie_edit::check(app),
         PopupKind::Permissions => data.get_permissions_loaded(),
+        PopupKind::ReplaceChapter => data.get_preview() == 1,
         // A refused deletion is not asked for; one that could not be checked is.
         PopupKind::DeleteSavePoint => match data.get_preview() {
             1 => data.get_refusal().is_empty(),

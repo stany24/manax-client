@@ -2,10 +2,11 @@
 
 use std::error::Error;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Cursor};
 use std::path::Path;
 
-use zip::ZipArchive;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 pub const ARCHIVE_EXTENSIONS: [&str; 4] = ["cbr", "cbz", "zip", "rar"];
 
@@ -63,4 +64,28 @@ fn extract_rar(file: &Path, destination: &Path) -> rars::Result<()> {
     options.restore_modes = false;
     rars::ArchiveReader::read_path(file)?.extract_to_dir(destination, &options)?;
     Ok(())
+}
+
+/// The cbz of a chapter folder: its files, sub folders included, links left out. Stored as they are: the images are
+/// compressed already.
+pub fn compress(folder: &Path) -> Result<Vec<u8>, Box<dyn Error + Send + Sync>> {
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(current) = folders.pop() {
+        let mut entries = fs::read_dir(&current)?.collect::<io::Result<Vec<_>>>()?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for entry in entries {
+            let kind = entry.file_type()?;
+            let path = entry.path();
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_file() {
+                let name = path.strip_prefix(folder)?.to_str().ok_or("a file name is not text")?;
+                archive.start_file(name.replace(std::path::MAIN_SEPARATOR, "/"), options)?;
+                io::copy(&mut File::open(&path)?, &mut archive)?;
+            }
+        }
+    }
+    Ok(archive.finish()?.into_inner())
 }

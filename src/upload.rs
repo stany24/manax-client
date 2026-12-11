@@ -1,4 +1,4 @@
-//! The upload page (C# `UploadPageViewModel` and its tabs; the auto upload tab is not built) and the upload settings
+//! The upload page (C# `UploadPageViewModel` and its tabs; the auto upload tab only merges split chapters) and the upload settings
 //! of the UI settings page.
 
 use std::cell::{Cell, RefCell};
@@ -18,7 +18,7 @@ use crate::runtime::{background, compute, detach};
 use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
     AppWindow, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData, UploadSource,
-    UploadTab, fetch,
+    UploadTab, fetch, split,
 };
 
 pub struct UploadPage {
@@ -28,6 +28,8 @@ pub struct UploadPage {
     sources: Rc<VecModel<UploadSource>>,
     busy: Cell<bool>,
     failed: Cell<bool>,
+    /// The last search for split chapters found none.
+    pub no_split: Cell<bool>,
     /// How many of how many the cleanup has processed.
     archives: Cell<(usize, usize)>,
     images: Cell<(usize, usize)>,
@@ -55,6 +57,7 @@ impl UploadPage {
             sources: Rc::default(),
             busy: Cell::new(false),
             failed: Cell::new(false),
+            no_split: Cell::new(false),
             archives: Cell::default(),
             images: Cell::default(),
             errors: Rc::default(),
@@ -115,9 +118,22 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         {
             page.tab.set(match page.tab.get() {
                 UploadTab::Fetch => UploadTab::AutoCleanup,
+                UploadTab::ManualCleanup => UploadTab::AutoUpload,
                 _ => UploadTab::ManualCleanup,
             });
             show(&app, &page);
+            if page.tab.get() == UploadTab::AutoUpload {
+                split::offer(&app, &page);
+            }
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_find_splits(move || {
+        if let Some(app) = weak.upgrade()
+            && let Some(Page::Upload(page)) = app.current_page()
+        {
+            split::offer(&app, &page);
         }
     });
 
@@ -240,6 +256,7 @@ pub(crate) fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     let data = window.global::<UploadData>();
     data.set_tab(page.tab.get());
     data.set_busy(page.busy.get());
+    data.set_no_split(page.no_split.get());
     data.set_status(if page.failed.get() { "FetchFailed" } else { "" }.into());
     let (done, total) = page.archives.get();
     data.set_archives_done(done as i32);

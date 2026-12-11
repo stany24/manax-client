@@ -24,6 +24,11 @@ impl Default for UploadTrash {
     }
 }
 
+/// The `host:port` of a server as a folder name.
+pub fn server_folder_name(server: &str) -> String {
+    server.replace([':', '/', '\\', '<', '>', '"', '|', '?', '*'], "_")
+}
+
 impl UploadTrash {
     pub fn new(root: PathBuf) -> Self {
         Self {
@@ -40,8 +45,7 @@ impl UploadTrash {
 
     /// Serie ids and chapter numbers are those of one server.
     fn server_folder(&self, server: &str) -> PathBuf {
-        self.root
-            .join(server.replace([':', '/', '\\', '<', '>', '"', '|', '?', '*'], "_"))
+        self.root.join(server_folder_name(server))
     }
 
     fn number_folder(&self, server: &str, serie_id: i64, number: u32) -> PathBuf {

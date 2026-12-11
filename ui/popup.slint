@@ -1,5 +1,5 @@
 import { Button, CheckBox, LineEdit, Palette, ScrollView, TextEdit } from "std-widgets.slint";
-import { AgeOption, PermissionRow, PopupKind } from "types.slint";
+import { AgeOption, PermissionRow, PopupKind, SplitRow } from "types.slint";
 import { Permissions } from "permissions.slint";
 import { Texts } from "texts.slint";
 import { Choice } from "widgets.slint";
@@ -37,7 +37,10 @@ export global PopupData {
     callback edit-permissions();
     // The value of an age rating.
     in-out property <string> value;
-    // Of a save point deletion: 0 while loading, 1 once there, 2 when it could not be.
+    // Where a chapter being replaced was extracted.
+    in property <string> folder;
+    in-out property <[SplitRow]> splits;
+    // Of a save point deletion or a chapter download: 0 while loading, 1 once there, 2 when it could not be.
     in property <int> preview;
     in property <int> series-count;
     in property <float> size;
@@ -145,6 +148,8 @@ export component PopupLayer inherits Rectangle {
     pure function title(kind: PopupKind) -> string {
         if kind == PopupKind.tag { return @tr("Tag"); }
         if kind == PopupKind.person { return @tr("Person"); }
+        if kind == PopupKind.replace-chapter { return @tr("Replace the chapter's file"); }
+        if kind == PopupKind.merge-chapters { return @tr("Merge split chapters"); }
         if kind == PopupKind.pick-author { return @tr("Choose the author"); }
         if kind == PopupKind.role { return @tr("Person role"); }
         if kind == PopupKind.new-user { return @tr("New user"); }
@@ -219,6 +224,57 @@ export component PopupLayer inherits Rectangle {
                         wrap: word-wrap;
                         init => {
                             scope.focus();
+                        }
+                    }
+                    if PopupData.kind == PopupKind.replace-chapter: VerticalLayout {
+                        spacing: 8px;
+                        // No field to type in at first: for Escape to work.
+                        init => {
+                            scope.focus();
+                        }
+                        Text {
+                            text: @tr("Chapter {}", PopupData.name);
+                            wrap: word-wrap;
+                        }
+
+                        if PopupData.preview == 0: Text {
+                            text: @tr("Downloading the chapter…");
+                            wrap: word-wrap;
+                        }
+                        if PopupData.preview == 1: Text {
+                            text: @tr("Change the pages in this folder, then replace the chapter.");
+                            wrap: word-wrap;
+                        }
+                        if PopupData.preview == 1: LineEdit {
+                            text: PopupData.folder;
+                            read-only: true;
+                        }
+                    }
+                    if PopupData.kind == PopupKind.merge-chapters: VerticalLayout {
+                        spacing: 8px;
+                        init => {
+                            scope.focus();
+                        }
+                        Text {
+                            text: @tr("These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone.");
+                            wrap: word-wrap;
+                        }
+
+                        for split[index] in PopupData.splits: VerticalLayout {
+                            CheckBox {
+                                text: @tr("{} — chapter {}", split.serie, split.number);
+                                checked: split.checked;
+                                toggled => {
+                                    PopupData.splits[index].checked = self.checked;
+                                    PopupData.edited();
+                                }
+                            }
+
+                            Text {
+                                text: split.parts;
+                                opacity: 0.7;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                     if PopupData.kind == PopupKind.pick-author: VerticalLayout {
@@ -498,7 +554,7 @@ export component PopupLayer inherits Rectangle {
                         }
 
                         Button {
-                            text: root.deleting ? @tr("Delete") : @tr("Save");
+                            text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : @tr("Save");
                             primary: true;
                             enabled: PopupData.valid && !PopupData.busy;
                             clicked => {

@@ -48,6 +48,9 @@ component Title inherits Text {
 }
 
 export component ManualCleanupTab inherits FocusScope {
+    // To the auto upload.
+    callback next();
+
     pure function button(button: PointerEventButton) -> int {
         button == PointerEventButton.left ? 0 : button == PointerEventButton.right ? 1 : button == PointerEventButton.middle ? 2 : -1
     }
@@ -257,6 +260,13 @@ export component ManualCleanupTab inherits FocusScope {
                 clicked => {
                     ManualData.clear-to-edit();
                     root.focus();
+                }
+            }
+
+            Button {
+                text: @tr("Next");
+                clicked => {
+                    root.next();
                 }
             }
         }

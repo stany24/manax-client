@@ -1,0 +1,143 @@
+//! Replacing the file of a chapter, as C#'s issues page does: its pages are extracted to a folder, changed there by
+//! the user, then sent back. The folder stays until the server takes them, so a cancelled popup loses no change.
+
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::chapter::{ChapterDto, NewChapterDto};
+use slint::ComponentHandle;
+
+use crate::app::App;
+use crate::popup::{self, Form, Popup};
+use crate::runtime::{background, compute};
+use crate::upload_trash::server_folder_name;
+use crate::{PopupData, PopupKind, archives, notices, storage};
+
+/// One folder per version of a chapter: a file changed on the server since is downloaded again.
+fn folder_of(root: &Path, server: &str, chapter: &ChapterDto) -> PathBuf {
+    root.join(server_folder_name(server)).join(format!(
+        "{}-{}",
+        chapter.id,
+        chapter.last_modification.timestamp_millis()
+    ))
+}
+
+pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
+    let Some(api) = app.api() else { return };
+    let folder = folder_of(&storage::data_folder().join("replacements"), &api.authority(), chapter);
+    let sent = NewChapterDto {
+        number: chapter.number,
+        serie_id: chapter.serie_id,
+        title: chapter.title.clone(),
+        ..NewChapterDto::default()
+    };
+    let source = folder.clone();
+    let form = Form {
+        name: chapter.number.to_string(),
+        ..Form::default()
+    };
+    let popup = Popup::new(PopupKind::ReplaceChapter, move |api, _| {
+        send(api, source.clone(), sent.clone())
+    })
+    .then(|app| notices::show(app, "ReplacementQueued"));
+    let popup = popup::open(app, popup, form);
+
+    let chapter_id = chapter.id;
+    let app = app.clone();
+    App::spawn(async move {
+        let destination = folder.clone();
+        let outcome = prepare(api, chapter_id, destination).await;
+        if !popup::is_open(&app, &popup) {
+            return;
+        }
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        match outcome {
+            Ok(()) => {
+                data.set_folder(folder.display().to_string().into());
+                data.set_preview(1);
+            }
+            Err(key) => {
+                data.set_error(key.into());
+                data.set_preview(2);
+            }
+        }
+        popup::revalidate(&app);
+    });
+}
+
+/// Downloads and extracts the chapter, unless its folder is there already. Fails with the key of the error.
+async fn prepare(api: Arc<ManaxApi>, chapter_id: i64, folder: PathBuf) -> Result<(), String> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    let archive = background(async move { api.chapter_archive(chapter_id).await })
+        .await
+        .map_err(|error| error.key())?;
+    compute(move || extract(&archive, &folder)).await.map_err(|error| {
+        tracing::warn!(%error, chapter_id, "could not extract the chapter");
+        "ExtractZip".to_owned()
+    })
+}
+
+/// Extracted aside, then renamed: a folder there is a whole chapter.
+fn extract(archive: &[u8], folder: &Path) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let part = folder.with_extension("part");
+    let file = folder.with_extension("part.cbz");
+    if part.exists() {
+        fs::remove_dir_all(&part)?;
+    }
+    if let Some(parent) = folder.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&file, archive)?;
+    archives::extract_in_place(&file).map_err(|error| error.source)?;
+    Ok(fs::rename(part, folder)?)
+}
+
+async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: NewChapterDto) -> Result<(), ApiError> {
+    let failed = |error: String| {
+        tracing::warn!(%error, "could not compress the chapter");
+        ApiError::Decode(error)
+    };
+    let source = folder.clone();
+    let archive = tokio::task::spawn_blocking(move || archives::compress(&source))
+        .await
+        .map_err(|error| failed(error.to_string()))?
+        .map_err(|error| failed(error.to_string()))?;
+    api.replace_chapter(&chapter, &archive).await?;
+    if let Err(error) = fs::remove_dir_all(&folder) {
+        tracing::warn!(%error, "could not delete the folder of the replaced chapter");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::extract;
+    use crate::archives::compress;
+    use crate::storage::TestFolder;
+
+    #[test]
+    fn a_chapter_extracted_then_compressed_keeps_its_pages() {
+        let test = TestFolder::new();
+        let source = test.path().join("source");
+        fs::create_dir_all(source.join("extra")).unwrap();
+        fs::write(source.join("1.webp"), b"one").unwrap();
+        fs::write(source.join("extra/2.webp"), b"two").unwrap();
+        let folder = test.path().join("12-5");
+
+        extract(&compress(&source).unwrap(), &folder).unwrap();
+
+        assert_eq!(fs::read(folder.join("1.webp")).unwrap(), b"one");
+        assert_eq!(fs::read(folder.join("extra/2.webp")).unwrap(), b"two");
+        assert!(!test.path().join("12-5.part").exists());
+        assert!(!test.path().join("12-5.part.cbz").exists());
+    }
+}
