@@ -4,8 +4,10 @@ import { BrowseData } from "browse-data.slint";
 import { SerieData, SerieView } from "serie.slint";
 import { ReaderView } from "reader.slint";
 import { Sidebar } from "sidebar.slint";
-import { PlaceholderView } from "placeholder.slint";
 import { TagsData, TagsView } from "tags.slint";
+import { RanksData, RanksView } from "ranks.slint";
+import { CategoriesData, CategoriesView } from "categories.slint";
+import { StatsData, UserStatsView, ServerStatsView } from "stats.slint";
 import { IssuesData, IssuesView } from "issues.slint";
 import { PersonsData, PersonsView } from "persons.slint";
 import { PersonData } from "person-data.slint";
@@ -48,6 +50,10 @@ import {
     PopupKind,
     RoleRow,
     TagRow,
+    RankRow,
+    CategoryRow,
+    StatRow,
+    StatSerie,
     PermissionRow,
     SplitRow,
     SerieOption,
@@ -108,6 +114,13 @@ export {
     PopupKind,
     RoleRow,
     TagRow,
+    RankRow,
+    CategoryRow,
+    StatRow,
+    StatSerie,
+    RanksData,
+    CategoriesData,
+    StatsData,
     TagsData,
     IssuesData,
     PersonsData,
@@ -303,6 +316,22 @@ export component AppWindow inherits Window {
                 visible: root.screen == Screen.tags;
             }
 
+            RanksView {
+                visible: root.screen == Screen.ranks;
+            }
+
+            CategoriesView {
+                visible: root.screen == Screen.categories;
+            }
+
+            UserStatsView {
+                visible: root.screen == Screen.user-stats;
+            }
+
+            ServerStatsView {
+                visible: root.screen == Screen.server-stats;
+            }
+
             IssuesView {
                 visible: root.screen == Screen.issues;
             }
@@ -335,10 +364,6 @@ export component AppWindow inherits Window {
                 visible: root.screen == Screen.upload;
             }
 
-            PlaceholderView {
-                visible: root.screen == Screen.placeholder;
-                section: root.section;
-            }
         }
     }
 

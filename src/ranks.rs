@@ -1,0 +1,265 @@
+//! The ranks page, as C# `RankPageViewModel`: every rank by its level, highest first, created, edited and deleted from
+//! there. Deleting offers to move the series ranked this way to the neighbouring rank, only where there is one. The
+//! rank of the user on a serie page is picked with [`choose`].
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use manax_library::dto::permission::Permission;
+use manax_library::dto::rank::{RankCreateDto, RankDeletionAction, RankDto, RankUpdateDto, UserRankCreateDto};
+use slint::{ComponentHandle, ModelRc, VecModel};
+
+use crate::app::App;
+use crate::models::patch;
+use crate::popup::{self, Form, Popup};
+use crate::store::{Change, Domain};
+use crate::{AppWindow, PopupData, PopupKind, RankRow, RanksData, notices};
+
+/// The level of a new rank, as C#.
+const NEW_LEVEL: i32 = 10;
+
+pub struct RanksPage {
+    state: RefCell<RanksState>,
+}
+
+#[derive(Default)]
+struct RanksState {
+    shown: bool,
+    /// The list's `content-y`, saved when the page closes.
+    scroll: f32,
+    /// The key of the error when the ranks could not be loaded.
+    error: Option<String>,
+    rows: Rc<VecModel<RankRow>>,
+}
+
+impl RanksPage {
+    /// Follows the store as long as it lives.
+    pub fn new(app: &Rc<App>) -> Rc<Self> {
+        let page = Rc::new(Self {
+            state: RefCell::default(),
+        });
+        app.store().subscribe(&page, changed);
+        page
+    }
+}
+
+pub fn attach(app: &Rc<App>, window: &AppWindow) {
+    let data = window.global::<RanksData>();
+
+    let weak = Rc::downgrade(app);
+    data.on_create(move |name| {
+        let Some(app) = weak.upgrade() else { return };
+        let popup = Popup::new(PopupKind::Rank, |api, form| async move {
+            let rank = RankCreateDto {
+                value: form.value.parse().unwrap_or_default(),
+                name: form.name,
+            };
+            api.create_rank(&rank).await.map(drop)
+        });
+        let form = Form {
+            name: name.into(),
+            value: NEW_LEVEL.to_string(),
+            ..Form::default()
+        };
+        popup::open(&app, popup, form);
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_edit(move |id| {
+        let Some(app) = weak.upgrade() else { return };
+        let id = i64::from(id);
+        let Some(rank) = rank(&app, id) else { return };
+        let popup = Popup::new(PopupKind::Rank, move |api, form| async move {
+            let rank = RankUpdateDto {
+                value: form.value.parse().unwrap_or_default(),
+                name: form.name,
+            };
+            api.update_rank(id, &rank).await
+        });
+        let form = Form {
+            name: rank.name.clone(),
+            value: rank.value.to_string(),
+            ..Form::default()
+        };
+        popup::open(&app, popup, form);
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_delete(move |id| {
+        let Some(app) = weak.upgrade() else { return };
+        let id = i64::from(id);
+        let Some(rank) = rank(&app, id) else { return };
+        let ranks = app.store().ranks().unwrap_or_default();
+        let (above, below) = neighbours(&ranks, &rank);
+        let popup = Popup::new(PopupKind::DeleteRank, move |api, form| async move {
+            let action = match form.problem {
+                Some(0) => RankDeletionAction::MoveAbove,
+                Some(1) => RankDeletionAction::MoveBelow,
+                _ => RankDeletionAction::Remove,
+            };
+            api.delete_rank(id, action).await
+        });
+        let form = Form {
+            name: rank.name.clone(),
+            ..Form::default()
+        };
+        popup::open(&app, popup, form);
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_move_above(above.map(|rank| rank.name.as_str()).unwrap_or_default().into());
+        data.set_move_below(below.map(|rank| rank.name.as_str()).unwrap_or_default().into());
+    });
+}
+
+fn rank(app: &App, id: i64) -> Option<Rc<RankDto>> {
+    app.store().ranks()?.into_iter().find(|rank| rank.id == id)
+}
+
+/// The ranks just above and just below by level, the ones a deletion can move the series to: the server picks the same
+/// from the levels.
+fn neighbours<'a>(ranks: &'a [Rc<RankDto>], rank: &RankDto) -> (Option<&'a RankDto>, Option<&'a RankDto>) {
+    let others = ranks.iter().map(|other| &**other).filter(|other| other.id != rank.id);
+    let above = others
+        .clone()
+        .filter(|other| other.value > rank.value)
+        .min_by_key(|other| other.value);
+    let below = others
+        .filter(|other| other.value < rank.value)
+        .max_by_key(|other| other.value);
+    (above, below)
+}
+
+/// Lets the user pick the rank of a serie, as C# `ChooseRank`: the ranks from the best, the current one chosen.
+pub fn choose(app: &Rc<App>, serie_id: i64, current: Option<i64>) {
+    let Some(mut ranks) = app.store().ranks() else { return };
+    ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
+    let ids: Vec<i64> = ranks.iter().map(|rank| rank.id).collect();
+    let popup = Popup::new(PopupKind::ChooseRank, {
+        let ids = ids.clone();
+        move |api, form| {
+            let rank_id = form.problem.and_then(|index| ids.get(index).copied());
+            async move {
+                match rank_id {
+                    Some(rank_id) => api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await,
+                    None => Ok(()),
+                }
+            }
+        }
+    })
+    .then(|app| notices::show(app, "RankSet"));
+    let form = Form {
+        problem: current.and_then(|id| ids.iter().position(|rank| *rank == id)),
+        ..Form::default()
+    };
+    popup::open(app, popup, form);
+    let names: Vec<slint::SharedString> = ranks.iter().map(|rank| rank.name.as_str().into()).collect();
+    let window = app.window();
+    let data = window.global::<PopupData>();
+    data.set_problems(ModelRc::from(Rc::new(VecModel::from(names))));
+    data.set_problem(
+        current
+            .and_then(|id| ids.iter().position(|rank| *rank == id))
+            .map_or(-1, |index| index as i32),
+    );
+    popup::revalidate(app);
+}
+
+/// Binds the page to the ranks view and loads what is missing.
+pub fn opened(app: &Rc<App>, page: &Rc<RanksPage>) {
+    let scroll = {
+        let mut state = page.state.borrow_mut();
+        state.shown = true;
+        app.window()
+            .global::<RanksData>()
+            .set_rows(ModelRc::from(state.rows.clone()));
+        state.scroll
+    };
+    load(app, page);
+    render(app, page);
+    app.window().global::<RanksData>().set_content_y(scroll);
+}
+
+pub fn closed(app: &Rc<App>, page: &Rc<RanksPage>) {
+    let mut state = page.state.borrow_mut();
+    state.shown = false;
+    state.scroll = app.window().global::<RanksData>().get_content_y();
+}
+
+fn load(app: &Rc<App>, page: &Rc<RanksPage>) {
+    page.state.borrow_mut().error = None;
+    app.store().ensure_ranks(app);
+}
+
+fn render(app: &Rc<App>, page: &Rc<RanksPage>) {
+    if !page.state.borrow().shown {
+        return;
+    }
+    let store = app.store();
+    let window = app.window();
+    let data = window.global::<RanksData>();
+    data.set_can_write(store.can(Permission::WriteRanks));
+    data.set_can_delete(store.can(Permission::DeleteRanks));
+
+    let state = page.state.borrow();
+    let status = match store.ranks() {
+        Some(mut ranks) => {
+            ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
+            let rows = ranks
+                .iter()
+                .map(|rank| RankRow {
+                    id: rank.id as i32,
+                    name: rank.name.as_str().into(),
+                    value: rank.value,
+                })
+                .collect();
+            patch(&state.rows, rows, |row| row.id);
+            if ranks.is_empty() { "NoRanks" } else { "" }
+        }
+        None => state.error.as_deref().unwrap_or("Loading"),
+    };
+    data.set_status(status.into());
+}
+
+/// Follows the store.
+fn changed(app: &Rc<App>, page: &Rc<RanksPage>, change: &Change) {
+    if !page.state.borrow().shown {
+        return;
+    }
+    match change {
+        Change::Resync | Change::Permissions => load(app, page),
+        Change::CatalogFailed(Domain::Ranks, key) => page.state.borrow_mut().error = Some(key.clone()),
+        Change::Catalog(Domain::Ranks) => {}
+        _ => return,
+    }
+    render(app, page);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use manax_library::dto::rank::RankDto;
+
+    use super::neighbours;
+
+    fn rank(id: i64, value: i32) -> Rc<RankDto> {
+        Rc::new(RankDto {
+            id,
+            value,
+            name: format!("rank {id}"),
+        })
+    }
+
+    #[test]
+    fn a_deletion_moves_to_the_ranks_around_it_by_level() {
+        let ranks = [rank(1, 10), rank(2, 50), rank(3, 30), rank(4, 90)];
+        let (above, below) = neighbours(&ranks, &ranks[2]);
+        assert_eq!(above.map(|rank| rank.id), Some(2));
+        assert_eq!(below.map(|rank| rank.id), Some(1));
+        let (above, below) = neighbours(&ranks, &ranks[3]);
+        assert!(above.is_none(), "nothing above the best");
+        assert_eq!(below.map(|rank| rank.id), Some(2));
+        let (above, below) = neighbours(&ranks[..1], &ranks[0]);
+        assert!(above.is_none() && below.is_none());
+    }
+}

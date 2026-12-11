@@ -18,8 +18,8 @@ use crate::runtime::background;
 use crate::store::{self, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
-    AppWindow, Screen, account, browse, issues, language, person, persons, popup, reader, serie_edit, serie_page,
-    series, server_settings, sidebar, tags, upload, users,
+    AppWindow, Screen, account, browse, categories, issues, language, person, persons, popup, ranks, reader,
+    serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
 };
 
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
@@ -59,6 +59,9 @@ impl App {
         serie_page::attach(&app, window);
         reader::attach(&app, window);
         tags::attach(&app, window);
+        ranks::attach(&app, window);
+        categories::attach(&app, window);
+        stats::attach(&app, window);
         issues::attach(&app, window);
         persons::attach(&app, window);
         person::attach(&app, window);

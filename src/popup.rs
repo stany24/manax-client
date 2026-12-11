@@ -10,6 +10,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonUpdateDto;
+use manax_library::dto::user_category::MAX_NAME_LENGTH;
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
@@ -151,6 +152,8 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_problems(ModelRc::default());
     data.set_problem(-1);
     data.set_show_age_rating(false);
+    data.set_move_above(Default::default());
+    data.set_move_below(Default::default());
     data.set_password(form.password.as_str().into());
     data.set_role(form.role);
     data.set_roles(ModelRc::default());
@@ -237,6 +240,11 @@ fn read(app: &App) -> Form {
 fn is_valid(kind: PopupKind, form: &Form) -> bool {
     match kind {
         PopupKind::Tag | PopupKind::Role | PopupKind::Library | PopupKind::SavePoint => !form.name.is_empty(),
+        PopupKind::Rank => !form.name.is_empty() && form.value.parse::<i32>().is_ok(),
+        PopupKind::Category => !form.name.is_empty() && form.name.chars().count() <= MAX_NAME_LENGTH,
+        // A new category is optional there.
+        PopupKind::SerieCategories => form.name.chars().count() <= MAX_NAME_LENGTH,
+        PopupKind::ChooseRank | PopupKind::DeleteRank => form.problem.is_some(),
         PopupKind::AgeRating => !form.name.is_empty() && form.value.parse::<i32>().is_ok_and(|value| value >= 0),
         PopupKind::Person => PersonUpdateDto {
             first_name: form.first_name.clone(),

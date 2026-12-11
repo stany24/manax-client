@@ -352,9 +352,6 @@ msgstr "Mes statistiques"
 msgid "Server stats"
 msgstr "Statistiques serveur"
 
-msgid "Not available yet."
-msgstr "Pas encore disponible."
-
 msgid "Chapter {}"
 msgstr "Chapitre {}"
 
@@ -1742,3 +1739,105 @@ msgstr "La progression de lecture de {} chapitres sur {} n'a pas pu être migré
 
 msgid "Failed"
 msgstr "Échec"
+
+msgid "Active"
+msgstr "Actifs"
+
+msgid "Available"
+msgstr "Disponible"
+
+msgid "Categories"
+msgstr "Catégories"
+
+msgid "Category"
+msgstr "Catégorie"
+
+msgid "Chapters progress"
+msgstr "Progression des chapitres"
+
+msgid "Content"
+msgstr "Contenu"
+
+msgid "Delete this category?"
+msgstr "Supprimer cette catégorie ?"
+
+msgid "Delete this rank?"
+msgstr "Supprimer ce rang ?"
+
+msgid "Disk usage"
+msgstr "Utilisation du disque"
+
+msgid "In progress"
+msgstr "En cours"
+
+msgid "Inactive"
+msgstr "Inactifs"
+
+msgid "Level (higher for better)"
+msgstr "Niveau (plus haut pour mieux)"
+
+msgid "Level {}"
+msgstr "Niveau {}"
+
+msgid "Move them to {}"
+msgstr "Les déplacer vers {}"
+
+msgid "Never read"
+msgstr "Jamais lues"
+
+msgid "New category"
+msgstr "Nouvelle catégorie"
+
+msgid "New rank"
+msgstr "Nouveau rang"
+
+msgid "No ranks yet."
+msgstr "Aucun rang pour l'instant."
+
+msgid "Rank"
+msgstr "Rang"
+
+msgid "Rank distribution"
+msgstr "Répartition des rangs"
+
+msgid "Rate"
+msgstr "Noter"
+
+msgid "Rate this serie"
+msgstr "Noter cette série"
+
+msgid "Rating saved."
+msgstr "Note enregistrée."
+
+msgid "Reads per day"
+msgstr "Lectures par jour"
+
+msgid "Remaining"
+msgstr "Restant"
+
+msgid "Remove their ranking"
+msgstr "Retirer leur classement"
+
+msgid "Rename"
+msgstr "Renommer"
+
+msgid "Series per library"
+msgstr "Séries par bibliothèque"
+
+msgid "Series progress"
+msgstr "Progression des séries"
+
+msgid "Used"
+msgstr "Utilisé"
+
+msgid "User activity"
+msgstr "Activité des utilisateurs"
+
+msgid "What becomes of the series ranked this way, by any user?"
+msgstr "Que deviennent les séries classées ainsi, par n'importe quel utilisateur ?"
+
+msgid "You have no categories yet."
+msgstr "Vous n'avez pas encore de catégories."
+
+msgid "{} series"
+msgstr "{} séries"
