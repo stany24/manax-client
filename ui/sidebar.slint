@@ -96,6 +96,14 @@ export component Sidebar inherits Rectangle {
                     }
                 }
 
+                if root.access.categories: SidebarEntry {
+                    section: Section.categories;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+
                 SidebarHeading {
                     text: @tr("Administration");
                 }

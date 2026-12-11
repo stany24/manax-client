@@ -37,6 +37,12 @@ export global SerieData {
     in property <bool> can-report;
     callback report-chapter(int);
     callback report-serie();
+    in property <bool> can-rank;
+    // The name of the rank the user gave; empty for none.
+    in property <string> rank;
+    callback choose-rank();
+    in property <bool> can-categories;
+    callback edit-categories();
 }
 
 component Hero inherits Rectangle {
@@ -85,7 +91,7 @@ component Hero inherits Rectangle {
                 }
             }
 
-            if SerieData.can-edit || SerieData.can-report: HorizontalLayout {
+            if SerieData.can-edit || SerieData.can-report || SerieData.can-rank || SerieData.can-categories: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
                 if SerieData.can-edit: Button {
@@ -98,6 +104,18 @@ component Hero inherits Rectangle {
                     text: @tr("Report an issue");
                     clicked => {
                         SerieData.report-serie();
+                    }
+                }
+                if SerieData.can-rank: Button {
+                    text: SerieData.rank == "" ? @tr("Rate") : SerieData.rank;
+                    clicked => {
+                        SerieData.choose-rank();
+                    }
+                }
+                if SerieData.can-categories: Button {
+                    text: @tr("Categories");
+                    clicked => {
+                        SerieData.edit-categories();
                     }
                 }
             }

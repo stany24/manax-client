@@ -1,0 +1,81 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { RankRow } from "types.slint";
+import { Texts } from "texts.slint";
+
+/// What the ranks page shows.
+export global RanksData {
+    in property <[RankRow]> rows;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    in property <bool> can-delete;
+    in-out property <length> content-y;
+    // With the name offered.
+    callback create(string);
+    callback edit(int);
+    callback delete(int);
+}
+
+export component RanksView inherits Rectangle {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        if RanksData.can-write: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("New rank");
+                clicked => {
+                    RanksData.create(@tr("New rank"));
+                }
+            }
+        }
+        if RanksData.status != "": Text {
+            text: Texts.text(RanksData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        ListView {
+            content-y <=> RanksData.content-y;
+            for rank in RanksData.rows: VerticalLayout {
+                padding-bottom: 8px;
+                Rectangle {
+                    border-radius: 8px;
+                    background: Palette.alternate-background;
+                    HorizontalLayout {
+                        padding: 10px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: rank.name;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: @tr("Level {}", rank.value);
+                                font-size: 12px;
+                                opacity: 0.7;
+                            }
+                        }
+
+                        if RanksData.can-write: Button {
+                            text: @tr("Edit");
+                            clicked => {
+                                RanksData.edit(rank.id);
+                            }
+                        }
+                        if RanksData.can-delete: Button {
+                            text: @tr("Delete");
+                            clicked => {
+                                RanksData.delete(rank.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -5,19 +5,22 @@ use std::rc::Rc;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
+use crate::categories::CategoriesPage;
 use crate::issues::IssuesPage;
 use crate::person::PersonPage;
 use crate::persons::PersonsPage;
+use crate::ranks::RanksPage;
 use crate::reader::ReaderPage;
 use crate::serie_page::SeriePage;
 use crate::series::SeriesPage;
 use crate::server_settings::ServerSettingsPage;
+use crate::stats::{ServerStatsPage, UserStatsPage};
 use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, account, browse, issues, person, persons, popup, reader, serie_page, server_settings, tags,
-    upload, users,
+    Screen, Section, account, browse, categories, issues, person, persons, popup, ranks, reader, serie_page,
+    server_settings, stats, tags, upload, users,
 };
 
 #[derive(Clone)]
@@ -27,6 +30,10 @@ pub enum Page {
     Serie(Rc<SeriePage>),
     Reader(Rc<ReaderPage>),
     Tags(Rc<TagsPage>),
+    Ranks(Rc<RanksPage>),
+    Categories(Rc<CategoriesPage>),
+    UserStats(Rc<UserStatsPage>),
+    ServerStats(Rc<ServerStatsPage>),
     Issues(Rc<IssuesPage>),
     Persons(Rc<PersonsPage>),
     Person(Rc<PersonPage>),
@@ -35,8 +42,6 @@ pub enum Page {
     Upload(Rc<UploadPage>),
     /// The UI settings: only the account's and the upload's for now.
     Settings,
-    /// A sidebar page that is not built yet.
-    Placeholder(Section),
 }
 
 impl Page {
@@ -46,6 +51,10 @@ impl Page {
             Page::Serie(_) => Screen::Serie,
             Page::Reader(_) => Screen::Reader,
             Page::Tags(_) => Screen::Tags,
+            Page::Ranks(_) => Screen::Ranks,
+            Page::Categories(_) => Screen::Categories,
+            Page::UserStats(_) => Screen::UserStats,
+            Page::ServerStats(_) => Screen::ServerStats,
             Page::Issues(_) => Screen::Issues,
             Page::Persons(_) => Screen::Persons,
             Page::Person(_) => Screen::Person,
@@ -53,7 +62,6 @@ impl Page {
             Page::ServerSettings(_) => Screen::ServerSettings,
             Page::Upload(_) => Screen::Upload,
             Page::Settings => Screen::Settings,
-            Page::Placeholder(_) => Screen::Placeholder,
         }
     }
 
@@ -63,13 +71,16 @@ impl Page {
             Page::Browse(_) => Section::Home,
             Page::Serie(_) | Page::Reader(_) | Page::Person(_) => Section::None,
             Page::Tags(_) => Section::Tags,
+            Page::Ranks(_) => Section::Ranks,
+            Page::Categories(_) => Section::Categories,
+            Page::UserStats(_) => Section::UserStats,
+            Page::ServerStats(_) => Section::ServerStats,
             Page::Issues(_) => Section::Issues,
             Page::Persons(_) => Section::Persons,
             Page::Users(_) => Section::Users,
             Page::ServerSettings(_) => Section::ServerSettings,
             Page::Upload(_) => Section::Upload,
             Page::Settings => Section::AppSettings,
-            Page::Placeholder(section) => *section,
         }
     }
 
@@ -80,6 +91,10 @@ impl Page {
             Page::Serie(page) => serie_page::opened(app, page),
             Page::Reader(page) => reader::opened(app, page),
             Page::Tags(page) => tags::opened(app, page),
+            Page::Ranks(page) => ranks::opened(app, page),
+            Page::Categories(page) => categories::opened(app, page),
+            Page::UserStats(page) => stats::user_opened(app, page),
+            Page::ServerStats(page) => stats::server_opened(app, page),
             Page::Issues(page) => issues::opened(app, page),
             Page::Persons(page) => persons::opened(app, page),
             Page::Person(page) => person::opened(app, page),
@@ -90,7 +105,6 @@ impl Page {
                 account::clear(app);
                 upload::show_settings(app);
             }
-            Page::Placeholder(_) => {}
         }
     }
 
@@ -101,6 +115,10 @@ impl Page {
             Page::Serie(page) => serie_page::closed(app, page),
             Page::Reader(page) => reader::closed(app, page),
             Page::Tags(page) => tags::closed(app, page),
+            Page::Ranks(page) => ranks::closed(app, page),
+            Page::Categories(page) => categories::closed(app, page),
+            Page::UserStats(page) => stats::user_closed(page),
+            Page::ServerStats(page) => stats::server_closed(page),
             Page::Issues(page) => issues::closed(app, page),
             Page::Persons(page) => persons::closed(app, page),
             Page::Person(page) => person::closed(app, page),
@@ -110,7 +128,6 @@ impl Page {
             Page::Upload(_) => {}
             // No typed password stays behind.
             Page::Settings => account::clear(app),
-            Page::Placeholder(_) => {}
         }
     }
 
@@ -120,6 +137,10 @@ impl Page {
             Page::Serie(_) => "serie",
             Page::Reader(_) => "reader",
             Page::Tags(_) => "tags",
+            Page::Ranks(_) => "ranks",
+            Page::Categories(_) => "categories",
+            Page::UserStats(_) => "user-stats",
+            Page::ServerStats(_) => "server-stats",
             Page::Issues(_) => "issues",
             Page::Persons(_) => "persons",
             Page::Person(_) => "person",
@@ -127,7 +148,6 @@ impl Page {
             Page::ServerSettings(_) => "server-settings",
             Page::Upload(_) => "upload",
             Page::Settings => "settings",
-            Page::Placeholder(_) => "placeholder",
         }
     }
 }
@@ -198,6 +218,13 @@ impl App {
     pub fn current_issues(&self) -> Option<Rc<IssuesPage>> {
         match self.current_page() {
             Some(Page::Issues(page)) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub fn current_categories(&self) -> Option<Rc<CategoriesPage>> {
+        match self.current_page() {
+            Some(Page::Categories(page)) => Some(page),
             _ => None,
         }
     }

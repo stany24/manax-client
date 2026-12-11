@@ -1,0 +1,140 @@
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { CategoryRow, StatSerie } from "types.slint";
+import { Texts } from "texts.slint";
+
+/// What the categories page shows.
+export global CategoriesData {
+    in property <[CategoryRow]> rows;
+    // The id of the category whose series are listed; -1 for none.
+    in-out property <int> selected: -1;
+    in property <[StatSerie]> series;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    callback select(int);
+    // With the name offered.
+    callback create(string);
+    callback rename(int);
+    callback delete(int);
+    // Moves a category one place up (-1) or down (1).
+    callback move(int, int);
+    callback open-serie(int);
+}
+
+export component CategoriesView inherits Rectangle {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        if CategoriesData.can-write: HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("New category");
+                clicked => {
+                    CategoriesData.create(@tr("New category"));
+                }
+            }
+        }
+        if CategoriesData.status != "": Text {
+            text: Texts.text(CategoriesData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            ListView {
+                width: 560px;
+                for category[index] in CategoriesData.rows: VerticalLayout {
+                    padding-bottom: 8px;
+                    Rectangle {
+                        border-radius: 8px;
+                        background: CategoriesData.selected == category.id ? Palette.accent-background : Palette.alternate-background;
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: category.name;
+                                        overflow: elide;
+                                        color: CategoriesData.selected == category.id ? Palette.accent-foreground : Palette.foreground;
+                                    }
+
+                                    Text {
+                                        text: @tr("{} series", category.count);
+                                        font-size: 12px;
+                                        opacity: 0.7;
+                                        color: CategoriesData.selected == category.id ? Palette.accent-foreground : Palette.foreground;
+                                    }
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        CategoriesData.select(category.id);
+                                    }
+                                }
+                            }
+
+                            if CategoriesData.can-write: Button {
+                                text: "↑";
+                                enabled: index > 0;
+                                clicked => {
+                                    CategoriesData.move(category.id, -1);
+                                }
+                            }
+                            if CategoriesData.can-write: Button {
+                                text: "↓";
+                                enabled: index < CategoriesData.rows.length - 1;
+                                clicked => {
+                                    CategoriesData.move(category.id, 1);
+                                }
+                            }
+                            if CategoriesData.can-write: Button {
+                                text: @tr("Rename");
+                                clicked => {
+                                    CategoriesData.rename(category.id);
+                                }
+                            }
+                            if CategoriesData.can-write: Button {
+                                text: @tr("Delete");
+                                clicked => {
+                                    CategoriesData.delete(category.id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ListView {
+                horizontal-stretch: 1;
+                for serie in CategoriesData.series: VerticalLayout {
+                    padding-bottom: 4px;
+                    Rectangle {
+                        border-radius: 8px;
+                        background: Palette.alternate-background;
+                        HorizontalLayout {
+                            padding: 10px;
+                            Text {
+                                text: serie.title;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                CategoriesData.open-serie(serie.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

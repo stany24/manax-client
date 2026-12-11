@@ -7,11 +7,14 @@ use manax_library::dto::permission::Permission;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
+use crate::categories::CategoriesPage;
 use crate::issues::IssuesPage;
 use crate::navigation::Page;
 use crate::persons::PersonsPage;
+use crate::ranks::RanksPage;
 use crate::runtime::background;
 use crate::server_settings::ServerSettingsPage;
+use crate::stats::{ServerStatsPage, UserStatsPage};
 use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
@@ -43,10 +46,13 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::Issues => Page::Issues(IssuesPage::new(&app)),
             Section::Persons => Page::Persons(PersonsPage::new(&app)),
             Section::Users => Page::Users(UsersPage::new(&app)),
+            Section::Ranks => Page::Ranks(RanksPage::new(&app)),
+            Section::Categories => Page::Categories(CategoriesPage::new(&app)),
+            Section::UserStats => Page::UserStats(UserStatsPage::new(&app)),
+            Section::ServerStats => Page::ServerStats(ServerStatsPage::new(&app)),
             Section::ServerSettings => Page::ServerSettings(ServerSettingsPage::new(&app)),
             Section::AppSettings => Page::Settings,
             Section::Upload => Page::Upload(UploadPage::new(&app)),
-            section => Page::Placeholder(section),
         };
         app.open_page(page);
     });
@@ -85,6 +91,7 @@ pub fn access(permissions: &[Permission]) -> SidebarAccess {
         issues: has(Permission::ReadAllIssues),
         users: has(Permission::ReadUsers),
         ranks: has(Permission::ReadRanks),
+        categories: has(Permission::ReadMyCategories),
         tags: has(Permission::ReadTags),
         upload: has(Permission::UploadChapter),
         persons: has(Permission::ReadPersons),

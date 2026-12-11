@@ -27,6 +27,7 @@ use manax_library::dto::library::LibraryDto;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonDto;
 use manax_library::dto::person_role::PersonRoleDto;
+use manax_library::dto::rank::RankDto;
 use manax_library::dto::read::ReadDto;
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::tag::TagDto;
@@ -53,6 +54,7 @@ pub enum Domain {
     Persons,
     PersonRoles,
     Users,
+    Ranks,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,6 +187,7 @@ pub struct Caches {
     persons: Catalog<PersonDto>,
     person_roles: Catalog<PersonRoleDto>,
     users: Catalog<UserDto>,
+    ranks: Catalog<RankDto>,
     automatic_chapter_issues: IssueList<IssueChapterAutomaticDto>,
     automatic_serie_issues: IssueList<IssueSerieAutomaticDto>,
     reported_chapter_issues: IssueList<IssueChapterReportedDto>,
@@ -362,6 +365,14 @@ impl Caches {
                 self.users.remove(id);
                 vec![Change::Catalog(Domain::Users)]
             }
+            Notification::RankCreated(rank) | Notification::RankUpdated(rank) => {
+                self.ranks.upsert(rank.id, rank);
+                vec![Change::Catalog(Domain::Ranks)]
+            }
+            Notification::RankDeleted(id) => {
+                self.ranks.remove(id);
+                vec![Change::Catalog(Domain::Ranks)]
+            }
             Notification::AgeRatingCreated(_)
             | Notification::AgeRatingUpdated(_)
             | Notification::AgeRatingDeleted(_) => vec![Change::AgeRatings],
@@ -496,6 +507,24 @@ impl Store {
 
     pub fn users(&self) -> Option<Vec<Rc<UserDto>>> {
         self.caches.borrow().users.values()
+    }
+
+    pub fn ranks(&self) -> Option<Vec<Rc<RankDto>>> {
+        self.caches.borrow().ranks.values()
+    }
+
+    /// Loads the ranks unless they are loaded or loading, when the user may read them and the feature is on.
+    pub fn ensure_ranks(&self, app: &Rc<App>) {
+        if !self.can(Permission::ReadRanks) {
+            return;
+        }
+        self.ensure_catalog(
+            app,
+            Domain::Ranks,
+            |c| &mut c.ranks,
+            |rank| rank.id,
+            |api| async move { api.ranks().await },
+        );
     }
 
     /// Loads the users unless they are loaded or loading, when the user may read them; as `ensure_catalogs`.

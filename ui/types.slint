@@ -1,13 +1,14 @@
-export enum Screen { login, browse, serie, reader, tags, persons, person, users, settings, placeholder, server-settings, upload, issues }
+export enum Screen { login, browse, serie, reader, tags, persons, person, users, settings, server-settings, upload, issues, ranks, categories, user-stats, server-stats }
 
 /// The sidebar entries. `none` for the pages that have none (serie, reader).
-export enum Section { none, home, issues, users, ranks, tags, upload, persons, server-settings, app-settings, user-stats, server-stats }
+export enum Section { none, home, issues, users, ranks, categories, tags, upload, persons, server-settings, app-settings, user-stats, server-stats }
 
 /// Which permission-gated sidebar entries the user can see.
 export struct SidebarAccess {
     issues: bool,
     users: bool,
     ranks: bool,
+    categories: bool,
     tags: bool,
     upload: bool,
     persons: bool,
@@ -106,7 +107,7 @@ export struct AgeOption {
     name: string,
 }
 
-export enum PopupKind { none, tag, person, role, new-user, user, permissions, delete-tag, delete-person, delete-role, delete-user, serie, inverse, library, delete-library, age-rating, delete-age-rating, save-point, delete-save-point, pick-author, replace-chapter, merge-chapters, pick-serie, report-chapter-issue, report-serie-issue }
+export enum PopupKind { none, tag, person, role, new-user, user, permissions, delete-tag, delete-person, delete-role, delete-user, serie, inverse, library, delete-library, age-rating, delete-age-rating, save-point, delete-save-point, pick-author, replace-chapter, merge-chapters, pick-serie, report-chapter-issue, report-serie-issue, rank, delete-rank, choose-rank, category, delete-category, serie-categories }
 
 export struct UserRow {
     id: int,
@@ -227,6 +228,9 @@ export global Sections {
         }
         if section == Section.ranks {
             return @tr("Ranks");
+        }
+        if section == Section.categories {
+            return @tr("Categories");
         }
         if section == Section.tags {
             return @tr("Tags");
@@ -349,4 +353,29 @@ export struct MigrationStepRow {
 export struct CreatedUserRow {
     username: string,
     password: string,
+}
+
+export struct RankRow {
+    id: int,
+    name: string,
+    value: int,
+}
+
+export struct CategoryRow {
+    id: int,
+    name: string,
+    count: int,
+}
+
+/// A bar of the stats pages: `fraction` of its section's largest value.
+export struct StatRow {
+    label: string,
+    value: string,
+    fraction: float,
+    color: color,
+}
+
+export struct StatSerie {
+    id: int,
+    title: string,
 }

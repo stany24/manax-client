@@ -25,10 +25,10 @@ use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
-use crate::store::Change;
+use crate::store::{Change, Domain};
 use crate::{
-    AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, collate, replace,
-    report, serie_edit,
+    AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, categories, collate,
+    ranks, replace, report, serie_edit,
 };
 
 /// The sizes of the images, in logical pixels.
@@ -58,6 +58,8 @@ struct SerieState {
     title: String,
     /// The key of the error when the chapters could not be loaded.
     error: Option<String>,
+    /// The rank the user gave the serie, once known.
+    my_rank: Option<i64>,
     rows: Rc<VecModel<SeriePageRow>>,
     other_titles: Rc<VecModel<OtherTitle>>,
     tags: Rc<VecModel<TagChip>>,
@@ -152,6 +154,23 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(app) = weak.upgrade() else { return };
         if let Some(page) = app.current_serie() {
             report::serie(&app, page.serie_id);
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_choose_rank(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(page) = app.current_serie() {
+            let current = page.state.borrow().my_rank;
+            ranks::choose(&app, page.serie_id, current);
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_edit_categories(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(page) = app.current_serie() {
+            categories::edit_serie(&app, page.serie_id);
         }
     });
 
@@ -259,6 +278,36 @@ fn load(app: &Rc<App>, page: &Rc<SeriePage>) {
     store.ensure_chapters(app, page.serie_id);
     store.ensure_reads(app, page.serie_id);
     store.ensure_volumes(app, page.serie_id);
+    if ranks_allowed(app) {
+        store.ensure_ranks(app);
+        load_my_rank(app, page);
+    }
+}
+
+/// Whether ranks are offered: the feature is on and the user may read them.
+fn ranks_allowed(app: &App) -> bool {
+    app.store().feature(FeatureType::Ranks) && app.store().can(Permission::ReadRanks)
+}
+
+/// Asks which rank the user gave the serie.
+fn load_my_rank(app: &Rc<App>, page: &Rc<SeriePage>) {
+    let Some(api) = app.api() else { return };
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        match background(async move { api.my_ranks().await }).await {
+            Ok(ranked) => {
+                page.state.borrow_mut().my_rank = ranked
+                    .iter()
+                    .find(|rank| rank.serie_id == page.serie_id)
+                    .map(|rank| rank.rank_id);
+                render(&app, &page);
+            }
+            // As C#: without it the serie shows no rank.
+            Err(error) => {
+                app.failed(&error);
+            }
+        }
+    });
 }
 
 fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
@@ -423,6 +472,14 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     data.set_can_write_reads(can_read && store.can(Permission::WriteChapterRead));
     // The file is downloaded first, which needs the second.
     data.set_can_report(report::allowed(app));
+    data.set_can_rank(ranks_allowed(app) && store.can(Permission::SetMyRank));
+    data.set_rank(
+        state
+            .my_rank
+            .and_then(|id| store.ranks()?.into_iter().find(|rank| rank.id == id))
+            .map_or_else(Default::default, |rank| rank.name.as_str().into()),
+    );
+    data.set_can_categories(store.can(Permission::ReadMyCategories) && store.can(Permission::WriteMyCategories));
     data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
     data.set_tab(state.tab);
     data.set_chapter_count(chapters.as_ref().map_or(0, |chapters| chapters.len() as i32));
@@ -571,7 +628,9 @@ fn changed(app: &Rc<App>, page: &Rc<SeriePage>, change: &Change) {
             load(app, page);
         }
         // Reads, volumes and features need a permission to be loaded.
-        Change::Permissions => load(app, page),
+        Change::Permissions | Change::Features => load(app, page),
+        // A deleted rank may have moved the serie to another.
+        Change::Catalog(Domain::Ranks) => load_my_rank(app, page),
         Change::Poster(id) => {
             if page.state.borrow_mut().posters.remove(id).is_none() {
                 return;

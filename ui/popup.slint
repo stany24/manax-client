@@ -23,6 +23,9 @@ export global PopupData {
     in property <[string]> problems;
     in-out property <int> problem: -1;
     in property <bool> show-age-rating;
+    // The names of the ranks a deleted rank's series can move to; empty when there is none.
+    in property <string> move-above;
+    in property <string> move-below;
     in-out property <string> password;
     // A `UserRole` number, chosen among `roles`.
     in-out property <int> role;
@@ -155,7 +158,7 @@ component PermissionColumn inherits VerticalLayout {
 /// A modal layer: clicking beside the card or pressing Escape cancels.
 export component PopupLayer inherits Rectangle {
     background: #0008;
-    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point;
+    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point || PopupData.kind == PopupKind.delete-rank || PopupData.kind == PopupKind.delete-category;
     property <bool> user-form: PopupData.kind == PopupKind.new-user || PopupData.kind == PopupKind.user;
 
     pure function title(kind: PopupKind) -> string {
@@ -171,6 +174,12 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.new-user { return @tr("New user"); }
         if kind == PopupKind.user { return @tr("User"); }
         if kind == PopupKind.permissions { return @tr("Permissions"); }
+        if kind == PopupKind.rank { return @tr("Rank"); }
+        if kind == PopupKind.delete-rank { return @tr("Delete this rank?"); }
+        if kind == PopupKind.choose-rank { return @tr("Rate this serie"); }
+        if kind == PopupKind.category { return @tr("Category"); }
+        if kind == PopupKind.delete-category { return @tr("Delete this category?"); }
+        if kind == PopupKind.serie-categories { return @tr("Categories"); }
         if kind == PopupKind.delete-tag { return @tr("Delete this tag?"); }
         if kind == PopupKind.delete-person { return @tr("Delete this person?"); }
         if kind == PopupKind.delete-user { return @tr("Delete this user?"); }
@@ -240,6 +249,80 @@ export component PopupLayer inherits Rectangle {
                         wrap: word-wrap;
                         init => {
                             scope.focus();
+                        }
+                    }
+                    if PopupData.kind == PopupKind.choose-rank: VerticalLayout {
+                        spacing: 8px;
+                        FlexboxLayout {
+                            flex-wrap: wrap;
+                            spacing: 6px;
+                            for rank[index] in PopupData.problems: Choice {
+                                text: rank;
+                                selected: PopupData.problem == index;
+                                clicked => {
+                                    PopupData.problem = index;
+                                    PopupData.edited();
+                                }
+                            }
+                        }
+                        init => {
+                            scope.focus();
+                        }
+                    }
+                    if PopupData.kind == PopupKind.delete-rank: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("What becomes of the series ranked this way, by any user?");
+                            wrap: word-wrap;
+                        }
+
+                        FlexboxLayout {
+                            flex-wrap: wrap;
+                            spacing: 6px;
+                            if PopupData.move-above != "": Choice {
+                                text: @tr("Move them to {}", PopupData.move-above);
+                                selected: PopupData.problem == 0;
+                                clicked => {
+                                    PopupData.problem = 0;
+                                    PopupData.edited();
+                                }
+                            }
+                            if PopupData.move-below != "": Choice {
+                                text: @tr("Move them to {}", PopupData.move-below);
+                                selected: PopupData.problem == 1;
+                                clicked => {
+                                    PopupData.problem = 1;
+                                    PopupData.edited();
+                                }
+                            }
+                            Choice {
+                                text: @tr("Remove their ranking");
+                                selected: PopupData.problem == 2;
+                                clicked => {
+                                    PopupData.problem = 2;
+                                    PopupData.edited();
+                                }
+                            }
+                        }
+                    }
+                    if PopupData.kind == PopupKind.serie-categories: VerticalLayout {
+                        spacing: 8px;
+                        if PopupData.splits.length == 0: Text {
+                            text: @tr("You have no categories yet.");
+                            opacity: 0.7;
+                        }
+                        for category[index] in PopupData.splits: CheckBox {
+                            text: category.serie;
+                            checked: category.checked;
+                            toggled => {
+                                PopupData.splits[index].checked = self.checked;
+                                PopupData.edited();
+                            }
+                        }
+
+                        Field {
+                            label: @tr("New category");
+                            text <=> PopupData.name;
                         }
                     }
                     if PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue: VerticalLayout {
@@ -419,10 +502,15 @@ export component PopupLayer inherits Rectangle {
                             }
                         }
                     }
-                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role || PopupData.kind == PopupKind.library || PopupData.kind == PopupKind.age-rating: Field {
+                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role || PopupData.kind == PopupKind.library || PopupData.kind == PopupKind.age-rating || PopupData.kind == PopupKind.rank || PopupData.kind == PopupKind.category: Field {
                         label: @tr("Name");
                         text <=> PopupData.name;
                         first: true;
+                    }
+                    if PopupData.kind == PopupKind.rank: Field {
+                        label: @tr("Level (higher for better)");
+                        text <=> PopupData.value;
+                        input-type: InputType.number;
                     }
                     if PopupData.kind == PopupKind.age-rating: Field {
                         label: @tr("Value (higher for older audiences)");
@@ -675,7 +763,7 @@ export component PopupLayer inherits Rectangle {
                         }
 
                         Button {
-                            text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : @tr("Save");
+                            text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : @tr("Save");
                             primary: true;
                             enabled: PopupData.valid && !PopupData.busy;
                             clicked => {
