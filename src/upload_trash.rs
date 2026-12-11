@@ -55,7 +55,6 @@ impl UploadTrash {
     }
 
     /// Moves the uploaded chapter here, unless the server already told it failed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by the auto upload, manax-client#16"))]
     pub fn keep(
         &self,
         server: &str,

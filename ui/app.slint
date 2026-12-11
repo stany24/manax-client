@@ -14,7 +14,7 @@ import { SerieEditData } from "serie-edit.slint";
 import { UsersData, UsersView } from "users.slint";
 import { AccountData, SettingsView } from "settings.slint";
 import { ServerSettingsData, ServerSettingsView } from "server-settings.slint";
-import { ShortcutRow, UploadData, UploadError, UploadSettingsData, UploadSource, UploadTab, UploadView } from "upload.slint";
+import { ShortcutRow, UploadData, UploadError, UploadSettingsData, AutoSerie, SerieLinkRow, UploadSource, UploadTab, UploadView } from "upload.slint";
 import { CleanupImage, CleanupSerie, ManualData } from "manual-cleanup.slint";
 import { EditorData, EditorEntry, EditorTile } from "image-editor.slint";
 import { NoticesData, NoticeStack } from "notices.slint";
@@ -45,6 +45,7 @@ import {
     TagRow,
     PermissionRow,
     SplitRow,
+    SerieOption,
     UserRow,
     Pick,
     PickGroup,
@@ -98,6 +99,7 @@ export {
     AccountData,
     PermissionRow,
     SplitRow,
+    SerieOption,
     UserRow,
     ServerSettingsData,
     NoticesData,
@@ -110,6 +112,8 @@ export {
     UploadSource,
     UploadTab,
     UploadError,
+    AutoSerie,
+    SerieLinkRow,
     ShortcutRow,
     ManualData,
     CleanupSerie,

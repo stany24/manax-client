@@ -38,6 +38,8 @@ pub struct Form {
     pub candidate: Option<usize>,
     /// The split chapters checked, by position.
     pub splits: Vec<usize>,
+    /// The serie picked for an upload folder.
+    pub serie: Option<i64>,
 }
 
 pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
@@ -48,6 +50,7 @@ pub struct Popup {
     kind: PopupKind,
     submit: Box<dyn Fn(Arc<ManaxApi>, Form) -> Call>,
     done: Option<Done>,
+    search: Option<Done>,
     /// The user a user form edits.
     user: Option<i64>,
 }
@@ -62,6 +65,7 @@ impl Popup {
             kind,
             submit: Box::new(move |api, form| Box::pin(submit(api, form))),
             done: None,
+            search: None,
             user: None,
         }
     }
@@ -69,6 +73,12 @@ impl Popup {
     /// Runs after the call succeeded.
     pub fn then(mut self, done: impl Fn(&Rc<App>) + 'static) -> Self {
         self.done = Some(Box::new(done));
+        self
+    }
+
+    /// Runs when the search of the popup changes.
+    pub fn on_search(mut self, search: impl Fn(&Rc<App>) + 'static) -> Self {
+        self.search = Some(Box::new(search));
         self
     }
 
@@ -103,6 +113,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
     data.on_confirm(on(|app| confirm(app, None)));
     data.on_cancel(on(close));
+    data.on_search_edited(on(|app| {
+        search(app);
+        validate(app);
+    }));
 
     let weak = Rc::downgrade(app);
     data.on_pick_color(move |picked| {
@@ -150,6 +164,10 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_preview(0);
     data.set_folder(Default::default());
     data.set_splits(ModelRc::default());
+    data.set_search(Default::default());
+    data.set_options(ModelRc::default());
+    data.set_picked(-1);
+    data.set_current(Default::default());
     data.set_refusal(Default::default());
     data.set_busy(false);
     data.set_error(Default::default());
@@ -187,6 +205,7 @@ fn read(app: &App) -> Form {
         password: trimmed(data.get_password()),
         value: trimmed(data.get_value()),
         candidate: usize::try_from(data.get_candidate()).ok(),
+        serie: Some(i64::from(data.get_picked())).filter(|id| *id >= 0),
         role: data.get_role(),
         splits: data
             .get_splits()
@@ -225,6 +244,7 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
         PopupKind::User => !form.name.is_empty(),
         PopupKind::PickAuthor => form.candidate.is_some(),
         PopupKind::MergeChapters => !form.splits.is_empty(),
+        PopupKind::PickSerie => form.serie.is_some(),
         _ => true,
     }
 }
@@ -252,6 +272,14 @@ fn validate(app: &Rc<App>) {
         _ => true,
     };
     data.set_valid(color_ok && ready && is_valid(kind, &form));
+}
+
+/// Runs the search of the open popup.
+pub fn search(app: &Rc<App>) {
+    let popup = app.popup.borrow().clone();
+    if let Some(search) = popup.as_ref().and_then(|popup| popup.search.as_ref()) {
+        search(app);
+    }
 }
 
 /// Checks the form again, after what it needs was loaded.
