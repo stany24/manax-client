@@ -32,6 +32,8 @@ export global SerieData {
     callback mark-read(int);
     callback mark-unread(int);
     callback mark-previous-read(int);
+    in property <bool> can-replace;
+    callback replace(int);
 }
 
 component Hero inherits Rectangle {
@@ -213,25 +215,31 @@ component ChapterRow inherits Rectangle {
         y: 3px;
         width: parent.width - 32px;
         height: parent.height - 6px;
-        enabled: SerieData.can-write-reads;
+        enabled: SerieData.can-write-reads || SerieData.can-replace;
 
         Menu {
-            if root.item.read != 2: MenuItem {
+            if SerieData.can-write-reads && root.item.read != 2: MenuItem {
                 title: @tr("Mark as read");
                 activated => {
                     SerieData.mark-read(root.item.id);
                 }
             }
-            if root.item.read != 0: MenuItem {
+            if SerieData.can-write-reads && root.item.read != 0: MenuItem {
                 title: @tr("Mark as unread");
                 activated => {
                     SerieData.mark-unread(root.item.id);
                 }
             }
-            MenuItem {
+            if SerieData.can-write-reads: MenuItem {
                 title: @tr("Mark previous chapters as read");
                 activated => {
                     SerieData.mark-previous-read(root.item.id);
+                }
+            }
+            if SerieData.can-replace: MenuItem {
+                title: @tr("Replace file…");
+                activated => {
+                    SerieData.replace(root.item.id);
                 }
             }
         }
@@ -301,7 +309,7 @@ component ChapterRow inherits Rectangle {
                     }
                 }
 
-                if SerieData.can-write-reads: dots := Rectangle {
+                if SerieData.can-write-reads || SerieData.can-replace: dots := Rectangle {
                     width: 32px;
                     Text {
                         text: "⋯";

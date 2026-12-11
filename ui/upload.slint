@@ -3,7 +3,7 @@ import { Texts } from "texts.slint";
 import { ManualCleanupTab } from "manual-cleanup.slint";
 import { ImageEditorTab } from "image-editor.slint";
 
-export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor }
+export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor, auto-upload }
 
 // A key name, or a key of `Texts` for a mouse button.
 export struct ShortcutRow {
@@ -43,6 +43,9 @@ export global UploadData {
     callback clean();
     // To the next tab.
     callback skip();
+    // Whether the processing folder was found without a split chapter.
+    in property <bool> no-split;
+    callback find-splits();
 }
 
 /// The upload section of the UI settings.
@@ -232,13 +235,47 @@ component AutoCleanupTab inherits VerticalLayout {
     }
 }
 
+component AutoUploadTab inherits VerticalLayout {
+    alignment: start;
+    spacing: 8px;
+    Text {
+        text: @tr("Auto upload");
+        font-size: 18px;
+        font-weight: 600;
+    }
+
+    Text {
+        text: @tr("Uploading is not built yet. Chapters split in several folders can be merged first.");
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: @tr("Merge split chapters");
+            clicked => {
+                UploadData.find-splits();
+            }
+        }
+    }
+
+    if UploadData.no-split: Text {
+        text: @tr("No split chapter in the processing folder.");
+    }
+}
+
 export component UploadView inherits Rectangle {
     VerticalLayout {
         padding: 16px;
         if UploadData.tab == UploadTab.fetch: FetchTab { }
         if UploadData.tab == UploadTab.auto-cleanup: AutoCleanupTab { }
-        if UploadData.tab == UploadTab.manual-cleanup: ManualCleanupTab { }
+        if UploadData.tab == UploadTab.manual-cleanup: ManualCleanupTab {
+            next => {
+                UploadData.skip();
+            }
+        }
         if UploadData.tab == UploadTab.image-editor: ImageEditorTab { }
+        if UploadData.tab == UploadTab.auto-upload: AutoUploadTab { }
     }
 }
 

@@ -1349,3 +1349,39 @@ msgstr "Clic droit"
 
 msgid "Middle click"
 msgstr "Clic milieu"
+
+msgid "Auto upload"
+msgstr "Envoi automatique"
+
+msgid "Change the pages in this folder, then replace the chapter."
+msgstr "Modifiez les pages de ce dossier, puis remplacez le chapitre."
+
+msgid "Downloading the chapter…"
+msgstr "Téléchargement du chapitre…"
+
+msgid "Merge split chapters"
+msgstr "Fusionner les chapitres découpés"
+
+msgid "No split chapter in the processing folder."
+msgstr "Aucun chapitre découpé dans le dossier de traitement."
+
+msgid "Replace"
+msgstr "Remplacer"
+
+msgid "Replace file…"
+msgstr "Remplacer le fichier…"
+
+msgid "Replace the chapter's file"
+msgstr "Remplacer le fichier du chapitre"
+
+msgid "The new file is sent: the chapter updates once processed."
+msgstr "Le nouveau fichier est envoyé : le chapitre sera mis à jour après traitement."
+
+msgid "These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone."
+msgstr "Ces dossiers ont le même numéro de chapitre. La fusion déplace leurs pages dans le premier et ne peut pas être annulée."
+
+msgid "Uploading is not built yet. Chapters split in several folders can be merged first."
+msgstr "L’envoi n’est pas encore disponible. Les chapitres découpés en plusieurs dossiers peuvent d’abord être fusionnés."
+
+msgid "{} — chapter {}"
+msgstr "{} — chapitre {}"
