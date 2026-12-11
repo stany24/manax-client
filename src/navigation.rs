@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
+use crate::issues::IssuesPage;
 use crate::person::PersonPage;
 use crate::persons::PersonsPage;
 use crate::reader::ReaderPage;
@@ -15,7 +16,8 @@ use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, account, browse, person, persons, popup, reader, serie_page, server_settings, tags, upload, users,
+    Screen, Section, account, browse, issues, person, persons, popup, reader, serie_page, server_settings, tags,
+    upload, users,
 };
 
 #[derive(Clone)]
@@ -25,6 +27,7 @@ pub enum Page {
     Serie(Rc<SeriePage>),
     Reader(Rc<ReaderPage>),
     Tags(Rc<TagsPage>),
+    Issues(Rc<IssuesPage>),
     Persons(Rc<PersonsPage>),
     Person(Rc<PersonPage>),
     Users(Rc<UsersPage>),
@@ -43,6 +46,7 @@ impl Page {
             Page::Serie(_) => Screen::Serie,
             Page::Reader(_) => Screen::Reader,
             Page::Tags(_) => Screen::Tags,
+            Page::Issues(_) => Screen::Issues,
             Page::Persons(_) => Screen::Persons,
             Page::Person(_) => Screen::Person,
             Page::Users(_) => Screen::Users,
@@ -59,6 +63,7 @@ impl Page {
             Page::Browse(_) => Section::Home,
             Page::Serie(_) | Page::Reader(_) | Page::Person(_) => Section::None,
             Page::Tags(_) => Section::Tags,
+            Page::Issues(_) => Section::Issues,
             Page::Persons(_) => Section::Persons,
             Page::Users(_) => Section::Users,
             Page::ServerSettings(_) => Section::ServerSettings,
@@ -75,6 +80,7 @@ impl Page {
             Page::Serie(page) => serie_page::opened(app, page),
             Page::Reader(page) => reader::opened(app, page),
             Page::Tags(page) => tags::opened(app, page),
+            Page::Issues(page) => issues::opened(app, page),
             Page::Persons(page) => persons::opened(app, page),
             Page::Person(page) => person::opened(app, page),
             Page::Users(page) => users::opened(app, page),
@@ -95,6 +101,7 @@ impl Page {
             Page::Serie(page) => serie_page::closed(app, page),
             Page::Reader(page) => reader::closed(app, page),
             Page::Tags(page) => tags::closed(app, page),
+            Page::Issues(page) => issues::closed(app, page),
             Page::Persons(page) => persons::closed(app, page),
             Page::Person(page) => person::closed(app, page),
             Page::Users(page) => users::closed(app, page),
@@ -113,6 +120,7 @@ impl Page {
             Page::Serie(_) => "serie",
             Page::Reader(_) => "reader",
             Page::Tags(_) => "tags",
+            Page::Issues(_) => "issues",
             Page::Persons(_) => "persons",
             Page::Person(_) => "person",
             Page::Users(_) => "users",
@@ -183,6 +191,13 @@ impl App {
     pub fn current_reader(&self) -> Option<Rc<ReaderPage>> {
         match self.current_page() {
             Some(Page::Reader(page)) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub fn current_issues(&self) -> Option<Rc<IssuesPage>> {
+        match self.current_page() {
+            Some(Page::Issues(page)) => Some(page),
             _ => None,
         }
     }

@@ -28,7 +28,7 @@ use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
 use crate::{
     AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, collate, replace,
-    serie_edit,
+    report, serie_edit,
 };
 
 /// The sizes of the images, in logical pixels.
@@ -137,6 +137,21 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
         if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == id as i64) {
             replace::open(&app, chapter);
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_report_chapter(move |id| {
+        if let Some(app) = weak.upgrade() {
+            report::chapter(&app, id as i64);
+        }
+    });
+
+    let weak = Rc::downgrade(app);
+    data.on_report_serie(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(page) = app.current_serie() {
+            report::serie(&app, page.serie_id);
         }
     });
 
@@ -407,6 +422,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     data.set_can_read_reads(can_read);
     data.set_can_write_reads(can_read && store.can(Permission::WriteChapterRead));
     // The file is downloaded first, which needs the second.
+    data.set_can_report(report::allowed(app));
     data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
     data.set_tab(state.tab);
     data.set_chapter_count(chapters.as_ref().map_or(0, |chapters| chapters.len() as i32));
