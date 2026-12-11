@@ -27,6 +27,23 @@ export struct UploadSource {
     count: int,
 }
 
+/// A serie folder of the auto upload.
+export struct AutoSerie {
+    name: string,
+    // Of the serie it is uploaded to.
+    title: string,
+    // Pending, WaitingForUser, Uploading, Uploaded, Failed or Skipped.
+    status: string,
+    uploaded: int,
+    total: int,
+}
+
+export struct SerieLinkRow {
+    directory: string,
+    serie-id: int,
+    title: string,
+}
+
 /// The upload page.
 export global UploadData {
     in property <UploadTab> tab;
@@ -43,9 +60,14 @@ export global UploadData {
     callback clean();
     // To the next tab.
     callback skip();
-    // Whether the processing folder was found without a split chapter.
-    in property <bool> no-split;
-    callback find-splits();
+    // The auto upload.
+    in property <int> compressed;
+    in property <int> to-compress;
+    in property <int> processed;
+    in property <int> to-upload;
+    in property <[AutoSerie]> series;
+    in property <[UploadError]> upload-errors;
+    callback upload();
 }
 
 /// The upload section of the UI settings.
@@ -59,6 +81,9 @@ export global UploadSettingsData {
     in-out property <int> zoom-width;
     in-out property <int> scroll-step;
     in property <[string]> formats;
+    in property <[SerieLinkRow]> links;
+    callback change-link(string, int);
+    callback remove-link(string);
     callback add-format(string);
     callback remove-format(int);
     callback add-sources();
@@ -236,31 +261,89 @@ component AutoCleanupTab inherits VerticalLayout {
 }
 
 component AutoUploadTab inherits VerticalLayout {
-    alignment: start;
     spacing: 8px;
+    pure function status(status: string) -> string {
+        if status == "Pending" { return @tr("upload status" => "Pending"); }
+        if status == "WaitingForUser" { return @tr("upload status" => "Waiting for you"); }
+        if status == "Uploading" { return @tr("upload status" => "Uploading"); }
+        if status == "Uploaded" { return @tr("upload status" => "Uploaded"); }
+        if status == "Failed" { return @tr("upload status" => "Failed"); }
+        return @tr("upload status" => "Skipped");
+    }
+
+    pure function message(error: UploadError) -> string {
+        if error.key == "ProcessingFolder" { return @tr("The processing folder does not exist: choose it in the settings."); }
+        if error.key == "AlreadyRunning" { return @tr("An upload is already running."); }
+        if error.key == "ArchiveExists" { return @tr("{}: an archive of this name already exists.", error.file); }
+        if error.key == "Compress" { return @tr("{}: could not be compressed, see the log.", error.file); }
+        if error.key == "NoChapterNumber" { return @tr("{}: no chapter number in the name.", error.file); }
+        if error.key == "LoadLinks" { return @tr("Could not load the serie links: {}", Texts.text(error.detail)); }
+        if error.key == "LoadCandidates" { return @tr("{}: could not load the matching series: {}", error.file, Texts.text(error.detail)); }
+        if error.key == "Upload" { return @tr("{}: upload failed: {}", error.file, Texts.text(error.detail)); }
+        return @tr("The upload stopped: {}", error.detail);
+    }
+
     Text {
         text: @tr("Auto upload");
         font-size: 18px;
         font-weight: 600;
     }
 
-    Text {
-        text: @tr("Uploading is not built yet. Chapters split in several folders can be merged first.");
-        wrap: word-wrap;
-    }
-
     HorizontalLayout {
         alignment: start;
         Button {
-            text: @tr("Merge split chapters");
+            text: @tr("Upload");
+            primary: true;
+            enabled: !UploadData.busy;
             clicked => {
-                UploadData.find-splits();
+                UploadData.upload();
             }
         }
     }
 
-    if UploadData.no-split: Text {
-        text: @tr("No split chapter in the processing folder.");
+    if UploadData.to-compress > 0: Progress {
+        label: @tr("Compressed chapters: {} of {}", UploadData.compressed, UploadData.to-compress);
+        done: UploadData.compressed;
+        total: UploadData.to-compress;
+    }
+    if UploadData.to-upload > 0: Progress {
+        label: @tr("Uploaded chapters: {} of {}", UploadData.processed, UploadData.to-upload);
+        done: UploadData.processed;
+        total: UploadData.to-upload;
+    }
+
+    ListView {
+        vertical-stretch: 1;
+        for serie in UploadData.series: HorizontalLayout {
+            spacing: 8px;
+            padding-bottom: 6px;
+            Text {
+                text: serie.title == "" ? serie.name : serie.name + " (" + serie.title + ")";
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            Text {
+                text: serie.uploaded + "/" + serie.total;
+            }
+
+            Text {
+                text: root.status(serie.status);
+                color: serie.status == "Failed" ? #e53935 : serie.status == "Uploaded" ? #43a047 : #888;
+            }
+        }
+    }
+
+    if UploadData.upload-errors.length > 0: ListView {
+        vertical-stretch: 1;
+        for error in UploadData.upload-errors: VerticalLayout {
+            padding-bottom: 6px;
+            Text {
+                text: root.message(error);
+                color: #e53935;
+                wrap: word-wrap;
+            }
+        }
     }
 }
 
@@ -535,6 +618,42 @@ export component UploadSettingsView inherits VerticalLayout {
             value <=> UploadSettingsData.zoom-width;
             edited => {
                 UploadSettingsData.save();
+            }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Serie links");
+            font-weight: 600;
+        }
+
+        Description {
+            text: @tr("Which serie each folder of the processing folder is uploaded to.");
+        }
+
+        for link in UploadSettingsData.links: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: link.directory + " : " + link.title;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            Button {
+                text: @tr("Change");
+                clicked => {
+                    UploadSettingsData.change-link(link.directory, link.serie-id);
+                }
+            }
+
+            Button {
+                text: @tr("Remove");
+                clicked => {
+                    UploadSettingsData.remove-link(link.directory);
+                }
             }
         }
     }

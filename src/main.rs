@@ -1,6 +1,7 @@
 mod account;
 mod app;
 mod archives;
+mod auto_upload;
 mod browse;
 mod chapters;
 mod cleanup;
@@ -31,6 +32,7 @@ mod replace;
 mod runtime;
 mod serie_edit;
 mod serie_page;
+mod serie_pick;
 mod series;
 mod server_settings;
 mod sidebar;

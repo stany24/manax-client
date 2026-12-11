@@ -1362,9 +1362,6 @@ msgstr "Téléchargement du chapitre…"
 msgid "Merge split chapters"
 msgstr "Fusionner les chapitres découpés"
 
-msgid "No split chapter in the processing folder."
-msgstr "Aucun chapitre découpé dans le dossier de traitement."
-
 msgid "Replace"
 msgstr "Remplacer"
 
@@ -1380,8 +1377,92 @@ msgstr "Le nouveau fichier est envoyé : le chapitre sera mis à jour après tra
 msgid "These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone."
 msgstr "Ces dossiers ont le même numéro de chapitre. La fusion déplace leurs pages dans le premier et ne peut pas être annulée."
 
-msgid "Uploading is not built yet. Chapters split in several folders can be merged first."
-msgstr "L’envoi n’est pas encore disponible. Les chapitres découpés en plusieurs dossiers peuvent d’abord être fusionnés."
-
 msgid "{} — chapter {}"
 msgstr "{} — chapitre {}"
+
+msgctxt "upload status"
+msgid "Pending"
+msgstr "En attente"
+
+msgctxt "upload status"
+msgid "Waiting for you"
+msgstr "En attente de votre choix"
+
+msgctxt "upload status"
+msgid "Uploading"
+msgstr "Envoi en cours"
+
+msgctxt "upload status"
+msgid "Uploaded"
+msgstr "Envoyée"
+
+msgctxt "upload status"
+msgid "Failed"
+msgstr "Échec"
+
+msgctxt "upload status"
+msgid "Skipped"
+msgstr "Ignorée"
+
+msgid "Choose the serie"
+msgstr "Choisir la série"
+
+msgid "Linked to {}"
+msgstr "Liée à {}"
+
+msgid "Chapters: {}, from {} to {}"
+msgstr "Chapitres : {}, du {} au {}"
+
+msgid "Search a serie"
+msgstr "Chercher une série"
+
+msgid "Same name"
+msgstr "Même nom"
+
+msgid "Follows its chapters"
+msgstr "Suit ses chapitres"
+
+msgid "Last chapter: {}"
+msgstr "Dernier chapitre : {}"
+
+msgid "Link"
+msgstr "Lier"
+
+msgid "The processing folder does not exist: choose it in the settings."
+msgstr "Le dossier de traitement n'existe pas : choisissez-le dans les paramètres."
+
+msgid "An upload is already running."
+msgstr "Un envoi est déjà en cours."
+
+msgid "{}: an archive of this name already exists."
+msgstr "{} : une archive de ce nom existe déjà."
+
+msgid "{}: could not be compressed, see the log."
+msgstr "{} : compression impossible, voir le journal."
+
+msgid "{}: no chapter number in the name."
+msgstr "{} : pas de numéro de chapitre dans le nom."
+
+msgid "Could not load the serie links: {}"
+msgstr "Impossible de charger les liens de séries : {}"
+
+msgid "{}: could not load the matching series: {}"
+msgstr "{} : impossible de charger les séries correspondantes : {}"
+
+msgid "{}: upload failed: {}"
+msgstr "{} : échec de l'envoi : {}"
+
+msgid "The upload stopped: {}"
+msgstr "L'envoi s'est arrêté : {}"
+
+msgid "Compressed chapters: {} of {}"
+msgstr "Chapitres compressés : {} sur {}"
+
+msgid "Uploaded chapters: {} of {}"
+msgstr "Chapitres envoyés : {} sur {}"
+
+msgid "Serie links"
+msgstr "Liens de séries"
+
+msgid "Which serie each folder of the processing folder is uploaded to."
+msgstr "La série à laquelle chaque dossier du dossier de traitement est envoyé."

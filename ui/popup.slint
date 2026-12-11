@@ -1,5 +1,5 @@
-import { Button, CheckBox, LineEdit, Palette, ScrollView, TextEdit } from "std-widgets.slint";
-import { AgeOption, PermissionRow, PopupKind, SplitRow } from "types.slint";
+import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { AgeOption, PermissionRow, PopupKind, SerieOption, SplitRow } from "types.slint";
 import { Permissions } from "permissions.slint";
 import { Texts } from "texts.slint";
 import { Choice } from "widgets.slint";
@@ -40,6 +40,16 @@ export global PopupData {
     // Where a chapter being replaced was extracted.
     in property <string> folder;
     in-out property <[SplitRow]> splits;
+    // Picking the serie of an upload folder, `name`: what is typed, the series offered and the id picked, -1 for none.
+    in-out property <string> search;
+    in property <[SerieOption]> options;
+    in-out property <int> picked;
+    callback search-edited();
+    // The title of the serie of the link re-pointed; empty for a folder to upload, described by the three next.
+    in property <string> current;
+    in property <int> chapters;
+    in property <string> first-chapter;
+    in property <string> last-chapter;
     // Of a save point deletion or a chapter download: 0 while loading, 1 once there, 2 when it could not be.
     in property <int> preview;
     in property <int> series-count;
@@ -150,6 +160,7 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.person { return @tr("Person"); }
         if kind == PopupKind.replace-chapter { return @tr("Replace the chapter's file"); }
         if kind == PopupKind.merge-chapters { return @tr("Merge split chapters"); }
+        if kind == PopupKind.pick-serie { return @tr("Choose the serie"); }
         if kind == PopupKind.pick-author { return @tr("Choose the author"); }
         if kind == PopupKind.role { return @tr("Person role"); }
         if kind == PopupKind.new-user { return @tr("New user"); }
@@ -274,6 +285,83 @@ export component PopupLayer inherits Rectangle {
                                 text: split.parts;
                                 opacity: 0.7;
                                 wrap: word-wrap;
+                            }
+                        }
+                    }
+                    if PopupData.kind == PopupKind.pick-serie: VerticalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: PopupData.name;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: PopupData.current != "" ? @tr("Linked to {}", PopupData.current) : @tr("Chapters: {}, from {} to {}", PopupData.chapters, PopupData.first-chapter, PopupData.last-chapter);
+                            opacity: 0.7;
+                            wrap: word-wrap;
+                        }
+
+                        LineEdit {
+                            placeholder-text: @tr("Search a serie");
+                            text <=> PopupData.search;
+                            init => {
+                                self.focus();
+                            }
+                            edited => {
+                                PopupData.search-edited();
+                            }
+                        }
+
+                        ListView {
+                            height: 280px;
+                            for option in PopupData.options: entry := Rectangle {
+                                height: 64px;
+                                border-radius: 8px;
+                                background: PopupData.picked == option.id ? Palette.accent-background : transparent;
+                                property <color> foreground: PopupData.picked == option.id ? Palette.accent-foreground : Palette.foreground;
+                                HorizontalLayout {
+                                    padding: 4px;
+                                    spacing: 8px;
+                                    Image {
+                                        width: 40px;
+                                        source: option.poster;
+                                        image-fit: cover;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text {
+                                            text: option.title;
+                                            color: entry.foreground;
+                                            overflow: elide;
+                                        }
+
+                                        HorizontalLayout {
+                                            alignment: start;
+                                            spacing: 8px;
+                                            if option.matches-name: Text {
+                                                text: @tr("Same name");
+                                                color: #43a047;
+                                            }
+                                            if option.matches-chapter: Text {
+                                                text: @tr("Follows its chapters");
+                                                color: #43a047;
+                                            }
+                                            if option.last-chapter >= 0: Text {
+                                                text: @tr("Last chapter: {}", option.last-chapter);
+                                                opacity: 0.7;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        PopupData.picked = option.id;
+                                        PopupData.edited();
+                                    }
+                                }
                             }
                         }
                     }
@@ -547,14 +635,14 @@ export component PopupLayer inherits Rectangle {
                         alignment: end;
                         spacing: 8px;
                         Button {
-                            text: @tr("Cancel");
+                            text: PopupData.kind == PopupKind.pick-serie && PopupData.current == "" ? @tr("Skip") : @tr("Cancel");
                             clicked => {
                                 PopupData.cancel();
                             }
                         }
 
                         Button {
-                            text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : @tr("Save");
+                            text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : @tr("Save");
                             primary: true;
                             enabled: PopupData.valid && !PopupData.busy;
                             clicked => {

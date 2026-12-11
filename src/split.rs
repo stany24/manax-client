@@ -8,13 +8,12 @@ use std::rc::Rc;
 
 use manax_library::api::ApiError;
 use slint::{ComponentHandle, ModelRc, VecModel};
+use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::chapters::{self, name_of};
 use crate::popup::{self, Form, Popup};
-use crate::runtime::compute;
-use crate::upload::{self, UploadPage};
-use crate::{PopupData, PopupKind, SplitRow, upload_settings};
+use crate::{PopupData, PopupKind, SplitRow};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Split {
@@ -117,32 +116,9 @@ pub fn merge(parts: &[PathBuf]) -> io::Result<()> {
     parts[1..].iter().try_for_each(fs::remove_dir)
 }
 
-/// Looks for split chapters and asks which to merge.
-pub fn offer(app: &Rc<App>, page: &Rc<UploadPage>) {
-    page.no_split.set(false);
-    upload::show(app, page);
-    let processing = upload_settings::load(&upload_settings::file()).processing_folder;
-    let (app, page) = (app.clone(), page.clone());
-    App::spawn(async move {
-        let found = compute(move || find(&processing)).await.unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not look for split chapters");
-            Vec::new()
-        });
-        // The user may have left meanwhile.
-        if !matches!(app.current_page(), Some(crate::navigation::Page::Upload(current)) if Rc::ptr_eq(&current, &page))
-        {
-            return;
-        }
-        if found.is_empty() {
-            page.no_split.set(true);
-            upload::show(&app, &page);
-        } else {
-            ask(&app, found);
-        }
-    });
-}
-
-fn ask(app: &Rc<App>, found: Vec<Split>) {
+/// Asks which split chapters to merge and merges them; ends once the popup is closed.
+pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
+    let (sender, mut closed) = mpsc::unbounded_channel();
     let rows: Vec<SplitRow> = found
         .iter()
         .map(|split| SplitRow {
@@ -164,6 +140,7 @@ fn ask(app: &Rc<App>, found: Vec<Split>) {
             .iter()
             .filter_map(|&index| found.get(index).cloned())
             .collect();
+        let sender = sender.clone();
         async move {
             let mut failure = None;
             // The others are merged even when one cannot be.
@@ -173,6 +150,9 @@ fn ask(app: &Rc<App>, found: Vec<Split>) {
                     failure = Some(ApiError::Decode(error.to_string()));
                 }
             }
+            if failure.is_none() {
+                let _ = sender.send(());
+            }
             failure.map_or(Ok(()), Err)
         }
     });
@@ -181,6 +161,8 @@ fn ask(app: &Rc<App>, found: Vec<Split>) {
         .global::<PopupData>()
         .set_splits(ModelRc::from(Rc::new(VecModel::from(rows))));
     popup::revalidate(app);
+    // Cancelling drops the popup, and the sender with it.
+    closed.recv().await;
 }
 
 #[cfg(test)]

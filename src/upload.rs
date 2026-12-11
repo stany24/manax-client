@@ -1,4 +1,4 @@
-//! The upload page (C# `UploadPageViewModel` and its tabs; the auto upload tab only merges split chapters) and the upload settings
+//! The upload page (C# `UploadPageViewModel` and its tabs) and the upload settings
 //! of the UI settings page.
 
 use std::cell::{Cell, RefCell};
@@ -17,19 +17,28 @@ use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
-    AppWindow, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData, UploadSource,
-    UploadTab, fetch, split,
+    AppWindow, AutoSerie, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData,
+    UploadSource, UploadTab, auto_upload, fetch, serie_pick,
 };
+
+/// The progress of the auto upload.
+#[derive(Default)]
+pub struct AutoState {
+    pub series: Rc<VecModel<AutoSerie>>,
+    pub errors: Rc<VecModel<UploadError>>,
+    /// How many of how many chapters are compressed, then uploaded.
+    pub compressed: Cell<(usize, usize)>,
+    pub processed: Cell<(usize, usize)>,
+}
 
 pub struct UploadPage {
     tab: Cell<UploadTab>,
     /// The folders of the rows of `sources`.
     folders: RefCell<Vec<PathBuf>>,
     sources: Rc<VecModel<UploadSource>>,
-    busy: Cell<bool>,
+    pub busy: Cell<bool>,
     failed: Cell<bool>,
-    /// The last search for split chapters found none.
-    pub no_split: Cell<bool>,
+    pub auto: AutoState,
     /// How many of how many the cleanup has processed.
     archives: Cell<(usize, usize)>,
     images: Cell<(usize, usize)>,
@@ -45,6 +54,8 @@ impl UploadPage {
         if let Some(api) = app.api() {
             detach(app.trash.clone().forget_uploaded(api));
         }
+        // The titles of the series linked to the upload folders.
+        app.store().ensure_series(app);
         let settings = upload_settings::load(&upload_settings::file());
         let tab = if settings.source_folders.is_empty() {
             UploadTab::AutoCleanup
@@ -57,7 +68,7 @@ impl UploadPage {
             sources: Rc::default(),
             busy: Cell::new(false),
             failed: Cell::new(false),
-            no_split: Cell::new(false),
+            auto: AutoState::default(),
             archives: Cell::default(),
             images: Cell::default(),
             errors: Rc::default(),
@@ -122,18 +133,15 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                 _ => UploadTab::ManualCleanup,
             });
             show(&app, &page);
-            if page.tab.get() == UploadTab::AutoUpload {
-                split::offer(&app, &page);
-            }
         }
     });
 
     let weak = Rc::downgrade(app);
-    data.on_find_splits(move || {
+    data.on_upload(move || {
         if let Some(app) = weak.upgrade()
             && let Some(Page::Upload(page)) = app.current_page()
         {
-            split::offer(&app, &page);
+            auto_upload::start(&app, &page);
         }
     });
 
@@ -141,6 +149,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     editor::attach(app, window.global::<EditorData>());
 
     let settings = window.global::<UploadSettingsData>();
+    serie_pick::attach_links(app, window.global::<UploadSettingsData>());
     let weak = Rc::downgrade(app);
     settings.on_bind_key(move |index, text| {
         let (Some(app), Some(key)) = (weak.upgrade(), key_name(&text)) else {
@@ -236,6 +245,8 @@ pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {
     let data = window.global::<UploadData>();
     data.set_sources(ModelRc::from(page.sources.clone()));
     data.set_errors(ModelRc::from(page.errors.clone()));
+    data.set_series(ModelRc::from(page.auto.series.clone()));
+    data.set_upload_errors(ModelRc::from(page.auto.errors.clone()));
     show(app, page);
 }
 
@@ -256,7 +267,12 @@ pub(crate) fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     let data = window.global::<UploadData>();
     data.set_tab(page.tab.get());
     data.set_busy(page.busy.get());
-    data.set_no_split(page.no_split.get());
+    let (done, total) = page.auto.compressed.get();
+    data.set_compressed(done as i32);
+    data.set_to_compress(total as i32);
+    let (done, total) = page.auto.processed.get();
+    data.set_processed(done as i32);
+    data.set_to_upload(total as i32);
     data.set_status(if page.failed.get() { "FetchFailed" } else { "" }.into());
     let (done, total) = page.archives.get();
     data.set_archives_done(done as i32);
@@ -419,7 +435,8 @@ fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
 }
 
 /// Fills the upload section of the UI settings.
-pub fn show_settings(app: &App) {
+pub fn show_settings(app: &Rc<App>) {
+    serie_pick::load_links(app);
     bind_settings(app, &upload_settings::load(&upload_settings::file()));
 }
 
