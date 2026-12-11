@@ -119,6 +119,14 @@ export global Texts {
         if key == "MouseLeft" { return @tr("Left click"); }
         if key == "MouseRight" { return @tr("Right click"); }
         if key == "MouseMiddle" { return @tr("Middle click"); }
+        if key == "MigrationInvalidUrl" { return @tr("The Komga URL is invalid."); }
+        if key == "MigrationConnectionFailed" { return @tr("Failed to connect to the Komga server."); }
+        if key == "MigrationNothingSelected" { return @tr("Select at least one library or user."); }
+        if key == "MigrationFinished" { return @tr("Migration finished."); }
+        if key == "MigrationFailed" { return @tr("Migration failed."); }
+        if key == "MigrationCreateUser" { return @tr("Create the user"); }
+        if key == "NoKomgaLibraries" { return @tr("No library found on the Komga server."); }
+        if key == "NoKomgaUsers" { return @tr("No user found on the Komga server."); }
         if key == "" { return ""; }
         return @tr("Unexpected error: {}", key);
     }

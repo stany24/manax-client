@@ -1,0 +1,1111 @@
+//! The Komga migration itself, as C# `KomgaMigrator`: libraries and users, then the persons, tags, series and
+//! chapters with their Komga dates, then the reading progress of the Komga account in use. Runs on the tokio runtime and
+//! reports on a channel; the page that shows it is in [migration.rs](migration.rs).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use manax_library::ErrorCode;
+use manax_library::api::{ApiError, ManaxApi};
+use manax_library::chrono::{DateTime, Utc};
+use manax_library::dto::chapter::NewChapterDto;
+use manax_library::dto::library::LibraryCreateDto;
+use manax_library::dto::person::PersonCreateDto;
+use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto};
+use manax_library::dto::read::ReadCreateDto;
+use manax_library::dto::serie::{AlternativeTitleDto, SerieCreateDto, SeriePersonDto, SerieUpdateDto, Status};
+use manax_library::dto::tag::TagCreateDto;
+use manax_library::dto::user::{UserCreateDto, UserRole};
+use manax_library::logging::LogName;
+use tokio::sync::{Semaphore, mpsc};
+use tokio::task::JoinSet;
+
+use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
+
+const MAX_SERIE_UPDATE_ATTEMPTS: u32 = 4;
+const MAX_DOWNLOAD_ATTEMPTS: u32 = 4;
+const MAX_SERIES_PER_REQUEST: usize = 1000;
+const MAX_CHAPTERS_PER_REQUEST: usize = 1000;
+const RETRY_DELAY: Duration = Duration::from_secs(1);
+const CHAPTER_POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// How long the server may go without creating a chapter before the migration stops waiting for the ones it expects.
+const CHAPTER_WAIT_TIMEOUT: Duration = Duration::from_secs(300);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Step {
+    Libraries,
+    Users,
+    FetchingSeries,
+    PersonRoles,
+    Persons,
+    Tags,
+    Series,
+    FetchingChapters,
+    Chapters,
+    WaitingChapters,
+    Reads,
+}
+
+impl Step {
+    /// The key of the step's text in `ui/migration.slint`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Step::Libraries => "Libraries",
+            Step::Users => "Users",
+            Step::FetchingSeries => "FetchingSeries",
+            Step::PersonRoles => "PersonRoles",
+            Step::Persons => "Persons",
+            Step::Tags => "Tags",
+            Step::Series => "Series",
+            Step::FetchingChapters => "FetchingChapters",
+            Step::Chapters => "Chapters",
+            Step::WaitingChapters => "WaitingChapters",
+            Step::Reads => "Reads",
+        }
+    }
+
+    /// The steps a migration of these goes through, in order.
+    pub fn all(libraries: bool, users: bool) -> Vec<Step> {
+        let mut steps = Vec::new();
+        if libraries {
+            steps.push(Step::Libraries);
+        }
+        if users {
+            steps.push(Step::Users);
+        }
+        if libraries {
+            steps.extend([
+                Step::FetchingSeries,
+                Step::FetchingChapters,
+                Step::PersonRoles,
+                Step::Persons,
+                Step::Tags,
+                Step::Series,
+                Step::Chapters,
+                Step::WaitingChapters,
+                Step::Reads,
+            ]);
+        }
+        steps
+    }
+}
+
+/// Why a step failed: a key of the failure texts, then the two values its text shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepError {
+    pub key: &'static str,
+    pub first: String,
+    pub second: String,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    Progress {
+        step: Step,
+        current: usize,
+        total: usize,
+    },
+    Completed {
+        step: Step,
+        total: usize,
+    },
+    UserCreated {
+        username: String,
+        password: String,
+    },
+    /// Sent by the caller once `run` returns.
+    Finished(Result<(), Failure>),
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    Cancelled,
+    Step(StepError),
+}
+
+type Outcome<T> = Result<T, Failure>;
+
+fn fail(key: &'static str, first: impl Into<String>, second: impl Into<String>) -> Failure {
+    Failure::Step(StepError {
+        key,
+        first: first.into(),
+        second: second.into(),
+    })
+}
+
+/// A failure of the Manax server: the second value is the key of its text.
+fn api_fail(key: &'static str, first: impl Into<String>, error: &ApiError) -> Failure {
+    fail(key, first, error.key())
+}
+
+/// A Komga user and who it becomes.
+#[derive(Debug, Clone)]
+pub struct UserMapping {
+    pub user: User,
+    /// The Manax user it is mapped to, `None` to create one.
+    pub target: Option<(i64, String)>,
+}
+
+pub struct Plan {
+    pub libraries: Vec<Library>,
+    pub users: Vec<UserMapping>,
+    pub max_concurrent_uploads: usize,
+    pub override_existing_chapters: bool,
+}
+
+pub struct Migrator {
+    api: Arc<ManaxApi>,
+    komga: Komga,
+    plan: Plan,
+    events: mpsc::UnboundedSender<Event>,
+    cancelled: Arc<AtomicBool>,
+}
+
+/// A chapter to send.
+#[derive(Clone)]
+struct ChapterUpload {
+    serie_title: String,
+    serie_id: i64,
+    book: Book,
+    replace: bool,
+}
+
+/// The chapters read in Komga of a serie, by number.
+struct SerieReads {
+    serie_title: String,
+    serie_id: i64,
+    progress: HashMap<u32, ReadProgress>,
+}
+
+struct ReadMigration {
+    serie_id: i64,
+    number: u32,
+    chapter_id: i64,
+    page: u32,
+    date: DateTime<Utc>,
+}
+
+impl Migrator {
+    pub fn new(
+        api: Arc<ManaxApi>,
+        komga: Komga,
+        plan: Plan,
+        events: mpsc::UnboundedSender<Event>,
+        cancelled: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            api,
+            komga,
+            plan,
+            events,
+            cancelled,
+        }
+    }
+
+    fn report(&self, step: Step, current: usize, total: usize) {
+        // The page may be gone.
+        let _ = self.events.send(Event::Progress { step, current, total });
+    }
+
+    fn complete(&self, step: Step, total: usize) {
+        let _ = self.events.send(Event::Completed { step, total });
+    }
+
+    fn check(&self) -> Outcome<()> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            Err(Failure::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub async fn run(self) -> Outcome<()> {
+        self.create_libraries().await?;
+        self.migrate_users().await?;
+        if self.plan.libraries.is_empty() {
+            return Ok(());
+        }
+
+        self.report(Step::FetchingSeries, 0, 0);
+        let series = self
+            .komga
+            .series(&self.plan.libraries)
+            .await
+            .map_err(|error| komga_fail("SeriesLoadFailed", &error))?;
+        self.complete(Step::FetchingSeries, series.len());
+        let books = self.fetch_books(&series).await?;
+
+        let roles = self.create_person_roles(&series).await?;
+        self.create_persons(&series).await?;
+        self.create_tags(&series).await?;
+
+        let serie_map = self.create_series(&series, &books, &roles).await?;
+        let reads = self.upload_chapters(&series, &books, &serie_map).await?;
+        self.wait_for_chapters(&reads).await?;
+        self.migrate_reads(&reads).await
+    }
+
+    async fn fetch_books(&self, series: &[Serie]) -> Outcome<HashMap<String, Vec<Book>>> {
+        self.report(Step::FetchingChapters, 0, series.len());
+        let mut books = HashMap::new();
+        for (done, serie) in series.iter().enumerate() {
+            self.check()?;
+            self.report(Step::FetchingChapters, done, series.len());
+            let found = self
+                .komga
+                .books(&serie.id)
+                .await
+                .map_err(|error| komga_fail("ChaptersFetchFailed", &error))?;
+            books.insert(serie.id.clone(), found);
+        }
+        self.complete(Step::FetchingChapters, series.len());
+        Ok(books)
+    }
+
+    async fn create_libraries(&self) -> Outcome<()> {
+        let libraries = &self.plan.libraries;
+        if libraries.is_empty() {
+            return Ok(());
+        }
+        let total = libraries.len();
+        self.report(Step::Libraries, 0, total);
+        for (done, library) in libraries.iter().enumerate() {
+            self.check()?;
+            self.report(Step::Libraries, done, total);
+            let create = LibraryCreateDto {
+                name: library.name.clone(),
+                age_rating_id: None,
+            };
+            ensure_created(
+                self.api.create_library(&create).await,
+                ErrorCode::LibraryAlreadyExists,
+                "LibraryFailed",
+                &library.name,
+            )?;
+        }
+        self.complete(Step::Libraries, total);
+        Ok(())
+    }
+
+    async fn migrate_users(&self) -> Outcome<()> {
+        let users = &self.plan.users;
+        if users.is_empty() {
+            return Ok(());
+        }
+        let total = users.len();
+        self.report(Step::Users, 0, total);
+        let age_rating_id = self.lowest_age_rating().await;
+        for (done, mapping) in users.iter().enumerate() {
+            self.check()?;
+            self.report(Step::Users, done, total);
+            if let Some((id, _)) = &mapping.target {
+                tracing::info!("mapped a Komga user to {}", LogName::user(*id, ""));
+                continue;
+            }
+            let username = mapping.user.email.clone();
+            let password = generate_password();
+            let create = UserCreateDto {
+                role: if mapping.user.is_admin() {
+                    UserRole::Admin
+                } else {
+                    UserRole::User
+                },
+                username: username.clone(),
+                password: password.clone(),
+                age_rating_id,
+            };
+            let created = ensure_created(
+                self.api.create_user(&create).await,
+                ErrorCode::UserAlreadyExists,
+                "UserFailed",
+                &username,
+            )?;
+            if created {
+                let _ = self.events.send(Event::UserCreated { username, password });
+            }
+        }
+        self.complete(Step::Users, total);
+        Ok(())
+    }
+
+    /// With the age rating feature on, users need a valid rating: the lowest. Off, the endpoint is gated and the server
+    /// gives the highest to a user created with 0.
+    async fn lowest_age_rating(&self) -> i64 {
+        match self.api.age_ratings().await {
+            Ok(ratings) => ratings
+                .iter()
+                .min_by_key(|rating| rating.value)
+                .map_or(0, |rating| rating.id),
+            Err(_) => 0,
+        }
+    }
+
+    async fn create_person_roles(&self, series: &[Serie]) -> Outcome<Vec<PersonRoleDto>> {
+        let mut names: Vec<&str> = Vec::new();
+        let mut seen = HashSet::new();
+        for author in series.iter().flat_map(Serie::authors) {
+            if seen.insert(author.role.as_str()) {
+                names.push(&author.role);
+            }
+        }
+        self.report(Step::PersonRoles, 0, names.len());
+        for (done, name) in names.iter().enumerate() {
+            self.check()?;
+            self.report(Step::PersonRoles, done, names.len());
+            ensure_created(
+                self.api
+                    .create_person_role(&PersonRoleCreateDto {
+                        name: (*name).to_owned(),
+                    })
+                    .await,
+                ErrorCode::PersonRoleAlreadyExists,
+                "PersonRoleFailed",
+                name,
+            )?;
+        }
+        let roles = self
+            .api
+            .person_roles()
+            .await
+            .map_err(|error| api_fail("PersonRolesLoadFailed", "", &error))?;
+        self.complete(Step::PersonRoles, names.len());
+        Ok(roles)
+    }
+
+    async fn person_map(&self) -> Outcome<HashMap<String, i64>> {
+        let persons = self
+            .api
+            .persons()
+            .await
+            .map_err(|error| api_fail("PersonsLoadFailed", "", &error))?;
+        let mut map = HashMap::new();
+        for person in persons {
+            map.entry(person_key(&person.first_name, &person.last_name, &person.pseudonym))
+                .or_insert(person.id);
+        }
+        Ok(map)
+    }
+
+    async fn create_persons(&self, series: &[Serie]) -> Outcome<()> {
+        let mut authors: Vec<&Author> = Vec::new();
+        let mut distinct = HashSet::new();
+        for author in series.iter().flat_map(Serie::authors) {
+            if distinct.insert(author) {
+                authors.push(author);
+            }
+        }
+        self.report(Step::Persons, 0, authors.len());
+        let mut seen: HashSet<String> = self.person_map().await?.into_keys().collect();
+        for (done, author) in authors.iter().enumerate() {
+            self.check()?;
+            self.report(Step::Persons, done, authors.len());
+            let (first_name, last_name, pseudonym) = author.name_parts();
+            if !seen.insert(person_key(&first_name, &last_name, &pseudonym)) {
+                continue;
+            }
+            let create = PersonCreateDto {
+                first_name,
+                last_name,
+                pseudonym,
+                description: String::new(),
+            };
+            ensure_created(
+                self.api.create_person(&create).await,
+                ErrorCode::PersonAlreadyExists,
+                "PersonFailed",
+                &author.name,
+            )?;
+        }
+        self.complete(Step::Persons, authors.len());
+        Ok(())
+    }
+
+    async fn tag_map(&self) -> Outcome<HashMap<String, i64>> {
+        let load = |error: &ApiError| api_fail("TagsLoadFailed", "", error);
+        let mut map = HashMap::new();
+        for id in self.api.tag_ids().await.map_err(|error| load(&error))? {
+            let tag = self.api.tag(id).await.map_err(|error| load(&error))?;
+            map.insert(tag.name.to_lowercase(), id);
+        }
+        Ok(map)
+    }
+
+    async fn create_tags(&self, series: &[Serie]) -> Outcome<()> {
+        let mut tags: Vec<String> = Vec::new();
+        let mut seen = HashSet::new();
+        for tag in series.iter().flat_map(|serie| &serie.metadata.tags) {
+            let tag = tag.trim();
+            if !tag.is_empty() && seen.insert(tag.to_lowercase()) {
+                tags.push(tag.to_owned());
+            }
+        }
+        self.report(Step::Tags, 0, tags.len());
+        let existing = self.tag_map().await?;
+        for (done, tag) in tags.iter().enumerate() {
+            self.check()?;
+            self.report(Step::Tags, done, tags.len());
+            if existing.contains_key(&tag.to_lowercase()) {
+                continue;
+            }
+            let create = TagCreateDto {
+                name: tag.clone(),
+                color_argb: random_color(),
+            };
+            self.api
+                .create_tag(&create)
+                .await
+                .map_err(|error| api_fail("TagFailed", tag.as_str(), &error))?;
+        }
+        self.complete(Step::Tags, tags.len());
+        Ok(())
+    }
+
+    async fn library_map(&self) -> Outcome<HashMap<String, i64>> {
+        let load = |error: &ApiError| api_fail("LibrariesLoadFailed", "", error);
+        let mut by_name = HashMap::new();
+        for id in self.api.library_ids().await.map_err(|error| load(&error))? {
+            let library = self.api.library(id).await.map_err(|error| load(&error))?;
+            by_name.insert(library.name, id);
+        }
+        Ok(self
+            .plan
+            .libraries
+            .iter()
+            .filter_map(|library| Some((library.id.clone(), *by_name.get(&library.name)?)))
+            .collect())
+    }
+
+    /// The titles of the series the server has, to the first of each.
+    async fn existing_series(&self) -> Outcome<HashMap<String, i64>> {
+        let load = |error: &ApiError| api_fail("SeriesLoadFailed", "", error);
+        let ids = self.api.serie_ids().await.map_err(|error| load(&error))?;
+        let mut map = HashMap::new();
+        for batch in ids.chunks(MAX_SERIES_PER_REQUEST) {
+            self.check()?;
+            for serie in self.api.series(batch).await.map_err(|error| load(&error))? {
+                map.entry(serie.title).or_insert(serie.id);
+            }
+        }
+        Ok(map)
+    }
+
+    async fn create_series(
+        &self,
+        series: &[Serie],
+        books: &HashMap<String, Vec<Book>>,
+        roles: &[PersonRoleDto],
+    ) -> Outcome<HashMap<String, i64>> {
+        self.report(Step::Series, 0, series.len());
+        let libraries = self.library_map().await?;
+        let persons = self.person_map().await?;
+        let tags = self.tag_map().await?;
+        let mut existing = self.existing_series().await?;
+
+        let mut serie_map = HashMap::new();
+        for (done, serie) in series.iter().enumerate() {
+            self.check()?;
+            self.report(Step::Series, done, series.len());
+            let title = serie.title();
+
+            let id = if let Some(id) = existing.get(title) {
+                *id
+            } else {
+                let create = SerieCreateDto {
+                    title: title.to_owned(),
+                };
+                let id = self.api.create_serie(&create).await.map_err(|error| {
+                    if error.code() == Some(ErrorCode::NoSavePointAvailable) {
+                        fail("NoSavePoint", "", "")
+                    } else {
+                        api_fail("SerieFailed", title, &error)
+                    }
+                })?;
+                existing.insert(title.to_owned(), id);
+                tracing::info!("created {}", LogName::serie(id, title));
+                id
+            };
+            serie_map.insert(serie.id.clone(), id);
+
+            let created = books
+                .get(&serie.id)
+                .map(|books| books.iter().filter_map(|book| book.created));
+            let update = SerieUpdateDto {
+                title: title.to_owned(),
+                description: serie.metadata.summary.clone(),
+                library_id: libraries.get(&serie.library_id).copied(),
+                status: map_status(&serie.metadata.status),
+                tag_ids: resolve_tag_ids(serie, &tags),
+                persons: resolve_persons(serie, roles, &persons),
+                age_rating_id: None,
+                is_age_rating_manual: false,
+                alternative_titles: serie
+                    .metadata
+                    .alternate_titles
+                    .iter()
+                    .map(|alternative| AlternativeTitleDto {
+                        id: 0,
+                        name: alternative.title.clone(),
+                        language: alternative.label.clone(),
+                    })
+                    .collect(),
+                relations: Vec::new(),
+                similar_serie_ids: Vec::new(),
+                // A serie was created with its first chapter and last modified by its latest.
+                creation: created.clone().and_then(Iterator::min),
+                last_modification: created.and_then(Iterator::max),
+            };
+            self.update_with_retry(id, &update)
+                .await
+                .map_err(|error| api_fail("SerieUpdateFailed", title, &error))?;
+            self.upload_poster(serie, id).await?;
+        }
+        self.complete(Step::Series, series.len());
+        Ok(serie_map)
+    }
+
+    async fn update_with_retry(&self, id: i64, update: &SerieUpdateDto) -> Result<(), ApiError> {
+        let mut result = self.api.update_serie(id, update).await;
+        for attempt in 2..=MAX_SERIE_UPDATE_ATTEMPTS {
+            if result.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt - 1))).await;
+            result = self.api.update_serie(id, update).await;
+        }
+        result
+    }
+
+    async fn upload_poster(&self, serie: &Serie, id: i64) -> Outcome<()> {
+        let poster = match self.komga.poster(&serie.id).await {
+            Ok(Some(poster)) if !poster.is_empty() => poster,
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                tracing::warn!("poster download failed: {error}");
+                return Err(fail("PosterFailed", serie.title(), "Unexpected"));
+            }
+        };
+        match self.api.upload_serie_poster(id, &poster, "poster.jpg").await {
+            Err(error) if error.code() != Some(ErrorCode::PosterAlreadyExists) => {
+                Err(api_fail("PosterFailed", serie.title(), &error))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn upload_chapters(
+        &self,
+        series: &[Serie],
+        books: &HashMap<String, Vec<Book>>,
+        serie_map: &HashMap<String, i64>,
+    ) -> Outcome<Vec<SerieReads>> {
+        self.report(Step::Chapters, 0, 0);
+        let mut chapters = Vec::new();
+        let mut reads = Vec::new();
+        let mut claimed: HashSet<(i64, u32)> = HashSet::new();
+        for serie in series {
+            self.check()?;
+            let serie_id = serie_map[&serie.id];
+            let existing: HashSet<u32> = self
+                .api
+                .serie_chapter_numbers(serie_id)
+                .await
+                .map_err(|error| api_fail("ChaptersLoadFailed", serie.title(), &error))?
+                .into_iter()
+                .collect();
+            let mut progress = HashMap::new();
+            for book in books.get(&serie.id).map(Vec::as_slice).unwrap_or_default() {
+                let Ok(number) = u32::try_from(book.number) else {
+                    continue;
+                };
+                // Komga series sharing a name are one serie here: of their books with the same number, the first is
+                // kept, its reads along, rather than whichever upload the server happens to take last.
+                if !claimed.insert((serie_id, number)) {
+                    continue;
+                }
+                let exists = existing.contains(&number);
+                if !exists || self.plan.override_existing_chapters {
+                    chapters.push(ChapterUpload {
+                        serie_title: serie.title().to_owned(),
+                        serie_id,
+                        book: book.clone(),
+                        replace: exists,
+                    });
+                }
+                if let Some(read) = &book.read_progress {
+                    progress.entry(number).or_insert_with(|| read.clone());
+                }
+            }
+            if !progress.is_empty() {
+                reads.push(SerieReads {
+                    serie_title: serie.title().to_owned(),
+                    serie_id,
+                    progress,
+                });
+            }
+        }
+
+        let total = chapters.len();
+        self.report(Step::Chapters, 0, total);
+        let mut done = 0;
+        let mut failed = self.migrate_chapters(chapters, total, &mut done).await?;
+        if !failed.is_empty() {
+            tracing::warn!("retrying {} failed chapters", failed.len());
+            failed = self.migrate_chapters(failed, total, &mut done).await?;
+        }
+        if !failed.is_empty() {
+            return Err(fail("ChaptersFailed", failed.len().to_string(), total.to_string()));
+        }
+        self.complete(Step::Chapters, total);
+        Ok(reads)
+    }
+
+    /// Returns the chapters that could not be sent.
+    async fn migrate_chapters(
+        &self,
+        chapters: Vec<ChapterUpload>,
+        total: usize,
+        done: &mut usize,
+    ) -> Outcome<Vec<ChapterUpload>> {
+        let permits = Arc::new(Semaphore::new(self.plan.max_concurrent_uploads.max(1)));
+        let mut tasks = JoinSet::new();
+        for chapter in chapters {
+            let permits = permits.clone();
+            let api = self.api.clone();
+            let komga = self.komga.clone();
+            let cancelled = self.cancelled.clone();
+            tasks.spawn(async move {
+                let _permit = permits.acquire_owned().await.expect("the semaphore is never closed");
+                if cancelled.load(Ordering::Relaxed) {
+                    return (chapter, None);
+                }
+                let sent = migrate_chapter(&api, &komga, &chapter, &cancelled).await;
+                (chapter, Some(sent))
+            });
+        }
+        let mut failed = Vec::new();
+        while let Some(joined) = tasks.join_next().await {
+            let (chapter, sent) = joined.expect("a chapter task panicked");
+            match sent {
+                Some(true) => {
+                    *done += 1;
+                    self.report(Step::Chapters, *done, total);
+                }
+                Some(false) => failed.push(chapter),
+                None => {}
+            }
+        }
+        self.check()?;
+        Ok(failed)
+    }
+
+    /// An upload is only accepted: the server creates the chapter once it has converted it. Waits for the chapters
+    /// read in Komga for as long as the server keeps creating chapters; one that never comes failed to convert.
+    async fn wait_for_chapters(&self, series: &[SerieReads]) -> Outcome<()> {
+        self.report(Step::WaitingChapters, 0, series.len());
+        let mut waiting: Vec<&SerieReads> = series.iter().collect();
+        let mut chapter_count = None;
+        let mut since_progress = Instant::now();
+        while !waiting.is_empty() {
+            self.check()?;
+            if let Ok(ids) = self.api.chapter_ids().await
+                && chapter_count != Some(ids.len())
+            {
+                chapter_count = Some(ids.len());
+                since_progress = Instant::now();
+                waiting = self.still_waiting(waiting).await?;
+                self.report(Step::WaitingChapters, series.len() - waiting.len(), series.len());
+            }
+            if waiting.is_empty() {
+                break;
+            }
+            if since_progress.elapsed() > CHAPTER_WAIT_TIMEOUT {
+                tracing::warn!(
+                    "stopped waiting for the chapters read in Komga of {} series, the server created none for too long",
+                    waiting.len()
+                );
+                break;
+            }
+            tokio::time::sleep(CHAPTER_POLL_INTERVAL).await;
+        }
+        self.complete(Step::WaitingChapters, series.len());
+        Ok(())
+    }
+
+    async fn still_waiting<'a>(&self, series: Vec<&'a SerieReads>) -> Outcome<Vec<&'a SerieReads>> {
+        let mut waiting = Vec::new();
+        for serie in series {
+            self.check()?;
+            let numbers: HashSet<u32> = self
+                .api
+                .serie_chapter_numbers(serie.serie_id)
+                .await
+                .map_err(|error| api_fail("ChaptersLoadFailed", &serie.serie_title, &error))?
+                .into_iter()
+                .collect();
+            if !serie.progress.keys().all(|number| numbers.contains(number)) {
+                waiting.push(serie);
+            }
+        }
+        Ok(waiting)
+    }
+
+    async fn migrate_reads(&self, series: &[SerieReads]) -> Outcome<()> {
+        let total: usize = series.iter().map(|serie| serie.progress.len()).sum();
+        self.report(Step::Reads, 0, total);
+        let mut reads = Vec::new();
+        for serie in series {
+            self.check()?;
+            reads.extend(self.resolve_reads(serie).await?);
+        }
+
+        let skipped = total - reads.len();
+        let mut failed = 0;
+        let count = reads.len();
+        for (index, read) in reads.into_iter().enumerate() {
+            self.check()?;
+            self.report(Step::Reads, skipped + index, total);
+            let create = ReadCreateDto {
+                chapter_id: read.chapter_id,
+                page: read.page,
+                date: Some(read.date),
+            };
+            if let Err(error) = self.api.mark_as_read(&create).await {
+                failed += 1;
+                tracing::warn!(
+                    "failed to migrate the read of chapter {} of {}: {error}",
+                    read.number,
+                    LogName::serie(read.serie_id, "")
+                );
+            }
+        }
+        if failed > 0 {
+            return Err(fail("ReadsFailed", failed.to_string(), count.to_string()));
+        }
+        self.complete(Step::Reads, total);
+        Ok(())
+    }
+
+    /// Leaves out the chapters missing on the server and those already read as far in Manax.
+    async fn resolve_reads(&self, serie: &SerieReads) -> Outcome<Vec<ReadMigration>> {
+        let title = serie.serie_title.as_str();
+        let ids = self
+            .api
+            .serie_chapter_ids(serie.serie_id)
+            .await
+            .map_err(|error| api_fail("ChaptersLoadFailed", title, &error))?;
+        let read_pages: HashMap<i64, u32> = self
+            .api
+            .serie_reads(serie.serie_id)
+            .await
+            .map_err(|error| api_fail("ReadsLoadFailed", title, &error))?
+            .into_iter()
+            .map(|read| (read.chapter_id, read.page))
+            .collect();
+
+        let mut reads = Vec::new();
+        let mut found = 0;
+        for batch in ids.chunks(MAX_CHAPTERS_PER_REQUEST) {
+            if found == serie.progress.len() {
+                break;
+            }
+            let chapters = self
+                .api
+                .chapters(batch)
+                .await
+                .map_err(|error| api_fail("ChaptersLoadFailed", title, &error))?;
+            for chapter in chapters {
+                let Some(progress) = serie.progress.get(&chapter.number) else {
+                    continue;
+                };
+                found += 1;
+                let page = page_of(progress, chapter.number_of_pages);
+                if read_pages.get(&chapter.id).is_some_and(|current| *current >= page) {
+                    continue;
+                }
+                reads.push(ReadMigration {
+                    serie_id: serie.serie_id,
+                    number: chapter.number,
+                    chapter_id: chapter.id,
+                    page,
+                    date: progress.read_date,
+                });
+            }
+        }
+        if found < serie.progress.len() {
+            tracing::warn!(
+                "skipped the reads of {} chapters of {} missing on the server",
+                serie.progress.len() - found,
+                LogName::serie(serie.serie_id, "")
+            );
+        }
+        Ok(reads)
+    }
+}
+
+/// Downloads a chapter from Komga and sends it; whether the server has it or queued it.
+async fn migrate_chapter(api: &ManaxApi, komga: &Komga, chapter: &ChapterUpload, cancelled: &AtomicBool) -> bool {
+    let Some(data) = download_with_retry(komga, chapter, cancelled).await else {
+        return false;
+    };
+    let Ok(number) = u32::try_from(chapter.book.number) else {
+        return false;
+    };
+    let dto = NewChapterDto {
+        number,
+        serie_id: chapter.serie_id,
+        title: Some(chapter.book.title().to_owned()),
+        creation: chapter.book.created,
+        last_modification: chapter.book.last_modified,
+    };
+    let result = if chapter.replace {
+        api.replace_chapter(&dto, &data).await
+    } else {
+        api.upload_chapter(&dto, &data).await
+    };
+    match result {
+        Ok(()) => true,
+        // Queued already, by an earlier attempt the server answered too late: waited for like the others.
+        Err(error)
+            if matches!(
+                error.code(),
+                Some(ErrorCode::ChapterAlreadyExists | ErrorCode::ChapterUploadAlreadyQueued)
+            ) =>
+        {
+            true
+        }
+        Err(error) => {
+            tracing::warn!(
+                "failed to upload chapter {number} of {}: {error}",
+                LogName::serie(chapter.serie_id, "")
+            );
+            false
+        }
+    }
+}
+
+async fn download_with_retry(komga: &Komga, chapter: &ChapterUpload, cancelled: &AtomicBool) -> Option<Vec<u8>> {
+    for attempt in 1..=MAX_DOWNLOAD_ATTEMPTS {
+        if cancelled.load(Ordering::Relaxed) {
+            return None;
+        }
+        match komga.book_file(&chapter.book.id).await {
+            Ok(data) => return Some(data),
+            Err(error) if attempt < MAX_DOWNLOAD_ATTEMPTS => {
+                tracing::debug!("chapter download failed, retrying: {error}");
+                tokio::time::sleep(RETRY_DELAY * attempt).await;
+            }
+            Err(error) => tracing::warn!(
+                "failed to download chapter {} of {}: {error}",
+                chapter.book.number,
+                LogName::serie(chapter.serie_id, &chapter.serie_title)
+            ),
+        }
+    }
+    None
+}
+
+/// The Komga failures only name the server: the text shows none of it, the log has it.
+fn komga_fail(key: &'static str, error: &crate::komga::Error) -> Failure {
+    tracing::warn!("Komga request failed: {error}");
+    fail(key, "", "Unexpected")
+}
+
+/// `Ok(true)` when created, `Ok(false)` when it was there.
+fn ensure_created<T>(
+    result: Result<T, ApiError>,
+    already_exists: ErrorCode,
+    key: &'static str,
+    name: &str,
+) -> Outcome<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(error) if error.code() == Some(already_exists) => Ok(false),
+        Err(error) => Err(api_fail(key, name, &error)),
+    }
+}
+
+fn map_status(komga: &str) -> Status {
+    match komga {
+        "ENDED" => Status::Completed,
+        "ABANDONED" => Status::Cancelled,
+        "HIATUS" => Status::Hiatus,
+        _ => Status::Ongoing,
+    }
+}
+
+fn person_key(first_name: &str, last_name: &str, pseudonym: &str) -> String {
+    format!("{first_name}|{last_name}|{pseudonym}").to_lowercase()
+}
+
+fn resolve_tag_ids(serie: &Serie, tags: &HashMap<String, i64>) -> Vec<i64> {
+    let mut ids = Vec::new();
+    for tag in &serie.metadata.tags {
+        if let Some(id) = tags.get(&tag.trim().to_lowercase())
+            && !ids.contains(id)
+        {
+            ids.push(*id);
+        }
+    }
+    ids
+}
+
+fn resolve_persons(serie: &Serie, roles: &[PersonRoleDto], persons: &HashMap<String, i64>) -> Vec<SeriePersonDto> {
+    let mut result: Vec<SeriePersonDto> = Vec::new();
+    for author in serie.authors() {
+        let Some(role) = roles.iter().find(|role| role.name == author.role) else {
+            continue;
+        };
+        let (first_name, last_name, pseudonym) = author.name_parts();
+        let Some(person_id) = persons.get(&person_key(&first_name, &last_name, &pseudonym)) else {
+            continue;
+        };
+        let credit = SeriePersonDto {
+            person_id: *person_id,
+            person_role_id: role.id,
+        };
+        if !result.contains(&credit) {
+            result.push(credit);
+        }
+    }
+    result
+}
+
+/// The page to open at, from 0, in a chapter of `pages` pages.
+fn page_of(progress: &ReadProgress, pages: u32) -> u32 {
+    let last = pages.saturating_sub(1);
+    if progress.completed {
+        last
+    } else {
+        u32::try_from((progress.page - 1).max(0)).unwrap_or(u32::MAX).min(last)
+    }
+}
+
+/// Random 64 bits: each `RandomState` is keyed by the system's randomness.
+fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u8(0);
+    hasher.finish()
+}
+
+fn random_below(limit: usize) -> usize {
+    usize::try_from(random() % limit as u64).unwrap_or(0)
+}
+
+fn random_color() -> i32 {
+    // 0xFF000000 | random RGB, as the signed integer the server reads.
+    (0xFF00_0000_u32 | (random() as u32 & 0x00FF_FFFF)) as i32
+}
+
+/// 14 characters with at least a lowercase letter, an uppercase letter, a digit and a symbol, as the server asks.
+pub fn generate_password() -> String {
+    const LOWER: &str = "abcdefghijklmnopqrstuvwxyz";
+    const UPPER: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const DIGITS: &str = "0123456789";
+    const SPECIAL: &str = "!@#$%^&*()_+-=[]{};:,.<>/?";
+    let pick = |set: &str| {
+        set.chars()
+            .nth(random_below(set.chars().count()))
+            .expect("a set is not empty")
+    };
+    let all = format!("{LOWER}{UPPER}{DIGITS}{SPECIAL}");
+    let mut chars = vec![pick(LOWER), pick(UPPER), pick(DIGITS), pick(SPECIAL)];
+    while chars.len() < 14 {
+        chars.push(pick(&all));
+    }
+    // Fisher-Yates.
+    for index in (1..chars.len()).rev() {
+        chars.swap(index, random_below(index + 1));
+    }
+    chars.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_steps_follow_what_is_selected() {
+        assert!(Step::all(false, false).is_empty());
+        assert_eq!(Step::all(false, true), [Step::Users]);
+        let all = Step::all(true, true);
+        assert_eq!(all.first(), Some(&Step::Libraries));
+        assert_eq!(all[1], Step::Users);
+        assert_eq!(all.last(), Some(&Step::Reads));
+        assert_eq!(Step::all(true, false).len(), 10);
+    }
+
+    #[test]
+    fn passwords_meet_the_servers_rules() {
+        for _ in 0..50 {
+            let password = generate_password();
+            assert_eq!(password.chars().count(), 14);
+            assert!(password.chars().any(|c| c.is_ascii_lowercase()));
+            assert!(password.chars().any(|c| c.is_ascii_uppercase()));
+            assert!(password.chars().any(|c| c.is_ascii_digit()));
+            assert!(password.chars().any(|c| !c.is_ascii_alphanumeric()));
+        }
+        assert_ne!(generate_password(), generate_password());
+    }
+
+    #[test]
+    fn colors_are_opaque() {
+        for _ in 0..20 {
+            assert_eq!((random_color() as u32) >> 24, 0xFF);
+        }
+    }
+
+    #[test]
+    fn komga_statuses_map_to_ours() {
+        assert_eq!(map_status("ENDED"), Status::Completed);
+        assert_eq!(map_status("ABANDONED"), Status::Cancelled);
+        assert_eq!(map_status("HIATUS"), Status::Hiatus);
+        assert_eq!(map_status("ONGOING"), Status::Ongoing);
+        assert_eq!(map_status(""), Status::Ongoing);
+    }
+
+    #[test]
+    fn the_page_is_from_zero_and_bounded() {
+        let progress = |page, completed| ReadProgress {
+            page,
+            completed,
+            read_date: Utc::now(),
+        };
+        assert_eq!(page_of(&progress(5, false), 20), 4);
+        assert_eq!(page_of(&progress(0, false), 20), 0);
+        assert_eq!(page_of(&progress(99, false), 20), 19);
+        assert_eq!(page_of(&progress(3, true), 20), 19);
+        assert_eq!(page_of(&progress(3, true), 0), 0);
+    }
+
+    #[test]
+    fn persons_are_keyed_without_case() {
+        assert_eq!(person_key("Eiichiro", "Oda", ""), person_key("eiichiro", "ODA", ""));
+        assert_ne!(person_key("A", "", "B"), person_key("A", "B", ""));
+    }
+
+    #[test]
+    fn authors_resolve_once_per_person_and_role() {
+        let serie: Serie = serde_json::from_value(serde_json::json!({
+            "booksMetadata": {"authors": [
+                {"name": "A B", "role": "writer"}, {"name": "A B", "role": "writer"},
+                {"name": "A B", "role": "unknown"}, {"name": "C D", "role": "writer"}
+            ]}
+        }))
+        .unwrap();
+        let roles = [PersonRoleDto {
+            id: 7,
+            name: "writer".into(),
+        }];
+        let persons = HashMap::from([(person_key("A", "B", ""), 1)]);
+        assert_eq!(
+            resolve_persons(&serie, &roles, &persons),
+            [SeriePersonDto {
+                person_id: 1,
+                person_role_id: 7
+            }]
+        );
+    }
+}

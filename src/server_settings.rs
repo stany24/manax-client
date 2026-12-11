@@ -14,6 +14,7 @@ use manax_library::dto::setting::{ArchiveFormat, ImageFormat, SettingsDataDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
+use crate::migration;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
@@ -589,6 +590,10 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let can = |permission| store.can(permission);
     data.set_show_issues(store.feature(FeatureType::AutomaticIssues));
     if !data.get_show_issues() && data.get_tab() == 2 {
+        data.set_tab(0);
+    }
+    data.set_show_migration(migration::allowed(app));
+    if !data.get_show_migration() && data.get_tab() == 3 {
         data.set_tab(0);
     }
     data.set_show_features(can(Permission::ReadFeatures));

@@ -1565,3 +1565,180 @@ msgstr "Description trop courte"
 
 msgid "Description too long"
 msgstr "Description trop longue"
+
+msgid "The Komga URL is invalid."
+msgstr "L'URL Komga est invalide."
+
+msgid "Failed to connect to the Komga server."
+msgstr "Échec de la connexion au serveur Komga."
+
+msgid "Select at least one library or user."
+msgstr "Sélectionnez au moins une bibliothèque ou un utilisateur."
+
+msgid "Migration finished."
+msgstr "Migration terminée."
+
+msgid "Migration failed."
+msgstr "Échec de la migration."
+
+msgid "Create the user"
+msgstr "Créer l'utilisateur"
+
+msgid "No library found on the Komga server."
+msgstr "Aucune bibliothèque trouvée sur le serveur Komga."
+
+msgid "No user found on the Komga server."
+msgstr "Aucun utilisateur trouvé sur le serveur Komga."
+
+msgid "Komga migration"
+msgstr "Migration depuis Komga"
+
+msgid "Komga server"
+msgstr "Serveur Komga"
+
+msgid "Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own."
+msgstr "Connectez-vous à un serveur Komga pour importer ses bibliothèques, utilisateurs, séries et chapitres dans ce serveur Manax, et la progression de lecture du compte Komga utilisé dans la vôtre."
+
+msgid "Komga URL"
+msgstr "URL Komga"
+
+msgid "Komga username"
+msgstr "Nom d'utilisateur Komga"
+
+msgid "Komga password"
+msgstr "Mot de passe Komga"
+
+msgid "Connect"
+msgstr "Se connecter"
+
+msgid "Select all"
+msgstr "Tout sélectionner"
+
+msgid "Select none"
+msgstr "Tout désélectionner"
+
+msgid "Selected users are created on Manax with their email as username and a generated password, unless they are mapped to an existing user."
+msgstr "Les utilisateurs sélectionnés sont créés sur Manax avec leur email comme nom d'utilisateur et un mot de passe généré, sauf s'ils sont associés à un utilisateur existant."
+
+msgid "Migration"
+msgstr "Migration"
+
+msgid "The migration keeps running when you leave this page."
+msgstr "La migration continue même si vous quittez cette page."
+
+msgid "Concurrent uploads"
+msgstr "Envois simultanés"
+
+msgid "Override existing chapters"
+msgstr "Remplacer les chapitres existants"
+
+msgid "Start"
+msgstr "Démarrer"
+
+msgid "Progress"
+msgstr "Progression"
+
+msgid "Canceled"
+msgstr "Annulé"
+
+msgid "Done"
+msgstr "Terminé"
+
+msgid "Created users"
+msgstr "Utilisateurs créés"
+
+msgid "Give each user their password. They are only shown here until you sign out or close Manax."
+msgstr "Transmettez son mot de passe à chaque utilisateur. Ils ne sont affichés ici que jusqu'à votre déconnexion ou la fermeture de Manax."
+
+msgid "Creating libraries"
+msgstr "Création des bibliothèques"
+
+msgid "Creating users"
+msgstr "Création des utilisateurs"
+
+msgid "Loading series from Komga"
+msgstr "Chargement des séries depuis Komga"
+
+msgid "Creating roles"
+msgstr "Création des rôles"
+
+msgid "Creating persons"
+msgstr "Création des personnes"
+
+msgid "Creating tags"
+msgstr "Création des tags"
+
+msgid "Creating series"
+msgstr "Création des séries"
+
+msgid "Loading chapters from Komga"
+msgstr "Chargement des chapitres depuis Komga"
+
+msgid "Uploading chapters"
+msgstr "Envoi des chapitres"
+
+msgid "Waiting for the server to process the read chapters"
+msgstr "Attente du traitement des chapitres lus par le serveur"
+
+msgid "Migrating the reading progress"
+msgstr "Migration de la progression de lecture"
+
+msgid "Failed to create library '{}': {}"
+msgstr "Échec de la création de la bibliothèque '{}' : {}"
+
+msgid "Failed to create user '{}': {}"
+msgstr "Échec de la création de l'utilisateur '{}' : {}"
+
+msgid "Failed to create role '{}': {}"
+msgstr "Échec de la création du rôle '{}' : {}"
+
+msgid "Failed to load roles: {}"
+msgstr "Échec du chargement des rôles : {}"
+
+msgid "Failed to create person '{}': {}"
+msgstr "Échec de la création de la personne '{}' : {}"
+
+msgid "Failed to create tag '{}': {}"
+msgstr "Échec de la création du tag '{}' : {}"
+
+msgid "Failed to create serie '{}': {}"
+msgstr "Échec de la création de la série '{}' : {}"
+
+msgid "Failed to update serie '{}': {}"
+msgstr "Échec de la mise à jour de la série '{}' : {}"
+
+msgid "Failed to load the existing chapters of serie '{}': {}"
+msgstr "Échec du chargement des chapitres existants de la série '{}' : {}"
+
+msgid "Failed to load the chapters from Komga: {}"
+msgstr "Échec du chargement des chapitres depuis Komga : {}"
+
+msgid "Failed to upload the poster of serie '{}': {}"
+msgstr "Échec de l'envoi de l'affiche de la série '{}' : {}"
+
+msgid "No save point is configured on the Manax server. Create one, then start the migration again."
+msgstr "Aucun point de sauvegarde n'est configuré sur le serveur Manax. Créez-en un, puis relancez la migration."
+
+msgid "Failed to load libraries: {}"
+msgstr "Échec du chargement des bibliothèques : {}"
+
+msgid "Failed to load persons: {}"
+msgstr "Échec du chargement des personnes : {}"
+
+msgid "Failed to load tags: {}"
+msgstr "Échec du chargement des tags : {}"
+
+msgid "Failed to load series: {}"
+msgstr "Échec du chargement des séries : {}"
+
+msgid "{} of {} chapters could not be migrated"
+msgstr "{} chapitres sur {} n'ont pas pu être migrés"
+
+msgid "Failed to load your reading progress of serie '{}': {}"
+msgstr "Échec du chargement de votre progression de lecture de la série '{}' : {}"
+
+msgid "The reading progress of {} of {} chapters could not be migrated"
+msgstr "La progression de lecture de {} chapitres sur {} n'a pas pu être migrée"
+
+msgid "Failed"
+msgstr "Échec"

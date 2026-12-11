@@ -19,6 +19,8 @@ import { ShortcutRow, UploadData, UploadError, UploadSettingsData, AutoSerie, Se
 import { CleanupImage, CleanupSerie, ManualData } from "manual-cleanup.slint";
 import { EditorData, EditorEntry, EditorTile } from "image-editor.slint";
 import { NoticesData, NoticeStack } from "notices.slint";
+import { MigrationData } from "migration.slint";
+import { Texts } from "texts.slint";
 import {
     BrowseTab,
     CardMetrics,
@@ -59,9 +61,19 @@ import {
     AgeRatingRow,
     FeatureRow,
     Notice,
+    MigrationLibraryRow,
+    MigrationUserRow,
+    MigrationStepRow,
+    CreatedUserRow,
 } from "types.slint";
 
 export {
+    Texts,
+    MigrationData,
+    MigrationLibraryRow,
+    MigrationUserRow,
+    MigrationStepRow,
+    CreatedUserRow,
     SerieData,
     SerieEditData,
     Pick,

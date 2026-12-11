@@ -320,3 +320,33 @@ export struct Notice {
     moved: int,
     total: int,
 }
+
+export struct MigrationLibraryRow {
+    name: string,
+    selected: bool,
+}
+
+export struct MigrationUserRow {
+    email: string,
+    selected: bool,
+    // Index in `MigrationData.user-targets`; 0 creates the user.
+    target: int,
+}
+
+export struct MigrationStepRow {
+    // The step, a key of `MigrationData` texts.
+    key: string,
+    // 0 pending, 1 running, 2 completed, 3 failed, 4 canceled.
+    state: int,
+    current: int,
+    total: int,
+    // What failed, with the two values its text shows; empty when nothing did.
+    error: string,
+    error-first: string,
+    error-second: string,
+}
+
+export struct CreatedUserRow {
+    username: string,
+    password: string,
+}
