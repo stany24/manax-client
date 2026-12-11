@@ -7,6 +7,7 @@ use manax_library::dto::permission::Permission;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
+use crate::issues::IssuesPage;
 use crate::navigation::Page;
 use crate::persons::PersonsPage;
 use crate::runtime::background;
@@ -39,6 +40,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::None => return,
             Section::Home => Page::Browse(BrowsePage::new(&app)),
             Section::Tags => Page::Tags(TagsPage::new(&app)),
+            Section::Issues => Page::Issues(IssuesPage::new(&app)),
             Section::Persons => Page::Persons(PersonsPage::new(&app)),
             Section::Users => Page::Users(UsersPage::new(&app)),
             Section::ServerSettings => Page::ServerSettings(ServerSettingsPage::new(&app)),

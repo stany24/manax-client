@@ -1466,3 +1466,102 @@ msgstr "Liens de séries"
 
 msgid "Which serie each folder of the processing folder is uploaded to."
 msgstr "La série à laquelle chaque dossier du dossier de traitement est envoyé."
+
+msgid "Automatic"
+msgstr "Automatiques"
+
+msgid "Reported"
+msgstr "Signalés"
+
+msgid "Deleted user"
+msgstr "Utilisateur supprimé"
+
+msgid "Newest first"
+msgstr "Plus récents"
+
+msgid "Oldest first"
+msgstr "Plus anciens"
+
+msgid "All libraries"
+msgstr "Toutes les bibliothèques"
+
+msgid "Origin"
+msgstr "Origine"
+
+msgid "Applies to"
+msgstr "Concerne"
+
+msgid "Series"
+msgstr "Séries"
+
+msgid "Filter mode"
+msgstr "Mode de filtrage"
+
+msgid "Match all filters"
+msgstr "Correspondre à tous les filtres"
+
+msgid "Problem type"
+msgstr "Type de problème"
+
+msgid "Issue type"
+msgstr "Type de problème"
+
+msgid "Report"
+msgstr "Signaler"
+
+msgid "Close issue"
+msgstr "Clore"
+
+msgid "Chapter: {} • {}"
+msgstr "Chapitre : {} • {}"
+
+msgid "Chapter: {} • User: {} • {}"
+msgstr "Chapitre : {} • Utilisateur : {} • {}"
+
+msgid "Series: {} • {}"
+msgstr "Série : {} • {}"
+
+msgid "Series: {} • User: {} • {}"
+msgstr "Série : {} • Utilisateur : {} • {}"
+
+msgid "Report an issue with this chapter"
+msgstr "Signaler un problème avec ce chapitre"
+
+msgid "Report an issue with this serie"
+msgstr "Signaler un problème avec cette série"
+
+msgid "Reporting issues helps the admins fix them."
+msgstr "Signaler les problèmes aide les admins à les résoudre."
+
+msgid "Report an issue…"
+msgstr "Signaler un problème…"
+
+msgid "Report an issue"
+msgstr "Signaler un problème"
+
+msgid "Issue reported."
+msgstr "Problème signalé."
+
+msgid "No issues found."
+msgstr "Aucun problème trouvé."
+
+msgid "Image too small"
+msgstr "Image trop petite"
+
+msgid "Poster could not be opened"
+msgstr "L'affiche n'a pas pu être ouverte"
+
+msgid "Poster missing"
+msgstr "Affiche manquante"
+
+msgid "Poster too small"
+msgstr "Affiche trop petite"
+
+msgid "Missing chapter"
+msgstr "Chapitre manquant"
+
+msgid "Description too short"
+msgstr "Description trop courte"
+
+msgid "Description too long"
+msgstr "Description trop longue"

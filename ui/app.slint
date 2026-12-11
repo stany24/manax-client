@@ -6,6 +6,7 @@ import { ReaderView } from "reader.slint";
 import { Sidebar } from "sidebar.slint";
 import { PlaceholderView } from "placeholder.slint";
 import { TagsData, TagsView } from "tags.slint";
+import { IssuesData, IssuesView } from "issues.slint";
 import { PersonsData, PersonsView } from "persons.slint";
 import { PersonData } from "person-data.slint";
 import { PersonView } from "person.slint";
@@ -21,6 +22,8 @@ import { NoticesData, NoticeStack } from "notices.slint";
 import {
     BrowseTab,
     CardMetrics,
+    IssueRow,
+    TypeChip,
     LinkedCard,
     OtherTitle,
     SeriePageRow,
@@ -69,6 +72,8 @@ export {
     BrowseData,
     BrowseTab,
     CardMetrics,
+    IssueRow,
+    TypeChip,
     LinkedCard,
     OtherTitle,
     SeriePageRow,
@@ -92,6 +97,7 @@ export {
     RoleRow,
     TagRow,
     TagsData,
+    IssuesData,
     PersonsData,
     PersonData,
     PopupData,
@@ -283,6 +289,10 @@ export component AppWindow inherits Window {
 
             TagsView {
                 visible: root.screen == Screen.tags;
+            }
+
+            IssuesView {
+                visible: root.screen == Screen.issues;
             }
 
             persons := PersonsView {

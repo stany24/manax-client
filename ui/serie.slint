@@ -34,6 +34,9 @@ export global SerieData {
     callback mark-previous-read(int);
     in property <bool> can-replace;
     callback replace(int);
+    in property <bool> can-report;
+    callback report-chapter(int);
+    callback report-serie();
 }
 
 component Hero inherits Rectangle {
@@ -82,12 +85,19 @@ component Hero inherits Rectangle {
                 }
             }
 
-            if SerieData.can-edit: HorizontalLayout {
+            if SerieData.can-edit || SerieData.can-report: HorizontalLayout {
                 alignment: start;
-                Button {
+                spacing: 8px;
+                if SerieData.can-edit: Button {
                     text: @tr("Edit");
                     clicked => {
                         SerieData.edit();
+                    }
+                }
+                if SerieData.can-report: Button {
+                    text: @tr("Report an issue");
+                    clicked => {
+                        SerieData.report-serie();
                     }
                 }
             }
@@ -215,7 +225,7 @@ component ChapterRow inherits Rectangle {
         y: 3px;
         width: parent.width - 32px;
         height: parent.height - 6px;
-        enabled: SerieData.can-write-reads || SerieData.can-replace;
+        enabled: SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report;
 
         Menu {
             if SerieData.can-write-reads && root.item.read != 2: MenuItem {
@@ -240,6 +250,12 @@ component ChapterRow inherits Rectangle {
                 title: @tr("Replace file…");
                 activated => {
                     SerieData.replace(root.item.id);
+                }
+            }
+            if SerieData.can-report: MenuItem {
+                title: @tr("Report an issue…");
+                activated => {
+                    SerieData.report-chapter(root.item.id);
                 }
             }
         }
@@ -309,7 +325,7 @@ component ChapterRow inherits Rectangle {
                     }
                 }
 
-                if SerieData.can-write-reads || SerieData.can-replace: dots := Rectangle {
+                if SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report: dots := Rectangle {
                     width: 32px;
                     Text {
                         text: "⋯";

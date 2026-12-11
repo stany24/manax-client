@@ -40,6 +40,8 @@ pub struct Form {
     pub splits: Vec<usize>,
     /// The serie picked for an upload folder.
     pub serie: Option<i64>,
+    /// The position of the problem picked to report an issue.
+    pub problem: Option<usize>,
 }
 
 pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
@@ -146,6 +148,8 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_description(form.description.as_str().into());
     data.set_age_rating(form.age_rating_id.map_or(-1, |id| id as i32));
     data.set_age_ratings(ModelRc::default());
+    data.set_problems(ModelRc::default());
+    data.set_problem(-1);
     data.set_show_age_rating(false);
     data.set_password(form.password.as_str().into());
     data.set_role(form.role);
@@ -205,6 +209,7 @@ fn read(app: &App) -> Form {
         password: trimmed(data.get_password()),
         value: trimmed(data.get_value()),
         candidate: usize::try_from(data.get_candidate()).ok(),
+        problem: usize::try_from(data.get_problem()).ok(),
         serie: Some(i64::from(data.get_picked())).filter(|id| *id >= 0),
         role: data.get_role(),
         splits: data
@@ -245,6 +250,7 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
         PopupKind::PickAuthor => form.candidate.is_some(),
         PopupKind::MergeChapters => !form.splits.is_empty(),
         PopupKind::PickSerie => form.serie.is_some(),
+        PopupKind::ReportChapterIssue | PopupKind::ReportSerieIssue => form.problem.is_some(),
         _ => true,
     }
 }

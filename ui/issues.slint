@@ -1,0 +1,282 @@
+import { Button, ListView, Palette, CheckBox } from "std-widgets.slint";
+import { IssueRow, NamedRow, TypeChip } from "types.slint";
+import { Texts } from "texts.slint";
+import { Choice } from "widgets.slint";
+
+/// What the issues page shows, and the filters it was given.
+export global IssuesData {
+    in property <[IssueRow]> rows;
+    // A key of `Texts`.
+    in property <string> status;
+    in-out property <length> content-y;
+    in-out property <bool> show-automatic;
+    in-out property <bool> show-reported;
+    in-out property <bool> show-chapters;
+    in-out property <bool> show-series;
+    in-out property <bool> newest-first: true;
+    in-out property <bool> match-all: true;
+    in property <[NamedRow]> libraries;
+    // The id of the library kept, -1 for every one.
+    in-out property <int> library: -1;
+    in property <[TypeChip]> types;
+    // The filters changed.
+    callback filtered();
+    callback cycle-type(string);
+    callback open(string);
+    callback close(string);
+}
+
+component Group inherits VerticalLayout {
+    in property <string> label;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: 600;
+        opacity: 0.6;
+    }
+}
+
+component IssueCard inherits Rectangle {
+    in property <IssueRow> item;
+
+    border-radius: 8px;
+    background: touch.has-hover ? #8882 : Palette.alternate-background;
+    // Automatic issues are amber, reported ones red.
+    property <color> badge: root.item.automatic ? #d98e04 : #c0392b;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            IssuesData.open(root.item.key);
+        }
+    }
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        Rectangle {
+            width: 4px;
+            border-radius: 2px;
+            background: root.badge;
+        }
+
+        VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle {
+                    border-radius: 6px;
+                    background: root.badge;
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        padding-top: 2px;
+                        padding-bottom: 2px;
+                        Text {
+                            text: root.item.automatic ? @tr("Automatic") : @tr("Reported");
+                            font-size: 11px;
+                            color: white;
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.item.problem-key != "" ? Texts.text(root.item.problem-key) : root.item.problem;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.item.subject-kind == 0 ? "" : root.item.subject-kind == 1 ? (root.item.automatic ? @tr("Chapter: {} • {}", root.item.subject, root.item.date) : @tr("Chapter: {} • User: {} • {}", root.item.subject, root.item.reporter-deleted ? @tr("Deleted user") : root.item.reporter, root.item.date)) : (root.item.automatic ? @tr("Series: {} • {}", root.item.subject, root.item.date) : @tr("Series: {} • User: {} • {}", root.item.subject, root.item.reporter-deleted ? @tr("Deleted user") : root.item.reporter, root.item.date));
+                opacity: 0.7;
+                overflow: elide;
+            }
+        }
+
+        if root.item.closable: VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Close issue");
+                clicked => {
+                    IssuesData.close(root.item.key);
+                }
+            }
+        }
+    }
+}
+
+export component IssuesView inherits Rectangle {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        Rectangle {
+            border-radius: 8px;
+            background: Palette.alternate-background;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 12px;
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 24px;
+                    Group {
+                        label: @tr("Sort by");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Choice {
+                                text: @tr("Newest first");
+                                selected: IssuesData.newest-first;
+                                clicked => {
+                                    IssuesData.newest-first = true;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            Choice {
+                                text: @tr("Oldest first");
+                                selected: !IssuesData.newest-first;
+                                clicked => {
+                                    IssuesData.newest-first = false;
+                                    IssuesData.filtered();
+                                }
+                            }
+                        }
+                    }
+
+                    Group {
+                        label: @tr("Library");
+                        FlexboxLayout {
+                            flex-wrap: wrap;
+                            spacing: 6px;
+                            Choice {
+                                text: @tr("All libraries");
+                                selected: IssuesData.library < 0;
+                                clicked => {
+                                    IssuesData.library = -1;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            for library in IssuesData.libraries: Choice {
+                                text: library.name;
+                                selected: IssuesData.library == library.id;
+                                clicked => {
+                                    IssuesData.library = library.id;
+                                    IssuesData.filtered();
+                                }
+                            }
+                        }
+                    }
+
+                    Group {
+                        label: @tr("Origin");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Choice {
+                                text: @tr("Automatic");
+                                selected: IssuesData.show-automatic;
+                                clicked => {
+                                    IssuesData.show-automatic = !IssuesData.show-automatic;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            Choice {
+                                text: @tr("Reported");
+                                selected: IssuesData.show-reported;
+                                clicked => {
+                                    IssuesData.show-reported = !IssuesData.show-reported;
+                                    IssuesData.filtered();
+                                }
+                            }
+                        }
+                    }
+
+                    Group {
+                        label: @tr("Applies to");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Choice {
+                                text: @tr("Chapters");
+                                selected: IssuesData.show-chapters;
+                                clicked => {
+                                    IssuesData.show-chapters = !IssuesData.show-chapters;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            Choice {
+                                text: @tr("Series");
+                                selected: IssuesData.show-series;
+                                clicked => {
+                                    IssuesData.show-series = !IssuesData.show-series;
+                                    IssuesData.filtered();
+                                }
+                            }
+                        }
+                    }
+
+                    Group {
+                        label: @tr("Filter mode");
+                        CheckBox {
+                            text: @tr("Match all filters");
+                            checked <=> IssuesData.match-all;
+                            toggled => {
+                                IssuesData.filtered();
+                            }
+                        }
+                    }
+                }
+
+                if IssuesData.types.length > 0: Group {
+                    label: @tr("Problem type");
+                    FlexboxLayout {
+                        flex-wrap: wrap;
+                        spacing: 6px;
+                        for type in IssuesData.types: Rectangle {
+                            border-radius: 8px;
+                            // Included green, excluded red.
+                            background: type.state == 1 ? #2e8b57 : type.state == 2 ? #c0392b : #8882;
+                            HorizontalLayout {
+                                padding: 6px;
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                Text {
+                                    text: type.key != "" ? Texts.text(type.key) : type.name;
+                                    color: type.state == 0 ? Palette.foreground : white;
+                                }
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    IssuesData.cycle-type(type.id);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if IssuesData.status != "": Text {
+            text: Texts.text(IssuesData.status);
+            horizontal-alignment: center;
+            height: 32px;
+        }
+
+        ListView {
+            content-y <=> IssuesData.content-y;
+            for issue in IssuesData.rows: VerticalLayout {
+                padding-bottom: 8px;
+                IssueCard {
+                    item: issue;
+                }
+            }
+        }
+    }
+}
