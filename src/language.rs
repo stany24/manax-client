@@ -1,5 +1,5 @@
 //! The language of the texts. They are written in English with `@tr` in `ui/`, translated in
-//! `translations/<lang>/LC_MESSAGES/manax-client.po` and compiled in by `build.rs`. Slint starts on the OS language
+//! `translations/<lang>/LC_MESSAGES/manax-client-ui.po` and compiled in by `ui/build.rs`. Slint starts on the OS language
 //! when it has it, else English. Texts set from Rust are keys of `Texts` (`ui/texts.slint`), translated in the views.
 
 use crate::AppWindow;
@@ -76,7 +76,7 @@ mod tests {
 
     /// The French catalog: each text with its translations (one per plural form).
     fn french() -> HashMap<Msg, Vec<String>> {
-        let po = read("translations/fr/LC_MESSAGES/manax-client.po");
+        let po = read("translations/fr/LC_MESSAGES/manax-client-ui.po");
         let mut catalog = HashMap::new();
         for block in po.split("\n\n") {
             let (mut context, mut id, mut plural, mut translations) = (String::new(), None, None, Vec::new());

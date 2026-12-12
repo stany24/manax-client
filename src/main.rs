@@ -62,10 +62,10 @@ mod users;
 
 use std::rc::Rc;
 
+// The generated types, reachable as `crate::…` by every module.
+use manax_client_ui::*;
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-
-slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
     logs::init();
