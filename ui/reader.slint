@@ -1,6 +1,8 @@
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { PageSlot } from "types.slint";
 import { Texts } from "texts.slint";
+import { InkButton, InkMuted, InkText } from "ink.slint";
+import { Theme } from "theme.slint";
 
 /// The continuous (vertical) reader. Every page has its final place from the start; the images come in later.
 export component ReaderView inherits Rectangle {
@@ -24,7 +26,7 @@ export component ReaderView inherits Rectangle {
     callback next-chapter();
     callback viewport-changed(length, length, length);
 
-    background: #111;
+    background: Theme.colors.background;
 
     function scroll-by(distance: length) {
         scroll.content-y = min(0px, max(scroll.visible-height - root.content-height, scroll.content-y - distance));
@@ -56,45 +58,57 @@ export component ReaderView inherits Rectangle {
         }
 
         VerticalLayout {
-            HorizontalLayout {
-                padding: 6px;
-                spacing: 8px;
-                Button {
-                    text: @tr("Back");
-                    clicked => {
-                        root.back();
+            Rectangle {
+                height: 56px;
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.colors.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.spacing;
+                    padding-right: Theme.spacing;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: Theme.spacing;
+                    InkButton {
+                        text: @tr("Back");
+                        clicked => {
+                            root.back();
+                        }
                     }
-                }
 
-                Text {
-                    text: root.chapter-number < 0 ? root.serie-title
-                        : root.chapter-title != "" ? @tr("{} — Chapter {}: {}", root.serie-title, root.chapter-number, root.chapter-title)
-                        : @tr("{} — Chapter {}", root.serie-title, root.chapter-number);
-                    color: white;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-
-                Text {
-                    text: root.status != "" ? Texts.text(root.status) : root.position;
-                    color: white;
-                    vertical-alignment: center;
-                }
-
-                Button {
-                    text: @tr("Previous");
-                    enabled: root.has-previous;
-                    clicked => {
-                        root.previous-chapter();
+                    InkText {
+                        text: root.chapter-number < 0 ? root.serie-title
+                            : root.chapter-title != "" ? @tr("{} — Chapter {}: {}", root.serie-title, root.chapter-number, root.chapter-title)
+                            : @tr("{} — Chapter {}", root.serie-title, root.chapter-number);
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
                     }
-                }
 
-                Button {
-                    text: @tr("Next");
-                    enabled: root.has-next;
-                    clicked => {
-                        root.next-chapter();
+                    InkMuted {
+                        text: root.status != "" ? Texts.text(root.status) : root.position;
+                        vertical-alignment: center;
+                    }
+
+                    InkButton {
+                        text: @tr("Previous");
+                        enabled: root.has-previous;
+                        clicked => {
+                            root.previous-chapter();
+                        }
+                    }
+
+                    InkButton {
+                        text: @tr("Next");
+                        enabled: root.has-next;
+                        clicked => {
+                            root.next-chapter();
+                        }
                     }
                 }
             }
@@ -117,7 +131,7 @@ export component ReaderView inherits Rectangle {
                     y: page.y;
                     width: page.width;
                     height: page.height;
-                    background: #1c1c1c;
+                    background: Theme.colors.surface;
                     Image {
                         width: parent.width;
                         height: parent.height;
