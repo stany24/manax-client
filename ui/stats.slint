@@ -1,6 +1,6 @@
-import { ListView, Palette, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Section, Sections, StatRow, StatSerie } from "types.slint";
-import { InkCard, InkMuted, InkText, PageHeader } from "ink.slint";
+import { InkCard, InkMuted, InkRow, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
@@ -27,23 +27,6 @@ export global StatsData {
     in property <[StatRow]> libraries;
     in property <[StatSerie]> never-read;
     callback open-serie(int);
-}
-
-component Card inherits Rectangle {
-    in property <string> title;
-    border-radius: 8px;
-    background: Palette.alternate-background;
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
-        Text {
-            text: root.title;
-            font-size: 16px;
-            font-weight: 600;
-        }
-
-        @children
-    }
 }
 
 component Bar inherits HorizontalLayout {
@@ -86,13 +69,13 @@ component Bar inherits HorizontalLayout {
 component Figure inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
-    in property <color> color: Palette.foreground;
-    Text {
+    in property <color> color: Theme.colors.foreground;
+    InkText {
         text: root.label;
         horizontal-stretch: 1;
     }
 
-    Text {
+    InkText {
         text: root.value;
         color: root.color;
         font-weight: 600;
@@ -178,87 +161,91 @@ export component UserStatsView inherits Rectangle {
 }
 
 export component ServerStatsView inherits Rectangle {
-  scroll := ScrollView {
     VerticalLayout {
-        width: scroll.visible-width;
-        padding: 16px;
-        spacing: 12px;
-        alignment: start;
+        PageHeader {
+            title: Sections.label(Section.server-stats);
+        }
 
-        if StatsData.status != "": Text {
-            text: Texts.text(StatsData.status);
-            horizontal-alignment: center;
-        }
-        if StatsData.status == "": Card {
-            title: @tr("Disk usage");
-            Figure {
-                label: @tr("Used");
-                value: StatsData.disk-used;
-                color: #ff5722;
-            }
+        scroll := ScrollView {
+            VerticalLayout {
+                width: scroll.visible-width;
+                padding: Theme.page-padding;
+                padding-top: Theme.spacing-large;
+                spacing: Theme.spacing-large;
+                alignment: start;
 
-            Figure {
-                label: @tr("Available");
-                value: StatsData.disk-available;
-                color: #43a047;
-            }
-        }
-        if StatsData.status == "": Card {
-            title: @tr("User activity");
-            Figure {
-                label: @tr("Active");
-                value: "\{StatsData.active-users}";
-                color: #1e88e5;
-            }
-
-            Figure {
-                label: @tr("Inactive");
-                value: "\{StatsData.inactive-users}";
-                color: #9e9e9e;
-            }
-        }
-        if StatsData.status == "": Card {
-            title: @tr("Content");
-            Figure {
-                label: @tr("Series");
-                value: "\{StatsData.series}";
-            }
-
-            Figure {
-                label: @tr("Chapters");
-                value: "\{StatsData.chapters}";
-            }
-        }
-        if StatsData.status == "" && StatsData.libraries.length > 0: Card {
-            title: @tr("Series per library");
-            for item in StatsData.libraries: Bar {
-                label: item.label;
-                value: item.value;
-                fraction: item.fraction;
-                fill: item.color;
-            }
-        }
-        if StatsData.status == "" && StatsData.never-read.length > 0: Card {
-            title: @tr("Never read");
-            for serie in StatsData.never-read: Rectangle {
-                height: 32px;
-                Text {
-                    x: 0;
-                    width: parent.width;
-                    text: serie.title;
-                    overflow: elide;
-                    vertical-alignment: center;
+                if StatsData.status != "": InkMuted {
+                    text: Texts.text(StatsData.status);
+                    horizontal-alignment: center;
                 }
+                if StatsData.status == "": InkCard {
+                    title: @tr("Disk usage");
+                    Figure {
+                        label: @tr("Used");
+                        value: StatsData.disk-used;
+                        color: Theme.colors.warning;
+                    }
 
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        StatsData.open-serie(serie.id);
+                    Figure {
+                        label: @tr("Available");
+                        value: StatsData.disk-available;
+                        color: Theme.colors.success;
+                    }
+                }
+                if StatsData.status == "": InkCard {
+                    title: @tr("User activity");
+                    Figure {
+                        label: @tr("Active");
+                        value: StatsData.active-users;
+                        color: Theme.colors.success;
+                    }
+
+                    Figure {
+                        label: @tr("Inactive");
+                        value: StatsData.inactive-users;
+                        color: Theme.colors.muted;
+                    }
+                }
+                if StatsData.status == "": InkCard {
+                    title: @tr("Content");
+                    Figure {
+                        label: @tr("Series");
+                        value: StatsData.series;
+                    }
+
+                    Figure {
+                        label: @tr("Chapters");
+                        value: StatsData.chapters;
+                    }
+                }
+                if StatsData.status == "" && StatsData.libraries.length > 0: InkCard {
+                    title: @tr("Series per library");
+                    for item in StatsData.libraries: Bar {
+                        label: item.label;
+                        value: item.value;
+                        fraction: item.fraction;
+                    }
+                }
+                if StatsData.status == "" && StatsData.never-read.length > 0: InkCard {
+                    title: @tr("Never read");
+                    VerticalLayout {
+                        for serie in StatsData.never-read: InkRow {
+                            height: 46px;
+                            clickable: true;
+                            label: serie.title;
+                            clicked => {
+                                StatsData.open-serie(serie.id);
+                            }
+
+                            InkText {
+                                text: serie.title;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                 }
             }
         }
     }
-  }
 }
-

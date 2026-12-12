@@ -6,24 +6,13 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
-use slint::{Color, ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::App;
 use crate::models::patch;
 use crate::runtime::background;
 use crate::{AppWindow, StatRow, StatSerie, StatsData};
 
-const BLUE: u32 = 0xff1e_88e5;
-const PURPLE: u32 = 0xff8e_24aa;
-/// The colors of the libraries, in turn, as C#.
-const LIBRARY_COLORS: [u32; 6] = [
-    0xff80_0080,
-    0xffff_a500,
-    0xff00_8080,
-    0xffff_c0cb,
-    0xffa5_2a2a,
-    0xff00_0080,
-];
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// What a stats page holds, until it is shown.
@@ -175,10 +164,8 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
         .iter()
         .map(|count| (count.rank.name.clone(), i64::from(count.count)))
         .collect();
-    patch(&page.ranks, bars(&counts, BLUE), |row| row.label.clone());
-    patch(&page.reads, bars(&reads_per_day(stats), PURPLE), |row| {
-        row.label.clone()
-    });
+    patch(&page.ranks, bars(&counts), |row| row.label.clone());
+    patch(&page.reads, bars(&reads_per_day(stats)), |row| row.label.clone());
 }
 
 /// The reads of each day, oldest first, the day written `dd/MM` as in C#.
@@ -193,7 +180,7 @@ fn reads_per_day(stats: &UserStatsDto) -> Vec<(String, i64)> {
 }
 
 /// A bar for each count, the largest full.
-fn bars(counts: &[(String, i64)], color: u32) -> Vec<StatRow> {
+fn bars(counts: &[(String, i64)]) -> Vec<StatRow> {
     let largest = counts.iter().map(|(_, count)| *count).max().unwrap_or(0).max(1);
     counts
         .iter()
@@ -201,7 +188,6 @@ fn bars(counts: &[(String, i64)], color: u32) -> Vec<StatRow> {
             label: label.as_str().into(),
             value: count.to_string().into(),
             fraction: *count as f32 / largest as f32,
-            color: Color::from_argb_encoded(color),
         })
         .collect()
 }
@@ -222,19 +208,12 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
     data.set_series(stats.series);
     data.set_chapters(stats.chapters);
 
-    let largest = stats.series_in_libraries.values().copied().max().unwrap_or(0).max(1);
-    let libraries = stats
+    let counts: Vec<(String, i64)> = stats
         .series_in_libraries
         .iter()
-        .enumerate()
-        .map(|(index, (name, count))| StatRow {
-            label: name.as_str().into(),
-            value: count.to_string().into(),
-            fraction: *count as f32 / largest as f32,
-            color: Color::from_argb_encoded(LIBRARY_COLORS[index % LIBRARY_COLORS.len()]),
-        })
+        .map(|(name, count)| (name.clone(), i64::from(*count)))
         .collect();
-    patch(&page.libraries, libraries, |row| row.label.clone());
+    patch(&page.libraries, bars(&counts), |row| row.label.clone());
 
     // The series come with the store: only those it knows are listed, by title.
     let mut never: Vec<_> = stats
@@ -271,11 +250,11 @@ mod tests {
 
     #[test]
     fn the_largest_count_fills_its_bar() {
-        let rows = bars(&[("a".into(), 2), ("b".into(), 4), ("c".into(), 0)], 0xff00_0000);
+        let rows = bars(&[("a".into(), 2), ("b".into(), 4), ("c".into(), 0)]);
         let fractions: Vec<f32> = rows.iter().map(|row| row.fraction).collect();
         assert_eq!(fractions, [0.5, 1.0, 0.0]);
-        assert!(bars(&[], 0).is_empty());
-        assert_eq!(bars(&[("z".into(), 0)], 0)[0].fraction, 0.0);
+        assert!(bars(&[]).is_empty());
+        assert_eq!(bars(&[("z".into(), 0)])[0].fraction, 0.0);
     }
 
     #[test]
