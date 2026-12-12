@@ -11,6 +11,7 @@ use manax_library::dto::library::{LibraryCreateDto, LibraryDto, LibraryUpdateDto
 use manax_library::dto::permission::Permission;
 use manax_library::dto::save_point::{SavePointCreateDto, SavePointDto};
 use manax_library::dto::setting::{ArchiveFormat, ImageFormat, SettingsDataDto};
+use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
@@ -522,7 +523,7 @@ fn load_age_ratings(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
 }
 
 fn load_save_points(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
-    if !app.store().can(Permission::ReadSavePoints) {
+    if app.role() != UserRole::Owner {
         return;
     }
     load_list(
@@ -603,8 +604,9 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_show_age_ratings(store.feature(FeatureType::AgeRating) && can(Permission::ReadAgeRatings));
     data.set_can_write_age_ratings(can(Permission::WriteAgeRatings));
     data.set_can_delete_age_ratings(can(Permission::DeleteAgeRatings));
-    data.set_show_save_points(can(Permission::ReadSavePoints));
-    data.set_can_write_save_points(can(Permission::WriteSavePoints));
+    let owner = app.role() == UserRole::Owner;
+    data.set_show_save_points(owner);
+    data.set_can_write_save_points(owner);
     data.set_can_write_settings(can(Permission::WriteServerSettings));
 
     let mut state = page.state.borrow_mut();
