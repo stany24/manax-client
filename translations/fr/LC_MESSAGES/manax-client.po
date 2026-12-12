@@ -663,14 +663,6 @@ msgid "Read my stats"
 msgstr "Voir mes statistiques"
 
 msgctxt "permission"
-msgid "Read save points"
-msgstr "Voir les points de sauvegarde"
-
-msgctxt "permission"
-msgid "Write save points"
-msgstr "Modifier les points de sauvegarde"
-
-msgctxt "permission"
 msgid "Read libraries"
 msgstr "Voir les bibliothèques"
 
