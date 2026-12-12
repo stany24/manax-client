@@ -40,6 +40,9 @@ msgstr "La page n'existe pas"
 msgid "Chapter already exists"
 msgstr "Le chapitre existe déjà"
 
+msgid "Invalid chapter data"
+msgstr "Données de chapitre invalides"
+
 msgid "A replacement of this chapter is already being processed, try again once it is done"
 msgstr "Un remplacement de ce chapitre est déjà en cours, réessayez une fois qu'il est terminé"
 
@@ -660,14 +663,6 @@ msgid "Read my stats"
 msgstr "Voir mes statistiques"
 
 msgctxt "permission"
-msgid "Read save points"
-msgstr "Voir les points de sauvegarde"
-
-msgctxt "permission"
-msgid "Write save points"
-msgstr "Modifier les points de sauvegarde"
-
-msgctxt "permission"
 msgid "Read libraries"
 msgstr "Voir les bibliothèques"
 
@@ -957,9 +952,6 @@ msgstr "Fonctionnalités"
 
 msgid "Features updated successfully."
 msgstr "Fonctionnalités mises à jour avec succès."
-
-msgid "Folder on the server"
-msgstr "Dossier sur le serveur"
 
 msgid "Image format"
 msgstr "Format d'image"
@@ -1841,3 +1833,42 @@ msgstr "Vous n'avez pas encore de catégories."
 
 msgid "{} series"
 msgstr "{} séries"
+
+msgid "Confirm the password"
+msgstr "Confirmer le mot de passe"
+
+msgid "Claim the server"
+msgstr "Revendiquer le serveur"
+
+msgid "Create your first save point"
+msgstr "Créez votre premier point de sauvegarde"
+
+msgid "A save point is a folder on the server where series are stored. No series can be added without one."
+msgstr "Un point de sauvegarde est un dossier du serveur où les séries sont stockées. Aucune série ne peut être ajoutée sans lui."
+
+msgid "Folder path on the server"
+msgstr "Chemin du dossier sur le serveur"
+
+msgid "Create save point"
+msgstr "Créer le point de sauvegarde"
+
+msgid "Skip for now"
+msgstr "Plus tard"
+
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgid "Continue"
+msgstr "Continuer"
+
+msgid "Change server"
+msgstr "Changer de serveur"
+
+msgid "This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Ce serveur n'a pas encore de propriétaire. Créez votre compte pour le revendiquer. Mot de passe : au moins 14 caractères, dont une majuscule, une minuscule et un chiffre ou un symbole."
+
+msgid "Parent folder"
+msgstr "Dossier parent"
+
+msgid "Pick an existing folder of the server, as the server sees it (inside the container with Docker)."
+msgstr "Choisissez un dossier existant du serveur, tel que le serveur le voit (dans le conteneur avec Docker)."

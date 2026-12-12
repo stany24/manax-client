@@ -21,7 +21,7 @@ use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
 use crate::upload::{self, UploadPage};
-use crate::{AutoSerie, UploadError, archives, cleanup, fetch, split, upload_settings};
+use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split, upload_settings};
 
 /// One run at a time, whatever the page: two would upload the same chapters.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -357,9 +357,12 @@ async fn upload_chapter(
         ..Default::default()
     };
     let uploader = api.clone();
-    background(async move { uploader.upload_chapter(&chapter, &archive).await })
-        .await
-        .map_err(|error| error_of("Upload", name.clone(), app.failed(&error)))?;
+    background(async move {
+        let archive = prepare::chapter(&uploader, archive).await?;
+        uploader.upload_chapter(&chapter, &archive).await
+    })
+    .await
+    .map_err(|error| error_of("Upload", name.clone(), app.failed(&error)))?;
     let (trash, path, folder) = (app.trash.clone(), file.to_path_buf(), serie.name.clone());
     compute(move || trash.keep(&api.authority(), &path, &folder, serie_id, number))
         .await

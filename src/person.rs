@@ -18,6 +18,7 @@ use crate::navigation::Page;
 use crate::notices;
 use crate::popup::{self, Form, Popup};
 use crate::posters::{self, Owner};
+use crate::prepare;
 use crate::runtime::background;
 use crate::store::{Change, Domain};
 use crate::{AppWindow, LinkedCard, PersonData, PopupData, PopupKind, RoleRow};
@@ -269,7 +270,10 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
     if !image_url.trim().is_empty() {
         match background(async move { manga_updates::image(&image_url).await }).await {
             Ok(image) => {
-                let upload = async move { api.set_person_poster(person_id, &image, "poster.jpg").await };
+                let upload = async move {
+                    let image = prepare::image(&api, image, prepare::Kind::PersonPoster).await?;
+                    api.set_person_poster(person_id, &image, "poster.jpg").await
+                };
                 match background(upload).await {
                     Ok(()) => reload_poster(app, person_id),
                     Err(error) => {
