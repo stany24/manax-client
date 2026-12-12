@@ -11,19 +11,15 @@ component Tab inherits Rectangle {
     in property <bool> selected;
     callback clicked();
 
-    height: 40px;
+    height: 56px;
+    width: label.preferred-width;
 
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        Text {
-            text: root.text;
-            vertical-alignment: center;
-            color: root.selected || touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
-            font-family: Theme.body-font;
-            font-size: Theme.font-size;
-            font-weight: root.selected ? 600 : 400;
-        }
+    label := Text {
+        y: parent.height - self.height - 14px;
+        text: root.text;
+        color: root.selected || touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+        font-size: Theme.font-size-large;
+        font-weight: root.selected ? 600 : 400;
     }
 
     if root.selected: Rectangle {
@@ -56,16 +52,19 @@ export component BrowseView inherits Rectangle {
 
     // Under the tabs.
     Rectangle {
-        y: 39px;
+        y: 55px;
         height: 1px;
         background: Theme.colors.border;
     }
 
     VerticalLayout {
         Flickable {
-            height: 40px;
+            height: 56px;
             HorizontalLayout {
                 alignment: start;
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                spacing: 28px;
                 Tab {
                     text: @tr("Home");
                     selected: BrowseData.selected == 0;

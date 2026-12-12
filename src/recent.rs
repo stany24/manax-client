@@ -1,4 +1,5 @@
-//! The recent tab, as C# `RecentSeriesPage`: the series added last, and the ones the user is reading.
+//! The recent tab, C# `RecentSeriesPage`: the series the user is reading, and the ones added last with the number of
+//! their chapters left to read.
 
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -6,27 +7,27 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::permission::Permission;
-use manax_library::dto::read::ContinueReadingDto;
+use manax_library::dto::read::{ContinueReadingDto, ReadDto};
 use manax_library::dto::serie::SerieDto;
-use slint::{Color, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::App;
-use crate::browse::full_name;
 use crate::images::decode_to_cover;
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
-use crate::{AppWindow, BrowseData, ContinueCard, PersonChip, RecentCard, TagChip, collate};
+use crate::{AppWindow, BrowseData, ContinueCard, RecentCard};
 
-const RECENT_COUNT: usize = 10;
+const RECENT_COUNT: usize = 14;
 const CONTINUE_COUNT: u32 = 30;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
-/// The poster of a recently added serie, in logical pixels; the other cards show it smaller.
-const POSTER_WIDTH: f32 = 100.0;
-const POSTER_HEIGHT: f32 = 150.0;
+/// The poster of a recently added serie, in logical pixels, at its widest; the other cards show it smaller.
+const POSTER_WIDTH: f32 = 160.0;
+const POSTER_HEIGHT: f32 = 240.0;
 
 #[derive(Default)]
 pub struct Recent {
@@ -183,26 +184,34 @@ fn newest(mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
     series
 }
 
+/// How many chapters are not read to their last page.
+fn unread(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> usize {
+    chapters
+        .iter()
+        .filter(|chapter| read(chapter.id).is_none_or(|read| read.page + 1 < chapter.number_of_pages))
+        .count()
+}
+
 fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     if !recent.state.borrow().shown {
         return;
     }
     let store = app.store();
     let added = newest(store.series().unwrap_or_default());
-    let mut tags = store.tags().unwrap_or_default();
-    tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
-    let persons: HashMap<i64, String> = store
-        .persons()
-        .unwrap_or_default()
-        .iter()
-        .map(|person| (person.id, full_name(person)))
-        .collect();
-    let roles: HashMap<i64, String> = store
-        .person_roles()
-        .unwrap_or_default()
-        .iter()
-        .map(|role| (role.id, role.name.clone()))
-        .collect();
+    // The badges need the chapters and reads of each; `Chapters` and `ReadsLoaded` render again.
+    let count_unread = store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters);
+    let unread_of = |serie_id: i64| {
+        if !count_unread {
+            return 0;
+        }
+        store.ensure_chapters(app, serie_id);
+        store.ensure_reads(app, serie_id);
+        match store.chapters(serie_id) {
+            Some(chapters) if store.reads_settled(serie_id) => unread(&chapters, |id| store.read(id)),
+            _ => 0,
+        }
+    };
+    let unread_counts: Vec<usize> = added.iter().map(|serie| unread_of(serie.id)).collect();
 
     let mut state = recent.state.borrow_mut();
     let continuing: Vec<(Rc<SerieDto>, &ContinueReadingDto)> = state
@@ -218,33 +227,13 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     let poster = |id: i64| state.posters.get(&id).cloned().flatten().unwrap_or_default();
     let added: Vec<RecentCard> = added
         .iter()
-        .map(|serie| RecentCard {
+        .zip(unread_counts)
+        .map(|(serie, unread)| RecentCard {
             id: serie.id as i32,
             title: serie.title.as_str().into(),
-            description: serie.description.as_str().into(),
+            chapter_count: serie.chapter_count,
             poster: poster(serie.id),
-            tags: model(
-                tags.iter()
-                    .filter(|tag| serie.tag_ids.contains(&tag.id))
-                    .map(|tag| TagChip {
-                        name: tag.name.as_str().into(),
-                        color: Color::from_argb_encoded(tag.color_argb as u32),
-                    })
-                    .collect(),
-            ),
-            persons: model(
-                serie
-                    .persons
-                    .iter()
-                    .filter_map(|credit| {
-                        Some(PersonChip {
-                            id: credit.person_id as i32,
-                            name: persons.get(&credit.person_id)?.as_str().into(),
-                            role: roles.get(&credit.person_role_id)?.as_str().into(),
-                        })
-                    })
-                    .collect(),
-            ),
+            unread: unread as i32,
         })
         .collect();
     let continuing: Vec<ContinueCard> = continuing
@@ -254,6 +243,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
             serie_id: serie.id as i32,
             title: serie.title.as_str().into(),
             number: item.chapter.number as i32,
+            page: item.read.as_ref().map_or(0, |read| read.page as i32 + 1),
             poster: poster(serie.id),
             started: item.read.is_some(),
             progress: item.read.as_ref().map_or(0.0, |read| {
@@ -275,10 +265,6 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     for id in missing {
         load_poster(app, Rc::downgrade(recent), id);
     }
-}
-
-fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(items)))
 }
 
 fn load_poster(app: &Rc<App>, recent: Weak<Recent>, id: i64) {
@@ -328,11 +314,16 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             recent.state.borrow_mut().posters.remove(id);
             render(app, recent);
         }
-        Change::Read(_) | Change::UnknownChapterRemoved => refresh_later(app, recent),
+        Change::Read(_) | Change::UnknownChapterRemoved => {
+            refresh_later(app, recent);
+            render(app, recent);
+        }
+        Change::ReadsLoaded(_) => render(app, recent),
         // A new chapter, or a new page count, can finish a serie or open it again.
         Change::Chapters(_) => {
             refresh_later(app, recent);
             open_pending(app, recent);
+            render(app, recent);
         }
         Change::ChaptersFailed(serie_id, _) => {
             let mut state = recent.state.borrow_mut();
@@ -348,5 +339,40 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
         }
         Change::Permissions if recent.state.borrow().shown => refresh(app, recent),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use manax_library::dto::chapter::ChapterDto;
+    use manax_library::dto::read::ReadDto;
+
+    use super::unread;
+
+    #[test]
+    fn a_chapter_is_unread_until_its_last_page() {
+        let chapters: Vec<ChapterDto> = (1..=3)
+            .map(|id| {
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "serieId": 1, "number": id, "title": null, "numberOfPages": 10,
+                    "creation": "2026-12-09T10:20:30Z", "lastModification": "2026-12-09T10:20:30Z"
+                }))
+                .unwrap()
+            })
+            .collect();
+        let read = |chapter_id: i64| {
+            let page = match chapter_id {
+                1 => 9,
+                2 => 3,
+                _ => return None,
+            };
+            Some(ReadDto {
+                chapter_id,
+                page,
+                date: Default::default(),
+                user_id: 1,
+            })
+        };
+        assert_eq!(unread(&chapters, read), 2);
     }
 }

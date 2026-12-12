@@ -146,10 +146,10 @@ export struct PermissionRow {
 export struct RecentCard {
     id: int,
     title: string,
-    description: string,
+    chapter-count: int,
     poster: image,
-    tags: [TagChip],
-    persons: [PersonChip],
+    // Chapters not finished; 0 while not known.
+    unread: int,
 }
 
 /// A serie being read, with the chapter to go on with.
@@ -158,6 +158,8 @@ export struct ContinueCard {
     serie-id: int,
     title: string,
     number: int,
+    // The page reached, from 1; 0 when the chapter was never opened.
+    page: int,
     poster: image,
     started: bool,
     // From 0 to 1.

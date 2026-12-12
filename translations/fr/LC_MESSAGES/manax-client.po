@@ -423,9 +423,6 @@ msgstr "Rechercher une personne"
 msgid "No person available"
 msgstr "Aucune personne disponible"
 
-msgid "Recently added series"
-msgstr "Séries récemment ajoutées"
-
 msgid "Chapters"
 msgstr "Chapitres"
 
@@ -1875,3 +1872,12 @@ msgstr "Administrateur"
 
 msgid "Owner"
 msgstr "Propriétaire"
+
+msgid "Newly added"
+msgstr "Nouveautés"
+
+msgid "Ch. {} · p. {}"
+msgstr "Ch. {} · p. {}"
+
+msgid "Ch. {}"
+msgstr "Ch. {}"

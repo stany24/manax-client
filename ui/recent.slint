@@ -2,7 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { Theme } from "theme.slint";
 import { ContinueCard, RecentCard } from "types.slint";
-import { Chip, PersonTag, Poster } from "widgets.slint";
+import { Poster } from "widgets.slint";
 
 component Heading inherits Text {
     color: Theme.colors.foreground;
@@ -11,84 +11,56 @@ component Heading inherits Text {
     font-weight: 700;
 }
 
-component AddedCard inherits Rectangle {
+component AddedCard inherits VerticalLayout {
     in property <RecentCard> card;
     callback clicked();
 
-    height: 174px;
-    border-radius: Theme.radius-large;
-    border-width: 1px;
-    border-color: Theme.colors.border;
-    background: Theme.colors.surface;
-    clip: true;
+    spacing: 6px;
+    Rectangle {
+        height: self.width * 1.5;
 
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-
-    HorizontalLayout {
-        padding: 12px;
-        spacing: 12px;
         Poster {
-            width: 100px;
-            height: 150px;
             source: root.card.poster;
         }
 
-        VerticalLayout {
-            spacing: 8px;
-            horizontal-stretch: 1;
-            Text {
-                text: root.card.title;
-                color: Theme.colors.foreground;
-                font-family: Theme.body-font;
+        if root.card.unread > 0: Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: max(badge.preferred-width + 12px, self.height);
+            height: 18px;
+            border-radius: 4px;
+            background: Theme.colors.accent-fill;
+
+            badge := Text {
+                text: root.card.unread;
+                color: Theme.colors.on-accent;
+                font-size: 11px;
                 font-weight: 600;
-                wrap: word-wrap;
-                overflow: elide;
-                max-height: 40px;
             }
+        }
 
-            // Fills whatever height the title, tags and persons leave.
-            Text {
-                text: root.card.description;
-                wrap: word-wrap;
-                overflow: elide;
-                color: Theme.colors.secondary;
-                font-family: Theme.body-font;
-                min-height: 0px;
-                vertical-stretch: 1;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
             }
+        }
+    }
 
-            if root.card.tags.length > 0: FlexboxLayout {
-                spacing: 6px;
-                for tag in root.card.tags: Chip {
-                    Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        background: tag.color;
-                    }
+    VerticalLayout {
+        spacing: 1px;
+        Text {
+            text: root.card.title;
+            color: Theme.colors.foreground;
+            font-size: Theme.font-size;
+            font-weight: 500;
+            overflow: elide;
+        }
 
-                    Text {
-                        text: tag.name;
-                        color: Theme.colors.foreground;
-                        font-family: Theme.body-font;
-                        font-size: Theme.font-size-small;
-                    }
-                }
-            }
-            if root.card.persons.length > 0: FlexboxLayout {
-                spacing: 6px;
-                for person in root.card.persons: PersonTag {
-                    person: person;
-                    name-size: 12px;
-                    role-size: 10px;
-                }
-            }
+        Text {
+            text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
+            color: Theme.colors.muted;
+            font-size: Theme.font-size-small;
         }
     }
 }
@@ -97,43 +69,45 @@ component ReadingCard inherits Rectangle {
     in property <ContinueCard> card;
     callback clicked();
 
-    height: 114px;
+    height: 86px;
     border-radius: Theme.radius-large;
     border-width: 1px;
-    border-color: Theme.colors.border;
+    border-color: touch.has-hover ? Theme.colors.field-border : Theme.colors.border;
     background: Theme.colors.surface;
 
     HorizontalLayout {
-        padding: 12px;
+        padding: 11px;
         spacing: 12px;
         Poster {
-            width: 60px;
-            height: 90px;
+            width: 44px;
+            height: 64px;
+            border-radius: Theme.radius-small;
             source: root.card.poster;
         }
 
         VerticalLayout {
-            spacing: 6px;
-            alignment: center;
+            spacing: 4px;
             horizontal-stretch: 1;
             Text {
                 text: root.card.title;
                 color: Theme.colors.foreground;
-                font-family: Theme.body-font;
+                font-size: Theme.font-size;
                 font-weight: 600;
-                wrap: word-wrap;
                 overflow: elide;
-                max-height: 40px;
             }
 
             Text {
-                text: @tr("Chapter {}", root.card.number);
+                text: root.card.page > 0 ? @tr("Ch. {} · p. {}", root.card.number, root.card.page) : @tr("Ch. {}", root.card.number);
                 color: Theme.colors.muted;
-                font-family: Theme.body-font;
                 font-size: Theme.font-size-small;
+                overflow: elide;
             }
 
-            if root.card.started: Rectangle {
+            Rectangle {
+                vertical-stretch: 1;
+            }
+
+            Rectangle {
                 height: 4px;
                 border-radius: 2px;
                 background: Theme.colors.track;
@@ -145,13 +119,13 @@ component ReadingCard inherits Rectangle {
                     x: 0px;
                     width: parent.width * clamp(root.card.progress, 0, 1);
                     border-radius: 2px;
-                    background: Theme.colors.accent-fill;
+                    background: Theme.colors.accent;
                 }
             }
         }
     }
 
-    TouchArea {
+    touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
@@ -159,53 +133,58 @@ component ReadingCard inherits Rectangle {
     }
 }
 
-/// The series added last, then the ones being read.
+/// The series being read, then the ones added last.
 export component RecentView inherits ScrollView {
     callback open-serie(int);
 
-    property <length> inner-width: max(0px, self.visible-width - 32px);
-    // As many columns of at least the smallest width as fit, each card stretched up to its largest one (the C# one).
-    property <int> added-columns: max(1, floor((self.inner-width + 16px) / 416px));
-    property <length> added-width: min(520px, (self.inner-width - (self.added-columns - 1) * 16px) / self.added-columns);
-    property <int> reading-columns: max(1, floor((self.inner-width + 16px) / 276px));
-    property <length> reading-width: min(360px, (self.inner-width - (self.reading-columns - 1) * 16px) / self.reading-columns);
+    property <length> gap: 14px;
+    property <length> inner-width: max(0px, self.visible-width - 2 * Theme.page-padding);
+    // As many columns of at least the smallest width as fit, the cards of each filling the row.
+    property <int> added-columns: max(1, floor((self.inner-width + self.gap) / (120px + self.gap)));
+    property <length> added-width: (self.inner-width - (self.added-columns - 1) * self.gap) / self.added-columns;
+    property <int> reading-columns: max(1, floor((self.inner-width + self.gap) / (230px + self.gap)));
+    property <length> reading-width: (self.inner-width - (self.reading-columns - 1) * self.gap) / self.reading-columns;
 
     VerticalLayout {
         width: root.visible-width;
-        padding: 16px;
-        spacing: 24px;
+        padding-left: Theme.page-padding;
+        padding-right: Theme.page-padding;
+        padding-top: 20px;
+        padding-bottom: 20px;
+        spacing: 28px;
         alignment: start;
 
-        if BrowseData.recent.length > 0: VerticalLayout {
-            spacing: 10px;
-            Heading {
-                text: @tr("Recently added series");
-            }
-
-            FlexboxLayout {
-                spacing: 16px;
-                for card in BrowseData.recent: AddedCard {
-                    width: root.added-width;
-                    card: card;
-                    clicked => {
-                        root.open-serie(card.id);
-                    }
-                }
-            }
-        }
         if BrowseData.continuing.length > 0: VerticalLayout {
-            spacing: 10px;
+            spacing: 12px;
             Heading {
                 text: @tr("Continue reading");
             }
 
             FlexboxLayout {
-                spacing: 16px;
+                spacing: root.gap;
                 for card in BrowseData.continuing: ReadingCard {
                     width: root.reading-width;
                     card: card;
                     clicked => {
                         BrowseData.continue-reading(card.chapter-id);
+                    }
+                }
+            }
+        }
+        if BrowseData.recent.length > 0: VerticalLayout {
+            spacing: 12px;
+            Heading {
+                text: @tr("Newly added");
+            }
+
+            FlexboxLayout {
+                spacing-horizontal: root.gap;
+                spacing-vertical: 18px;
+                for card in BrowseData.recent: AddedCard {
+                    width: root.added-width;
+                    card: card;
+                    clicked => {
+                        root.open-serie(card.id);
                     }
                 }
             }
