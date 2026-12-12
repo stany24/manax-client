@@ -1890,3 +1890,21 @@ msgid "{n} volume"
 msgid_plural "{n} volumes"
 msgstr[0] "{n} volume"
 msgstr[1] "{n} volumes"
+
+msgid "Clear"
+msgstr "Effacer"
+
+msgid "Show the password"
+msgstr "Afficher le mot de passe"
+
+msgid "Cut"
+msgstr "Couper"
+
+msgid "Copy"
+msgstr "Copier"
+
+msgid "Paste"
+msgstr "Coller"
+
+msgid "Select All"
+msgstr "Tout sélectionner"

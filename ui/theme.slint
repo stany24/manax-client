@@ -38,6 +38,12 @@ export struct ThemeColors {
     accent-soft: color,
     /// Text over `accent-soft`.
     accent-soft-text: color,
+    /// Errors, failures, what went wrong; as text or an outline.
+    danger: color,
+    /// To look at: a long operation, an issue found by the server.
+    warning: color,
+    /// What went well.
+    success: color,
 }
 
 /// The "Ink" style: tokens for the views. Both schemes are given at once, so following the system needs no Rust.
@@ -91,4 +97,13 @@ export global Theme {
     out property <string> body-font: "Inter";
     /// Under the covers that stand out of the page.
     out property <color> shadow: #00000080;
+    /// Behind a popup.
+    out property <color> scrim: #000000a0;
+    // Drawn over the images of the editor, to be seen on any of them in both schemes.
+    out property <color> image-frame-light: #ffffff;
+    out property <color> image-frame-dark: #000000;
+    /// What a crop leaves out.
+    out property <color> image-shade: #00000096;
+    /// The rows being removed.
+    out property <color> image-removal: #dc282870;
 }

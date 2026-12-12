@@ -121,6 +121,9 @@ struct Base {
     secondary: Rgb,
     muted: Rgb,
     track: Rgb,
+    danger: Rgb,
+    warning: Rgb,
+    success: Rgb,
     /// How much of the accent tints `accent-soft`.
     soft: f64,
 }
@@ -137,6 +140,9 @@ const DARK: Base = Base {
     secondary: Rgb::hex(0xC9CBCF),
     muted: Rgb::hex(0x8A8E96),
     track: Rgb::hex(0x2A2D33),
+    danger: Rgb::hex(0xFF7B7F),
+    warning: Rgb::hex(0xF0B03F),
+    success: Rgb::hex(0x4CC38A),
     soft: 0.16,
 };
 
@@ -152,6 +158,9 @@ const LIGHT: Base = Base {
     secondary: Rgb::hex(0x33363C),
     muted: Rgb::hex(0x5E636B),
     track: Rgb::hex(0xE3E4E8),
+    danger: Rgb::hex(0xB81D2C),
+    warning: Rgb::hex(0x855100),
+    success: Rgb::hex(0x146C43),
     soft: 0.12,
 };
 
@@ -208,6 +217,9 @@ fn scheme(dark: bool, accent: [u8; 3]) -> ThemeColors {
         on_accent: colors.on_fill.color(),
         accent_soft: colors.soft.color(),
         accent_soft_text: colors.soft_text.color(),
+        danger: base.danger.color(),
+        warning: base.warning.color(),
+        success: base.success.color(),
     }
 }
 
@@ -322,6 +334,17 @@ mod tests {
             for behind in [background, sidebar, surface, field, control] {
                 for text in [base.foreground, base.secondary, base.muted] {
                     assert!(text.contrast(behind) >= READABLE, "{text:?} over {behind:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn meanings_are_readable_in_each_scheme() {
+        for base in [&DARK, &LIGHT] {
+            for behind in [base.background, base.sidebar, base.surface, base.field, base.control] {
+                for meaning in [base.danger, base.warning, base.success] {
+                    assert!(meaning.contrast(behind) >= READABLE, "{meaning:?} over {behind:?}");
                 }
             }
         }
