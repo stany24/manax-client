@@ -1,4 +1,6 @@
-import { Button, Palette, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { InkButton } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Section, Sections, SidebarAccess } from "types.slint";
 
 component SidebarEntry inherits Rectangle {
@@ -7,14 +9,17 @@ component SidebarEntry inherits Rectangle {
     callback clicked();
 
     height: 34px;
-    border-radius: 6px;
-    background: root.selected ? Palette.selection-background : touch.has-hover ? Palette.control-background : transparent;
+    border-radius: Theme.radius-small;
+    background: root.selected ? Theme.colors.accent-soft : touch.has-hover ? Theme.colors.control : transparent;
 
     Text {
-        x: 12px;
-        width: parent.width - 24px;
+        x: Theme.spacing;
+        width: parent.width - 2 * Theme.spacing;
         text: Sections.label(root.section);
-        color: root.selected ? Palette.selection-foreground : Palette.foreground;
+        color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.secondary;
+        font-family: Theme.body-font;
+        font-size: Theme.font-size;
+        font-weight: root.selected ? 600 : 400;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -28,10 +33,14 @@ component SidebarEntry inherits Rectangle {
 }
 
 component SidebarHeading inherits Text {
-    font-size: 11px;
+    in property <string> label;
+
+    text: root.label.to-uppercase();
+    color: Theme.colors.muted;
+    font-family: Theme.body-font;
+    font-size: Theme.font-size-caption;
     font-weight: 600;
     letter-spacing: 1px;
-    opacity: 0.6;
     height: 32px;
     vertical-alignment: bottom;
 }
@@ -48,24 +57,32 @@ export component Sidebar inherits Rectangle {
     callback sign-out();
     callback sign-out-everywhere();
 
-    width: 220px;
-    background: Palette.alternate-background;
+    width: Theme.sidebar-width;
+    background: Theme.colors.sidebar;
+
+    Rectangle {
+        x: parent.width - self.width;
+        width: 1px;
+        background: Theme.colors.border;
+    }
 
     VerticalLayout {
-        padding: 8px;
+        padding: Theme.spacing;
         spacing: 4px;
 
         HorizontalLayout {
             spacing: 4px;
             Text {
                 text: "Manax";
-                font-size: 18px;
-                font-weight: 600;
+                color: Theme.colors.foreground;
+                font-family: Theme.heading-font;
+                font-size: Theme.font-size-section;
+                font-weight: 700;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
 
-            Button {
+            InkButton {
                 text: "←";
                 enabled: root.can-go-back;
                 clicked => {
@@ -73,7 +90,7 @@ export component Sidebar inherits Rectangle {
                 }
             }
 
-            Button {
+            InkButton {
                 text: "→";
                 enabled: root.can-go-forward;
                 clicked => {
@@ -105,7 +122,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SidebarHeading {
-                    text: @tr("Administration");
+                    label: @tr("Administration");
                 }
 
                 if root.access.issues: SidebarEntry {
@@ -152,7 +169,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SidebarHeading {
-                    text: @tr("Settings");
+                    label: @tr("Settings");
                 }
 
                 if root.access.server-settings: SidebarEntry {
@@ -171,7 +188,7 @@ export component Sidebar inherits Rectangle {
                 }
 
                 SidebarHeading {
-                    text: @tr("Stats");
+                    label: @tr("Stats");
                 }
 
                 SidebarEntry {
@@ -191,25 +208,24 @@ export component Sidebar inherits Rectangle {
             }
         }
 
-        Button {
+        InkButton {
             text: @tr("Sign out");
             clicked => {
                 root.sign-out();
             }
         }
 
-        Button {
+        InkButton {
             text: @tr("Sign out everywhere");
             clicked => {
                 root.sign-out-everywhere();
             }
         }
 
-        // Not saved yet: the theme starts from the system's on every launch.
-        Button {
-            text: Palette.color-scheme == ColorScheme.dark ? @tr("Light theme") : @tr("Dark theme");
+        InkButton {
+            text: Theme.dark ? @tr("Light theme") : @tr("Dark theme");
             clicked => {
-                Palette.color-scheme = Palette.color-scheme == ColorScheme.dark ? ColorScheme.light : ColorScheme.dark;
+                Theme.toggle();
             }
         }
     }

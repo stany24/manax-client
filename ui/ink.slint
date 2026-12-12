@@ -1,0 +1,62 @@
+import { Theme } from "theme.slint";
+
+/// A button of the "Ink" style. The keyboard and accessibility behaviour of the std `Button`, which cannot take the
+/// theme's colours.
+export component InkButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    min-width: max(32px, layout.min-width);
+    min-height: Theme.control-height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: focus;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.colors.accent : Theme.colors.field-border;
+    background: root.enabled && touch.has-hover ? Theme.colors.control : Theme.colors.field;
+
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-label: root.text;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    layout := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.colors.foreground : Theme.colors.muted;
+            font-family: Theme.body-font;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        x: 0px;
+        width: 0px; // Takes no clicks.
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

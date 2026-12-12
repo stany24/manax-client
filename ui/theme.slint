@@ -39,12 +39,31 @@ export struct ThemeColors {
 
 /// The "Ink" style: tokens for the views. Both schemes are given at once, so following the system needs no Rust.
 export global Theme {
-    in property <ThemeMode> mode: ThemeMode.system;
+    /// Changed through `use-mode`, which keeps the std widgets in step.
+    out property <ThemeMode> mode: ThemeMode.system;
     in property <ThemeColors> dark-colors;
     in property <ThemeColors> light-colors;
     out property <bool> dark: root.mode == ThemeMode.dark
         || (root.mode == ThemeMode.system && Palette.color-scheme == ColorScheme.dark);
     out property <ThemeColors> colors: root.dark ? root.dark-colors : root.light-colors;
+
+    /// The user picked a mode; Rust saves it.
+    callback mode-chosen(ThemeMode);
+
+    public function use-mode(mode: ThemeMode) {
+        self.mode = mode;
+        // Left alone for the system's: until assigned, the std widgets follow it.
+        if (mode == ThemeMode.dark) {
+            Palette.color-scheme = ColorScheme.dark;
+        } else if (mode == ThemeMode.light) {
+            Palette.color-scheme = ColorScheme.light;
+        }
+    }
+
+    public function toggle() {
+        self.use-mode(self.dark ? ThemeMode.light : ThemeMode.dark);
+        self.mode-chosen(self.mode);
+    }
 
     out property <length> radius-small: 6px;
     out property <length> radius: 8px;
