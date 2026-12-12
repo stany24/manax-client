@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// The sizes of the images, in logical pixels.
-const POSTER: (f32, f32) = (200.0, 320.0);
+const POSTER: (f32, f32) = (170.0, 255.0);
 const LINKED_POSTER: (f32, f32) = (160.0, 240.0);
 
 /// Long enough for a frame to be laid out.
@@ -362,10 +362,30 @@ fn chapter_rows(
                 Some(_) => 2,
             },
             page: read.map_or(0, |read| read.page as i32 + 1),
+            date: chapter.creation.format("%Y-%m-%d").to_string().into(),
             ..row(SerieRowKind::Chapter, chapter.id)
         });
     }
     rows
+}
+
+/// The chapter to go on with, and whether the user started reading the serie: the one read last when it is not
+/// finished, else the first unfinished one after it, or before it. None when all are read. `chapters` are by number.
+fn next_chapter(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> Option<(&ChapterDto, bool)> {
+    let unfinished = |chapter: &&ChapterDto| read(chapter.id).is_none_or(|read| read.page < last_page(chapter));
+    let latest = chapters
+        .iter()
+        .enumerate()
+        .filter_map(|(index, chapter)| Some((read(chapter.id)?.date, index)))
+        .max();
+    let Some((_, latest)) = latest else {
+        return chapters.first().map(|chapter| (chapter, false));
+    };
+    let (before, from) = chapters.split_at(latest);
+    from.iter()
+        .chain(before)
+        .find(unfinished)
+        .map(|chapter| (chapter, true))
 }
 
 /// Brings the view in step with the store.
@@ -482,6 +502,15 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     data.set_can_categories(store.can(Permission::ReadMyCategories) && store.can(Permission::WriteMyCategories));
     data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
     data.set_tab(state.tab);
+    data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| volumes.len() as i32));
+    // Not offered before the reads are known: it would jump from the first chapter to another.
+    let next = chapters
+        .as_deref()
+        .filter(|_| store.reads_settled(page.serie_id))
+        .and_then(|chapters| next_chapter(chapters, |id| store.read(id)));
+    data.set_continue_chapter(next.map_or(0, |(chapter, _)| chapter.id as i32));
+    data.set_continue_number(next.map_or(0, |(chapter, _)| chapter.number as i32));
+    data.set_continue_started(next.is_some_and(|(_, started)| started));
     data.set_chapter_count(chapters.as_ref().map_or(0, |chapters| chapters.len() as i32));
 
     let status = |key: &str| SeriePageRow {
@@ -652,7 +681,7 @@ mod tests {
     use manax_library::dto::read::ReadDto;
     use manax_library::dto::volume::VolumeDto;
 
-    use super::chapter_rows;
+    use super::{chapter_rows, next_chapter};
     use crate::SerieRowKind::{Chapter, NoVolume, Volume};
 
     fn chapter(number: u32) -> ChapterDto {
@@ -720,5 +749,28 @@ mod tests {
         let rows = chapter_rows(&[chapter(1), chapter(2), chapter(3)], &[], read);
         let states: Vec<_> = rows.iter().map(|row| (row.read, row.page)).collect();
         assert_eq!(states, [(1, 4), (2, 10), (0, 0)]);
+    }
+
+    #[test]
+    fn reading_goes_on_from_the_chapter_read_last() {
+        let chapters: Vec<ChapterDto> = (1..=4).map(chapter).collect();
+        // Chapters 101 to 104 of ten pages; `reads` are (chapter, page, day).
+        let next = |reads: &[(i64, u32, u32)]| {
+            let read = |id: i64| {
+                let &(chapter_id, page, day) = reads.iter().find(|read| read.0 == id)?;
+                Some(ReadDto {
+                    chapter_id,
+                    page,
+                    date: format!("2026-12-{day:02}T00:00:00Z").parse().unwrap(),
+                    user_id: 1,
+                })
+            };
+            next_chapter(&chapters, read).map(|(chapter, started)| (chapter.number, started))
+        };
+        assert_eq!(next(&[]), Some((1, false)));
+        assert_eq!(next(&[(102, 3, 1)]), Some((2, true)));
+        assert_eq!(next(&[(101, 3, 1), (102, 9, 2)]), Some((3, true)));
+        assert_eq!(next(&[(104, 9, 2)]), Some((1, true)));
+        assert_eq!(next(&[(101, 9, 1), (102, 9, 1), (103, 9, 1), (104, 9, 1)]), None);
     }
 }

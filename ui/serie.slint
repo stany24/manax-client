@@ -2,6 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { LinkedCard, OtherTitle, PersonChip, SeriePageRow, SerieRowKind, TagChip } from "types.slint";
 import { Chip, PersonTag, Poster } from "widgets.slint";
 import { InkButton } from "ink.slint";
+import { PersonData } from "person-data.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
@@ -24,6 +25,11 @@ export global SerieData {
     // 0 chapters, 1 persons, 2 related, 3 similar.
     in property <int> tab;
     in property <int> chapter-count;
+    in property <int> volume-count;
+    // The chapter to go on with; 0 when there is none.
+    in property <int> continue-chapter;
+    in property <int> continue-number;
+    in property <bool> continue-started;
     in property <bool> can-read-reads;
     in property <bool> can-write-reads;
     in-out property <length> content-y;
@@ -47,183 +53,246 @@ export global SerieData {
     callback edit-categories();
 }
 
-component Hero inherits Rectangle {
-    property <bool> narrow: self.width <= 640px;
-    clip: true;
+/// A rounded label of the hero: a person of the serie, or outlined, a tag.
+component Label inherits Rectangle {
+    in property <string> text;
+    in property <bool> outlined;
 
-    Image {
-        width: parent.width;
-        height: parent.height;
-        source: SerieData.banner;
-        image-fit: cover;
-        opacity: 0.25;
+    height: 26px;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: self.outlined ? 1px : 0px;
+    border-color: Theme.colors.field-border;
+    background: self.outlined ? transparent : Theme.colors.control;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: root.outlined ? Theme.colors.secondary : Theme.colors.foreground;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Hero inherits VerticalLayout {
+    property <bool> narrow: self.width <= 640px;
+    property <length> side: self.narrow ? 12px : 36px;
+    property <length> poster-width: self.narrow ? 100px : 170px;
+    // How far the cover stands over the banner.
+    property <length> overlap: self.narrow ? 60px : 110px;
+    property <string> status: SerieData.status == 1 ? @tr("Completed") : SerieData.status == 2 ? @tr("Hiatus") : SerieData.status == 3 ? @tr("Cancelled") : @tr("Ongoing");
+
+    padding-bottom: 8px;
+
+    Rectangle {
+        height: root.narrow ? 100px : 180px;
+        background: Theme.colors.accent-soft;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: SerieData.banner;
+            image-fit: cover;
+        }
+
+        Rectangle {
+            y: parent.height - self.height;
+            height: 1px;
+            background: Theme.colors.border;
+        }
     }
 
     HorizontalLayout {
-        padding: root.narrow ? 12px : 24px;
-        spacing: root.narrow ? 12px : 24px;
+        padding-left: root.side;
+        padding-right: root.side;
+        spacing: root.narrow ? 12px : 28px;
         VerticalLayout {
             alignment: start;
-            Poster {
-                width: root.narrow ? 120px : 200px;
-                height: root.narrow ? 192px : 320px;
-                source: SerieData.poster;
+            Rectangle {
+                width: root.poster-width;
+                height: root.poster-width * 1.5 - root.overlap;
+
+                Rectangle {
+                    y: -root.overlap;
+                    height: root.poster-width * 1.5;
+                    border-radius: Theme.radius-large;
+                    background: Theme.colors.control;
+                    drop-shadow-blur: 30px;
+                    drop-shadow-offset-y: 12px;
+                    drop-shadow-color: Theme.shadow;
+
+                    Poster {
+                        border-radius: Theme.radius-large;
+                        source: SerieData.poster;
+                    }
+                }
             }
         }
 
         VerticalLayout {
-            spacing: 12px;
+            padding-top: 8px;
+            spacing: 10px;
             alignment: start;
             horizontal-stretch: 1;
-            Text {
-                text: SerieData.title;
-                color: Theme.colors.foreground;
-                font-family: Theme.heading-font;
-                font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
-                font-weight: 700;
-                wrap: word-wrap;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: SerieData.title;
+                    color: Theme.colors.foreground;
+                    font-family: Theme.heading-font;
+                    font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
+                    font-weight: 700;
+                    letter-spacing: -0.8px;
+                    wrap: word-wrap;
+                    horizontal-stretch: 0;
+                }
+
+                for other in SerieData.other-titles: Text {
+                    text: other.name;
+                    color: Theme.colors.muted;
+                    font-size: Theme.font-size-large;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
             }
 
             HorizontalLayout {
                 alignment: start;
-                Chip {
-                    background: Theme.colors.accent-soft;
-                    Text {
-                        text: SerieData.status == 1 ? @tr("Completed") : SerieData.status == 2 ? @tr("Hiatus") : SerieData.status == 3 ? @tr("Cancelled") : @tr("Ongoing");
-                        color: Theme.colors.accent-soft-text;
-                        font-family: Theme.body-font;
-                        font-size: Theme.font-size;
-                    }
+                Text {
+                    text: root.status + " · " + @tr("{n} chapter" | "{n} chapters" % SerieData.chapter-count) + (SerieData.volume-count > 0 ? " · " + @tr("{n} volume" | "{n} volumes" % SerieData.volume-count) : "");
+                    color: Theme.colors.secondary;
+                    font-size: Theme.font-size;
+                }
+
+                if SerieData.rank != "": Text {
+                    text: " · ";
+                    color: Theme.colors.secondary;
+                    font-size: Theme.font-size;
+                }
+                if SerieData.rank != "": Text {
+                    text: "★ " + SerieData.rank;
+                    color: Theme.colors.accent;
+                    font-size: Theme.font-size;
                 }
             }
 
-            if SerieData.can-edit || SerieData.can-report || SerieData.can-rank || SerieData.can-categories: HorizontalLayout {
-                alignment: start;
+            if SerieData.persons.length > 0 || SerieData.tags.length > 0: FlexboxLayout {
+                spacing: Theme.spacing-small;
+                for person in SerieData.persons: Label {
+                    text: person.name + " · " + person.role;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            PersonData.open(person.id);
+                        }
+                    }
+                }
+                if SerieData.persons.length > 0 && SerieData.tags.length > 0: Text {
+                    text: "|";
+                    color: Theme.colors.muted;
+                    height: 26px;
+                    vertical-alignment: center;
+                }
+                for tag in SerieData.tags: Label {
+                    text: tag.name;
+                    outlined: true;
+                }
+            }
+
+            FlexboxLayout {
+                padding-top: 4px;
                 spacing: 8px;
+                if SerieData.continue-chapter > 0: InkButton {
+                    primary: true;
+                    control-height: 38px;
+                    text: SerieData.continue-started ? @tr("Continue · Ch. {}", SerieData.continue-number) : @tr("Start · Ch. {}", SerieData.continue-number);
+                    clicked => {
+                        SerieData.open-chapter(SerieData.continue-chapter);
+                    }
+                }
+                if SerieData.can-rank: InkButton {
+                    control-height: 38px;
+                    text: @tr("Rate");
+                    clicked => {
+                        SerieData.choose-rank();
+                    }
+                }
+                if SerieData.can-categories: InkButton {
+                    control-height: 38px;
+                    text: @tr("Categories");
+                    clicked => {
+                        SerieData.edit-categories();
+                    }
+                }
                 if SerieData.can-edit: InkButton {
+                    control-height: 38px;
                     text: @tr("Edit");
                     clicked => {
                         SerieData.edit();
                     }
                 }
                 if SerieData.can-report: InkButton {
+                    control-height: 38px;
                     text: @tr("Report an issue");
                     clicked => {
                         SerieData.report-serie();
                     }
                 }
-                if SerieData.can-rank: InkButton {
-                    text: SerieData.rank == "" ? @tr("Rate") : SerieData.rank;
-                    clicked => {
-                        SerieData.choose-rank();
-                    }
-                }
-                if SerieData.can-categories: InkButton {
-                    text: @tr("Categories");
-                    clicked => {
-                        SerieData.edit-categories();
-                    }
-                }
-            }
-
-            if SerieData.other-titles.length > 0: FlexboxLayout {
-                spacing: 16px;
-                for other in SerieData.other-titles: HorizontalLayout {
-                    spacing: 6px;
-                    Text {
-                        text: other.name;
-                        color: Theme.colors.secondary;
-                        font-family: Theme.body-font;
-                        vertical-alignment: center;
-                    }
-
-                    Text {
-                        text: other.language;
-                        color: Theme.colors.muted;
-                        font-family: Theme.body-font;
-                        font-size: Theme.font-size-small;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            if SerieData.description != "": Text {
-                text: SerieData.description;
-                wrap: word-wrap;
-                color: Theme.colors.secondary;
-                font-family: Theme.body-font;
-                font-size: Theme.font-size;
-            }
-
-            if SerieData.tags.length > 0: FlexboxLayout {
-                spacing: 6px;
-                for tag in SerieData.tags: Chip {
-                    background: transparent;
-                    border-width: 1px;
-                    border-color: Theme.colors.field-border;
-                    border-radius: self.height / 2;
-
-                    Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        background: tag.color;
-                    }
-
-                    Text {
-                        text: tag.name;
-                        color: Theme.colors.secondary;
-                        font-family: Theme.body-font;
-                    }
-                }
             }
         }
+    }
+
+    if SerieData.description != "": HorizontalLayout {
+        padding-left: root.side;
+        padding-right: root.side;
+        padding-top: 18px;
+        Text {
+            max-width: 860px;
+            text: SerieData.description;
+            wrap: word-wrap;
+            color: Theme.colors.secondary;
+            font-size: Theme.font-size;
+        }
+
+        Rectangle { }
     }
 }
 
 component Tab inherits Rectangle {
     in property <string> label;
-    in property <int> count;
     in property <int> index;
 
     height: 40px;
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            SerieData.select-tab(root.index);
-        }
-    }
+    width: name.preferred-width;
 
-    HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 8px;
-        Text {
-            text: root.label;
-            color: SerieData.tab == root.index ? Theme.colors.foreground : Theme.colors.muted;
-            font-family: Theme.body-font;
-            font-size: Theme.font-size;
-            font-weight: SerieData.tab == root.index ? 600 : 400;
-            vertical-alignment: center;
-        }
-
-        VerticalLayout {
-            alignment: center;
-            Chip {
-                Text {
-                    text: root.count;
-                    color: Theme.colors.muted;
-                    font-family: Theme.body-font;
-                    font-size: Theme.font-size-small;
-                }
-            }
-        }
+    name := Text {
+        y: parent.height - self.height - 12px;
+        text: root.label;
+        color: SerieData.tab == root.index || touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+        font-size: Theme.font-size;
+        font-weight: SerieData.tab == root.index ? 600 : 400;
     }
 
     if SerieData.tab == root.index: Rectangle {
         y: parent.height - self.height;
         height: 2px;
         background: Theme.colors.accent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            SerieData.select-tab(root.index);
+        }
     }
 }
 
@@ -233,7 +302,7 @@ component VolumeRow inherits Rectangle {
 
     height: 40px;
     HorizontalLayout {
-        padding-left: 20px;
+        padding-left: root.width <= 640px ? 12px : 36px;
         padding-top: 10px;
         spacing: 8px;
         alignment: start;
@@ -262,14 +331,15 @@ component VolumeRow inherits Rectangle {
 
 component ChapterRow inherits Rectangle {
     in property <SeriePageRow> item;
+    property <bool> wide: self.width > 640px;
+    property <length> side: self.wide ? 36px : 12px;
+    property <float> progress: self.item.read == 2 ? 1 : self.item.read == 1 && self.item.pages > 0 ? clamp(self.item.page / self.item.pages, 0, 1) : 0;
 
-    height: 62px;
+    height: 46px;
 
     menu := ContextMenuArea {
-        x: 16px;
-        y: 3px;
-        width: parent.width - 32px;
-        height: parent.height - 6px;
+        x: root.side;
+        width: parent.width - 2 * root.side;
         enabled: SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report;
 
         Menu {
@@ -322,88 +392,70 @@ component ChapterRow inherits Rectangle {
             }
 
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 8px;
-                spacing: 12px;
-                if SerieData.can-read-reads: VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: root.item.read == 2 ? Theme.colors.muted : root.item.read == 1 ? Theme.colors.accent : Theme.colors.track;
-                    }
+                spacing: 16px;
+                Text {
+                    min-width: 64px;
+                    text: @tr("Ch. {}", root.item.number);
+                    color: root.item.read == 2 ? Theme.colors.muted : Theme.colors.foreground;
+                    font-size: Theme.font-size;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 0;
                 }
 
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 4px;
+                Text {
+                    text: root.item.title;
+                    color: Theme.colors.secondary;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    overflow: elide;
                     horizontal-stretch: 1;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Text {
-                            text: @tr("Chapter {}", root.item.number);
-                            color: root.item.read == 2 ? Theme.colors.muted : Theme.colors.foreground;
-                            font-family: Theme.body-font;
-                            font-size: Theme.font-size;
-                            font-weight: 600;
-                        }
-
-                        Text {
-                            text: root.item.title;
-                            color: Theme.colors.secondary;
-                            font-family: Theme.body-font;
-                            font-size: Theme.font-size;
-                            overflow: elide;
-                        }
-                    }
-
-                    Text {
-                        text: @tr("{n} page" | "{n} pages" % root.item.pages);
-                        color: Theme.colors.muted;
-                        font-family: Theme.body-font;
-                        font-size: Theme.font-size-small;
-                    }
                 }
 
-                // How far the chapter was read; left out where the title needs the room.
-                if SerieData.can-read-reads && root.width >= 640px: VerticalLayout {
+                if SerieData.can-read-reads && root.wide: VerticalLayout {
                     alignment: center;
                     Rectangle {
                         width: 120px;
                         height: 4px;
                         border-radius: 2px;
                         background: Theme.colors.track;
+                        accessible-role: progress-indicator;
+                        accessible-value: root.progress;
+                        accessible-value-maximum: 1;
 
                         Rectangle {
                             x: 0px;
-                            width: parent.width * (root.item.read == 2 ? 1 : root.item.read == 1 && root.item.pages > 0 ? clamp(root.item.page / root.item.pages, 0, 1) : 0);
+                            width: parent.width * root.progress;
                             border-radius: 2px;
-                            background: root.item.read == 2 ? Theme.colors.muted : Theme.colors.accent-fill;
+                            background: root.item.read == 2 ? Theme.colors.muted.transparentize(0.5) : Theme.colors.accent;
                         }
                     }
                 }
 
-                if SerieData.can-read-reads: VerticalLayout {
-                    alignment: center;
-                    Chip {
-                        background: root.item.read == 1 ? Theme.colors.accent-soft : Theme.colors.control;
-                        Text {
-                            text: root.item.read == 2 ? @tr("Read") : root.item.read == 1 ? root.item.page + "/" + root.item.pages : @tr("Not read");
-                            color: root.item.read == 1 ? Theme.colors.accent-soft-text : Theme.colors.muted;
-                            font-family: Theme.body-font;
-                            font-size: Theme.font-size-caption;
-                        }
-                    }
+                Text {
+                    width: 70px;
+                    text: @tr("{} p.", root.item.pages);
+                    color: Theme.colors.muted;
+                    font-size: Theme.font-size;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                if root.wide: Text {
+                    width: 90px;
+                    text: root.item.date;
+                    color: Theme.colors.muted;
+                    font-size: Theme.font-size;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
                 }
 
                 if SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report: dots := Rectangle {
-                    width: 32px;
+                    width: 30px;
                     Text {
                         text: "⋯";
                         color: Theme.colors.muted;
-                        font-size: Theme.font-size-section;
+                        font-size: Theme.font-size-large;
                     }
 
                     TouchArea {
@@ -472,6 +524,8 @@ export component SerieView inherits Rectangle {
     background: Theme.colors.background;
 
     list := ListView {
+        property <length> side: self.visible-width > 640px ? 36px : 12px;
+
         content-y <=> SerieData.content-y;
 
         for item in SerieData.rows: VerticalLayout {
@@ -479,6 +533,8 @@ export component SerieView inherits Rectangle {
 
             if item.kind == SerieRowKind.hero && SerieData.known: Hero { }
             if item.kind == SerieRowKind.tabs: Rectangle {
+                height: 46px;
+
                 // Under the tabs.
                 Rectangle {
                     y: 39px;
@@ -487,29 +543,25 @@ export component SerieView inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    padding-bottom: 8px;
+                    padding-left: list.side;
+                    padding-right: list.side;
+                    spacing: 28px;
                     alignment: start;
                     Tab {
                         label: @tr("Chapters");
-                        count: SerieData.chapter-count;
                         index: 0;
                     }
 
                     if SerieData.persons.length > 0: Tab {
                         label: @tr("People");
-                        count: SerieData.persons.length;
                         index: 1;
                     }
                     if SerieData.relations.length > 0: Tab {
                         label: @tr("Related series");
-                        count: SerieData.relations.length;
                         index: 2;
                     }
                     if SerieData.similar.length > 0: Tab {
                         label: @tr("Similar series");
-                        count: SerieData.similar.length;
                         index: 3;
                     }
                 }
@@ -535,6 +587,8 @@ export component SerieView inherits Rectangle {
             }
             if item.kind == SerieRowKind.persons: VerticalLayout {
                 padding: 16px;
+                padding-left: list.side;
+                padding-right: list.side;
                 FlexboxLayout {
                     spacing: 6px;
                     for person in SerieData.persons: PersonTag {
@@ -544,6 +598,8 @@ export component SerieView inherits Rectangle {
             }
             if item.kind == SerieRowKind.relations: VerticalLayout {
                 padding: 16px;
+                padding-left: list.side;
+                padding-right: list.side;
                 FlexboxLayout {
                     spacing: 16px;
                     for card in SerieData.relations: LinkedSerie {
@@ -556,6 +612,8 @@ export component SerieView inherits Rectangle {
             }
             if item.kind == SerieRowKind.similar: VerticalLayout {
                 padding: 16px;
+                padding-left: list.side;
+                padding-right: list.side;
                 FlexboxLayout {
                     spacing: 16px;
                     for card in SerieData.similar: LinkedSerie {

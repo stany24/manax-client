@@ -363,11 +363,6 @@ msgid_plural "{n} chapters"
 msgstr[0] "{n} chapitre"
 msgstr[1] "{n} chapitres"
 
-msgid "{n} page"
-msgid_plural "{n} pages"
-msgstr[0] "{n} page"
-msgstr[1] "{n} pages"
-
 msgctxt "language code"
 msgid "en"
 msgstr "fr"
@@ -464,9 +459,6 @@ msgstr "Marquer les chapitres précédents comme lus"
 
 msgid "Read"
 msgstr "Lu"
-
-msgid "Not read"
-msgstr "Non lu"
 
 msgid "Continue reading"
 msgstr "Reprendre la lecture"
@@ -1884,3 +1876,17 @@ msgstr "Ch. {}"
 
 msgid "Sort: {}"
 msgstr "Tri : {}"
+
+msgid "Continue · Ch. {}"
+msgstr "Continuer · Ch. {}"
+
+msgid "Start · Ch. {}"
+msgstr "Commencer · Ch. {}"
+
+msgid "{} p."
+msgstr "{} p."
+
+msgid "{n} volume"
+msgid_plural "{n} volumes"
+msgstr[0] "{n} volume"
+msgstr[1] "{n} volumes"
