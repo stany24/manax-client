@@ -1,6 +1,7 @@
-import { LineEdit, ListView, Palette } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { NamedFolder } from "types.slint";
 import { Texts } from "texts.slint";
+import { InkError, InkField, InkRow, InkText } from "ink.slint";
 
 /// The folders of the server under the one listed, filled by `src/folders.rs`.
 export global FolderData {
@@ -17,23 +18,17 @@ export global FolderData {
     callback browse(string);
 }
 
-component Row inherits Rectangle {
+component Row inherits InkRow {
     in property <string> text;
-    callback clicked <=> touch.clicked;
 
-    height: 30px;
-    border-radius: 4px;
-    background: touch.has-hover ? Palette.alternate-background : transparent;
+    height: 36px;
+    clickable: true;
+    label: root.text;
 
-    touch := TouchArea { }
-
-    Text {
-        x: 8px;
-        width: parent.width - 16px;
-        height: parent.height;
-        vertical-alignment: center;
-        overflow: elide;
+    InkText {
         text: root.text;
+        overflow: elide;
+        vertical-alignment: center;
     }
 }
 
@@ -56,8 +51,9 @@ export component FolderPicker inherits VerticalLayout {
         FolderData.browse(self.path);
     }
 
-    LineEdit {
-        placeholder-text: @tr("Folder path on the server");
+    InkField {
+        label: @tr("Folder path on the server");
+        placeholder: @tr("Folder path on the server");
         text <=> root.path;
         edited => {
             root.edited();
@@ -85,9 +81,7 @@ export component FolderPicker inherits VerticalLayout {
         }
     }
 
-    if FolderData.error != "": Text {
+    if FolderData.error != "": InkError {
         text: Texts.text(FolderData.error);
-        color: #e5484d;
-        wrap: word-wrap;
     }
 }
