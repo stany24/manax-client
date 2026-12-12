@@ -116,7 +116,7 @@ fn on_white(image: &DynamicImage) -> DynamicImage {
 }
 
 /// The pages, in the natural order of their names, as `0.webp`, `1.webp`…, stored uncompressed.
-fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<Vec<u8>, Failure> {
+pub(crate) fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<Vec<u8>, Failure> {
     let mut source = ZipArchive::new(Cursor::new(archive))?;
     let mut pages = Vec::new();
     for index in 0..source.len() {
