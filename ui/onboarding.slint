@@ -1,6 +1,8 @@
-import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { FolderPicker } from "folder-picker.slint";
+import { WelcomeCard } from "login.slint";
+import { InkButton, InkError, InkText } from "ink.slint";
+import { Theme } from "theme.slint";
 
 /// The first steps of the owner of a server without save points, driven by `src/onboarding.rs`.
 export global OnboardingData {
@@ -12,57 +14,50 @@ export global OnboardingData {
     callback skip();
 }
 
-export component OnboardingView inherits Rectangle {
-    VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            VerticalBox {
-                width: 480px;
-                Text {
-                    text: @tr("Create your first save point");
-                    font-size: 24px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
+export component OnboardingView inherits WelcomeCard {
+    card-width: 480px;
 
-                Text {
-                    text: @tr("A save point is a folder on the server where series are stored. No series can be added without one.");
-                    wrap: word-wrap;
-                }
+    InkText {
+        text: @tr("Create your first save point");
+        font-family: Theme.heading-font;
+        font-size: 24px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
 
-                Text {
-                    text: @tr("Pick an existing folder of the server, as the server sees it (inside the container with Docker).");
-                    wrap: word-wrap;
-                }
+    InkText {
+        text: @tr("A save point is a folder on the server where series are stored. No series can be added without one.");
+        wrap: word-wrap;
+    }
 
-                FolderPicker {
-                    path <=> OnboardingData.path;
-                }
+    InkText {
+        text: @tr("Pick an existing folder of the server, as the server sees it (inside the container with Docker).");
+        wrap: word-wrap;
+    }
 
-                Button {
-                    text: @tr("Create save point");
-                    enabled: !OnboardingData.busy && OnboardingData.path != "";
-                    primary: true;
-                    clicked => {
-                        OnboardingData.create-save-point();
-                    }
-                }
+    FolderPicker {
+        path <=> OnboardingData.path;
+    }
 
-                Button {
-                    text: @tr("Skip for now");
-                    enabled: !OnboardingData.busy;
-                    clicked => {
-                        OnboardingData.skip();
-                    }
-                }
-
-                if OnboardingData.error != "": Text {
-                    text: Texts.text(OnboardingData.error);
-                    color: #e5484d;
-                    wrap: word-wrap;
-                }
-            }
+    InkButton {
+        text: @tr("Create save point");
+        enabled: !OnboardingData.busy && OnboardingData.path != "";
+        primary: true;
+        clicked => {
+            OnboardingData.create-save-point();
         }
+    }
+
+    InkButton {
+        text: @tr("Skip for now");
+        enabled: !OnboardingData.busy;
+        clicked => {
+            OnboardingData.skip();
+        }
+    }
+
+    if OnboardingData.error != "": InkError {
+        text: Texts.text(OnboardingData.error);
     }
 }
