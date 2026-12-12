@@ -42,14 +42,24 @@ windows() {
 }
 
 macos() {
-    need cargo-zigbuild zig
+    need clang ld64.lld llvm-ar llvm-lipo
     [[ -d ${SDKROOT:-} ]] || { echo "SDKROOT must point at a macOS SDK" >&2; exit 1; }
-    # One binary for Intel and Apple Silicon.
-    cargo zigbuild --release --locked --target universal2-apple-darwin
+    local arch triple var flags binaries=()
+    for arch in x86_64 arm64; do
+        triple="${arch/arm64/aarch64}-apple-darwin"
+        var=${triple//-/_}
+        flags="--target=$arch-apple-macos11 -isysroot $SDKROOT"
+        env "CARGO_TARGET_${var^^}_LINKER=clang" \
+            "CARGO_TARGET_${var^^}_RUSTFLAGS=-C link-arg=--target=$arch-apple-macos11 -C link-arg=-fuse-ld=lld -C link-arg=-isysroot -C link-arg=$SDKROOT" \
+            "CC_$var=clang" "CXX_$var=clang++" "AR_$var=llvm-ar" "CFLAGS_$var=$flags" "CXXFLAGS_$var=$flags" \
+            cargo build --release --locked --target "$triple"
+        binaries+=("$target/$triple/release/manax-client")
+    done
     stage macos-universal
     local app="dist/$name/Manax.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
-    cp "$target/universal2-apple-darwin/release/manax-client" "$app/MacOS/"
+    # One binary for Intel and Apple Silicon; the linker has signed the latter ad hoc.
+    llvm-lipo -create "${binaries[@]}" -output "$app/MacOS/manax-client"
     sed "s/@VERSION@/$version/g" packaging/Info.plist >"$app/Info.plist"
     cp packaging/icon.icns "$app/Resources/manax-client.icns"
     # Not notarized: the first start has to be allowed by hand.

@@ -7,7 +7,7 @@ Slint desktop client.
 - Dev: `cargo build`, with `../manax-library` beside this repo. On Linux, fontconfig's development files are needed.
 - Release: `packaging/release.sh [linux] [windows] [macos]`, run on Linux, writes archives to `dist/`: binary, `.desktop` and icon (Linux), zipped `.exe` with static CRT (Windows), universal `Manax.app` (macOS). Without arguments it builds Linux, Windows, and macOS when `SDKROOT` is set. No CI. Cross builds are never tested on their system.
   - Windows needs `cargo-xwin` (it downloads Microsoft's SDK), `clang`, `lld`, `llvm`, `cmake`, `7z` and the `x86_64-pc-windows-msvc` target.
-  - macOS needs `cargo-zigbuild`, `zig`, both `*-apple-darwin` targets and `SDKROOT` pointing at a macOS SDK taken from Xcode. `rcodesign`, if installed, signs the bundle ad hoc.
+  - macOS needs `clang`, `lld`, `llvm`, both `*-apple-darwin` targets and `SDKROOT` pointing at a macOS SDK. `rcodesign`, if installed, signs the bundle ad hoc. (`cargo-zigbuild` failed to link, silently.)
 - No image or codec library of the system may be depended on; Linux still uses the desktop's fontconfig and freetype.
 - Icon: [ui/icon.svg](ui/icon.svg), rendered to `packaging/icon.png` and `packaging/icon.ico` (`magick`); `packaging/icon.icns` is that PNG in an `ic10` entry.
 
