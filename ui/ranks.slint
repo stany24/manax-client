@@ -1,5 +1,7 @@
-import { Button, ListView, Palette } from "std-widgets.slint";
-import { RankRow } from "types.slint";
+import { ListView } from "std-widgets.slint";
+import { RankRow, Section, Sections } from "types.slint";
+import { InkButton, InkMuted, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
 /// What the ranks page shows.
@@ -18,60 +20,57 @@ export global RanksData {
 
 export component RanksView inherits Rectangle {
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-
-        if RanksData.can-write: HorizontalLayout {
-            alignment: start;
-            Button {
+        PageHeader {
+            title: Sections.label(Section.ranks);
+            if RanksData.can-write: InkButton {
                 text: @tr("New rank");
+                primary: true;
                 clicked => {
                     RanksData.create(@tr("New rank"));
                 }
             }
         }
-        if RanksData.status != "": Text {
+
+        if RanksData.status != "": InkMuted {
             text: Texts.text(RanksData.status);
             horizontal-alignment: center;
-            height: 32px;
+            vertical-alignment: center;
+            height: 48px;
         }
 
         ListView {
             content-y <=> RanksData.content-y;
-            for rank in RanksData.rows: VerticalLayout {
-                padding-bottom: 8px;
-                Rectangle {
-                    border-radius: 8px;
-                    background: Palette.alternate-background;
-                    HorizontalLayout {
-                        padding: 10px;
-                        spacing: 16px;
-                        VerticalLayout {
-                            alignment: center;
-                            horizontal-stretch: 1;
-                            Text {
-                                text: rank.name;
-                                overflow: elide;
-                            }
-
-                            Text {
-                                text: @tr("Level {}", rank.value);
-                                font-size: 12px;
-                                opacity: 0.7;
-                            }
+            for rank in RanksData.rows: HorizontalLayout {
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                InkRow {
+                    height: 58px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        InkText {
+                            text: rank.name;
+                            font-weight: 600;
+                            overflow: elide;
                         }
 
-                        if RanksData.can-write: Button {
-                            text: @tr("Edit");
-                            clicked => {
-                                RanksData.edit(rank.id);
-                            }
+                        InkMuted {
+                            text: @tr("Level {}", rank.value);
+                            font-size: Theme.font-size-small;
                         }
-                        if RanksData.can-delete: Button {
-                            text: @tr("Delete");
-                            clicked => {
-                                RanksData.delete(rank.id);
-                            }
+                    }
+
+                    if RanksData.can-write: InkRowButton {
+                        text: @tr("Edit");
+                        clicked => {
+                            RanksData.edit(rank.id);
+                        }
+                    }
+                    if RanksData.can-delete: InkRowButton {
+                        text: @tr("Delete");
+                        clicked => {
+                            RanksData.delete(rank.id);
                         }
                     }
                 }
