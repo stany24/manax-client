@@ -1,3 +1,6 @@
+// A release build opens no console beside the window on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod account;
 mod app;
 mod archives;
@@ -64,6 +67,8 @@ fn main() -> Result<(), slint::PlatformError> {
     logs::init();
 
     let window = AppWindow::new()?;
+    // Ties the window to `manax-client.desktop` on Linux, for its name and icon.
+    slint::set_xdg_app_id("manax-client")?;
     let app = app::App::new(&window);
     app::wire(&app, &window);
     app::start(&app);

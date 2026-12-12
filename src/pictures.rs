@@ -46,11 +46,11 @@ impl From<ImageError> for PictureError {
     }
 }
 
-/// HEIF and AVIF are read by the system's libheif.
+/// HEIF and AVIF are read by `heifer`.
 fn register_decoders() {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| {
-        libheif_rs::integration::image::register_all_decoding_hooks();
+        heifer::image_crate::register_image_decoder_hooks();
     });
 }
 
@@ -118,12 +118,24 @@ pub fn dimensions(path: &Path) -> Result<(u32, u32), PictureError> {
     Ok(reader(path)?.into_dimensions()?)
 }
 
+/// `heifer` gives a monochrome HEIF or AVIF as RGB: one without any colour or transparency is made gray again.
+fn gray_heif(path: &Path, image: DynamicImage) -> io::Result<DynamicImage> {
+    let colourless = start_of(path)?.get(4..8) == Some(b"ftyp")
+        && !image.color().has_alpha()
+        && image
+            .to_rgb8()
+            .pixels()
+            .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]);
+    Ok(if colourless { image.grayscale() } else { image })
+}
+
 /// 8 bits per channel: gray stays gray, an image with transparency is RGBA.
 pub fn decode(path: &Path) -> Result<DynamicImage, PictureError> {
     let image = if is_jxl(path)? {
         DynamicImage::from_decoder(jxl_decoder(path)?)?
     } else {
-        reader(path)?.decode()?
+        let image = reader(path)?.decode()?;
+        gray_heif(path, image)?
     };
     Ok(match (image.color().has_alpha(), image.color().has_color()) {
         (true, _) => DynamicImage::ImageRgba8(image.into_rgba8()),
@@ -286,7 +298,8 @@ mod tests {
     use image::{DynamicImage, RgbImage};
     use manax_library::dto::setting::ImageFormat;
 
-    use super::{encode, jpeg_quality};
+    use super::{decode, dimensions, encode, jpeg_quality};
+    use crate::storage::TestFolder;
 
     #[test]
     fn the_quality_of_a_jpeg_is_estimated_from_its_tables() {
@@ -297,5 +310,35 @@ mod tests {
             let gray = encode(&image.grayscale(), ImageFormat::Jpeg, quality).unwrap();
             assert_eq!(jpeg_quality(&gray), quality);
         }
+    }
+
+    /// Fixtures made by `heif-enc` from a 48×32 image: red left half, blue right half.
+    #[test]
+    fn heif_and_avif_are_read() {
+        let folder = TestFolder::new();
+        for (name, data) in [
+            ("page.heic", include_bytes!("../tests/pictures/page.heic").as_slice()),
+            ("page.avif", include_bytes!("../tests/pictures/page.avif").as_slice()),
+        ] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, data).unwrap();
+            assert_eq!(dimensions(&path).unwrap(), (48, 32), "{name}");
+            let image = decode(&path).unwrap().into_rgb8();
+            for (x, expected) in [(8, [255, 0, 0]), (40, [0, 0, 255])] {
+                let pixel = image.get_pixel(x, 16).0;
+                assert!(
+                    pixel.iter().zip(expected).all(|(&a, b)| a.abs_diff(b) < 8),
+                    "{name}: {pixel:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_monochrome_heif_stays_gray() {
+        let folder = TestFolder::new();
+        let path = folder.path().join("page.heic");
+        std::fs::write(&path, include_bytes!("../tests/pictures/gray.heic")).unwrap();
+        assert_eq!(decode(&path).unwrap().color(), image::ColorType::L8);
     }
 }

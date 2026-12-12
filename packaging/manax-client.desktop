@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Manax
+Comment=Manga library client
+Exec=manax-client
+Icon=manax-client
+Terminal=false
+Categories=Graphics;Viewer;
+StartupWMClass=manax-client

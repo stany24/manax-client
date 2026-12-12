@@ -1,0 +1,41 @@
+# Release builds, on a version tag or by hand. The runner labels must match those registered on the Forgejo instance,
+# each with Rust (rustup) and Node installed.
+name: release
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: manax-client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: manax-client
+      # The library is a sibling folder, depended on by path.
+      - uses: actions/checkout@v4
+        with:
+          repository: Stany24/manax-library
+          path: manax-library
+      - name: Install build packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo=$(command -v sudo || true)
+          $sudo apt-get update
+          $sudo apt-get install -y pkg-config cmake libfontconfig1-dev
+      - name: Build
+        run: packaging/release.sh
+      - uses: actions/upload-artifact@v3
+        with:
+          name: manax-client-${{ matrix.runner }}
+          path: manax-client/dist/*
+          if-no-files-found: error

@@ -2,14 +2,15 @@
 name = "manax-client"
 version = "0.1.0"
 edition = "2024"
+description = "Manga library client"
 
 [dependencies]
 dirs = "7.0.0"
 fast_image_resize = "6.2.0"
+heifer = { version = "1.3.0", default-features = false, features = ["heic", "avif", "image"] }
 icu_collator = "2.4.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 jxl-oxide = { version = "0.12.6", default-features = false, features = ["image"] }
-libheif-rs = { version = "3", default-features = false, features = ["image", "v1_17"] }
 manax-library = { version = "0.1.0", path = "../manax-library" }
 rars = { version = "0.13.3", default-features = false, features = ["encryption", "cjk-names", "parallel"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
@@ -25,6 +26,9 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 # Decoding and resizing are far too slow unoptimized: dependencies are built optimized even in debug.
 [profile.dev.package."*"]
