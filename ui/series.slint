@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { CardMetrics, SerieCard, SerieRow } from "types.slint";
 import { Texts } from "texts.slint";
+import { Theme } from "theme.slint";
 
 component SerieCardView inherits Rectangle {
     in property <SerieCard> card;
@@ -13,8 +14,8 @@ component SerieCardView inherits Rectangle {
         spacing: 4px;
         Rectangle {
             height: CardMetrics.poster-height;
-            background: #8882;
-            border-radius: 6px;
+            background: Theme.colors.control;
+            border-radius: Theme.radius;
             clip: true;
             Image {
                 width: parent.width;
@@ -27,13 +28,17 @@ component SerieCardView inherits Rectangle {
         Text {
             text: root.card.title;
             overflow: elide;
-            font-size: 13px;
+            color: Theme.colors.foreground;
+            font-family: Theme.body-font;
+            font-size: Theme.font-size;
+            font-weight: 500;
         }
 
         Text {
             text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
-            font-size: 11px;
-            opacity: 0.6;
+            color: Theme.colors.muted;
+            font-family: Theme.body-font;
+            font-size: Theme.font-size-small;
         }
     }
 
@@ -64,6 +69,8 @@ export component SeriesView inherits Rectangle {
     VerticalLayout {
         if root.status != "": Text {
             text: Texts.text(root.status);
+            color: Theme.colors.muted;
+            font-family: Theme.body-font;
             horizontal-alignment: center;
             height: 32px;
             vertical-alignment: center;

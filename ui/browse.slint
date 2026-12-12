@@ -1,9 +1,9 @@
-import { Palette } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { FilterPanel } from "filter.slint";
 import { RecentView } from "recent.slint";
 import { SeriesView } from "series.slint";
 import { Texts } from "texts.slint";
+import { Theme } from "theme.slint";
 import { SerieRow } from "types.slint";
 
 component Tab inherits Rectangle {
@@ -19,15 +19,17 @@ component Tab inherits Rectangle {
         Text {
             text: root.text;
             vertical-alignment: center;
+            color: root.selected || touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+            font-family: Theme.body-font;
+            font-size: Theme.font-size;
             font-weight: root.selected ? 600 : 400;
-            opacity: root.selected || touch.has-hover ? 1 : 0.7;
         }
     }
 
     if root.selected: Rectangle {
         y: parent.height - self.height;
         height: 2px;
-        background: Palette.accent-background;
+        background: Theme.colors.accent;
     }
 
     touch := TouchArea {
@@ -49,6 +51,15 @@ export component BrowseView inherits Rectangle {
     callback open-serie(int);
     callback columns-changed(int);
     callback viewport-changed(length, length);
+
+    background: Theme.colors.background;
+
+    // Under the tabs.
+    Rectangle {
+        y: 39px;
+        height: 1px;
+        background: Theme.colors.border;
+    }
 
     VerticalLayout {
         Flickable {
@@ -75,6 +86,8 @@ export component BrowseView inherits Rectangle {
 
         if BrowseData.status != "": Text {
             text: Texts.text(BrowseData.status);
+            color: Theme.colors.muted;
+            font-family: Theme.body-font;
             horizontal-alignment: center;
             height: 32px;
         }

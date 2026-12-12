@@ -1,10 +1,11 @@
 import { Palette } from "std-widgets.slint";
 import { PersonData } from "person-data.slint";
+import { Theme } from "theme.slint";
 import { PersonChip } from "types.slint";
 
 export component Chip inherits Rectangle {
-    border-radius: 8px;
-    background: #8882;
+    border-radius: Theme.radius;
+    background: Theme.colors.control;
 
     HorizontalLayout {
         padding-left: 8px;
@@ -18,8 +19,8 @@ export component Chip inherits Rectangle {
 
 export component Poster inherits Rectangle {
     in property <image> source;
-    background: #8882;
-    border-radius: 8px;
+    background: Theme.colors.control;
+    border-radius: Theme.radius;
     clip: true;
 
     Image {
@@ -42,13 +43,16 @@ export component PersonTag inherits Rectangle {
             VerticalLayout {
                 Text {
                     text: root.person.name;
+                    color: Theme.colors.foreground;
+                    font-family: Theme.body-font;
                     font-size: root.name-size;
                 }
 
                 Text {
                     text: root.person.role;
+                    color: Theme.colors.muted;
+                    font-family: Theme.body-font;
                     font-size: root.role-size;
-                    opacity: 0.6;
                 }
             }
         }
