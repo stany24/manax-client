@@ -1,6 +1,8 @@
-import { Button, ListView, Palette } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { LinkedCard, OtherTitle, PersonChip, SeriePageRow, SerieRowKind, TagChip } from "types.slint";
 import { Chip, PersonTag, Poster } from "widgets.slint";
+import { InkButton } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
 /// What the serie page shows.
@@ -75,7 +77,9 @@ component Hero inherits Rectangle {
             horizontal-stretch: 1;
             Text {
                 text: SerieData.title;
-                font-size: root.narrow ? 22px : 24px;
+                color: Theme.colors.foreground;
+                font-family: Theme.heading-font;
+                font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
                 font-weight: 700;
                 wrap: word-wrap;
             }
@@ -83,10 +87,12 @@ component Hero inherits Rectangle {
             HorizontalLayout {
                 alignment: start;
                 Chip {
-                    background: Palette.accent-background;
+                    background: Theme.colors.accent-soft;
                     Text {
                         text: SerieData.status == 1 ? @tr("Completed") : SerieData.status == 2 ? @tr("Hiatus") : SerieData.status == 3 ? @tr("Cancelled") : @tr("Ongoing");
-                        color: Palette.accent-foreground;
+                        color: Theme.colors.accent-soft-text;
+                        font-family: Theme.body-font;
+                        font-size: Theme.font-size;
                     }
                 }
             }
@@ -94,25 +100,25 @@ component Hero inherits Rectangle {
             if SerieData.can-edit || SerieData.can-report || SerieData.can-rank || SerieData.can-categories: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
-                if SerieData.can-edit: Button {
+                if SerieData.can-edit: InkButton {
                     text: @tr("Edit");
                     clicked => {
                         SerieData.edit();
                     }
                 }
-                if SerieData.can-report: Button {
+                if SerieData.can-report: InkButton {
                     text: @tr("Report an issue");
                     clicked => {
                         SerieData.report-serie();
                     }
                 }
-                if SerieData.can-rank: Button {
+                if SerieData.can-rank: InkButton {
                     text: SerieData.rank == "" ? @tr("Rate") : SerieData.rank;
                     clicked => {
                         SerieData.choose-rank();
                     }
                 }
-                if SerieData.can-categories: Button {
+                if SerieData.can-categories: InkButton {
                     text: @tr("Categories");
                     clicked => {
                         SerieData.edit-categories();
@@ -126,14 +132,16 @@ component Hero inherits Rectangle {
                     spacing: 6px;
                     Text {
                         text: other.name;
-                        opacity: 0.8;
+                        color: Theme.colors.secondary;
+                        font-family: Theme.body-font;
                         vertical-alignment: center;
                     }
 
                     Text {
                         text: other.language;
-                        font-size: 12px;
-                        opacity: 0.5;
+                        color: Theme.colors.muted;
+                        font-family: Theme.body-font;
+                        font-size: Theme.font-size-small;
                         vertical-alignment: center;
                     }
                 }
@@ -141,12 +149,19 @@ component Hero inherits Rectangle {
             if SerieData.description != "": Text {
                 text: SerieData.description;
                 wrap: word-wrap;
-                opacity: 0.8;
+                color: Theme.colors.secondary;
+                font-family: Theme.body-font;
+                font-size: Theme.font-size;
             }
 
             if SerieData.tags.length > 0: FlexboxLayout {
                 spacing: 6px;
                 for tag in SerieData.tags: Chip {
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: Theme.colors.field-border;
+                    border-radius: self.height / 2;
+
                     Rectangle {
                         width: 8px;
                         height: 8px;
@@ -157,6 +172,8 @@ component Hero inherits Rectangle {
 
                     Text {
                         text: tag.name;
+                        color: Theme.colors.secondary;
+                        font-family: Theme.body-font;
                     }
                 }
             }
@@ -183,7 +200,10 @@ component Tab inherits Rectangle {
         spacing: 8px;
         Text {
             text: root.label;
-            font-weight: SerieData.tab == root.index ? 700 : 400;
+            color: SerieData.tab == root.index ? Theme.colors.foreground : Theme.colors.muted;
+            font-family: Theme.body-font;
+            font-size: Theme.font-size;
+            font-weight: SerieData.tab == root.index ? 600 : 400;
             vertical-alignment: center;
         }
 
@@ -192,7 +212,9 @@ component Tab inherits Rectangle {
             Chip {
                 Text {
                     text: root.count;
-                    font-size: 12px;
+                    color: Theme.colors.muted;
+                    font-family: Theme.body-font;
+                    font-size: Theme.font-size-small;
                 }
             }
         }
@@ -201,7 +223,7 @@ component Tab inherits Rectangle {
     if SerieData.tab == root.index: Rectangle {
         y: parent.height - self.height;
         height: 2px;
-        background: Palette.accent-background;
+        background: Theme.colors.accent;
     }
 }
 
@@ -217,17 +239,22 @@ component VolumeRow inherits Rectangle {
         alignment: start;
         if root.numbered && root.item.title != "": Text {
             text: root.item.title;
-            font-weight: 600;
+            color: Theme.colors.foreground;
+            font-family: Theme.heading-font;
+            font-weight: 700;
             vertical-alignment: center;
         }
         if root.numbered: Text {
             text: @tr("Chapters {}–{}", root.item.first, root.item.last);
-            opacity: 0.6;
+            color: Theme.colors.muted;
+            font-family: Theme.body-font;
             vertical-alignment: center;
         }
         if !root.numbered: Text {
             text: @tr("No volume");
-            font-weight: 600;
+            color: Theme.colors.foreground;
+            font-family: Theme.heading-font;
+            font-weight: 700;
             vertical-alignment: center;
         }
     }
@@ -279,10 +306,13 @@ component ChapterRow inherits Rectangle {
         }
 
         Rectangle {
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: #8884;
-            background: touch.has-hover ? #8882 : Palette.alternate-background;
+            background: touch.has-hover ? Theme.colors.surface : transparent;
+
+            Rectangle {
+                y: parent.height - self.height;
+                height: 1px;
+                background: Theme.colors.border;
+            }
 
             touch := TouchArea {
                 mouse-cursor: pointer;
@@ -301,7 +331,7 @@ component ChapterRow inherits Rectangle {
                         width: 8px;
                         height: 8px;
                         border-radius: 4px;
-                        background: root.item.read == 2 ? #28a745 : root.item.read == 1 ? #007acc : #6c757d;
+                        background: root.item.read == 2 ? Theme.colors.muted : root.item.read == 1 ? Theme.colors.accent : Theme.colors.track;
                     }
                 }
 
@@ -314,31 +344,56 @@ component ChapterRow inherits Rectangle {
                         alignment: start;
                         Text {
                             text: @tr("Chapter {}", root.item.number);
-                            font-weight: 500;
+                            color: root.item.read == 2 ? Theme.colors.muted : Theme.colors.foreground;
+                            font-family: Theme.body-font;
+                            font-size: Theme.font-size;
+                            font-weight: 600;
                         }
 
                         Text {
                             text: root.item.title;
-                            opacity: 0.7;
+                            color: Theme.colors.secondary;
+                            font-family: Theme.body-font;
+                            font-size: Theme.font-size;
                             overflow: elide;
                         }
                     }
 
                     Text {
                         text: @tr("{n} page" | "{n} pages" % root.item.pages);
-                        font-size: 12px;
-                        opacity: 0.6;
+                        color: Theme.colors.muted;
+                        font-family: Theme.body-font;
+                        font-size: Theme.font-size-small;
+                    }
+                }
+
+                // How far the chapter was read; left out where the title needs the room.
+                if SerieData.can-read-reads && root.width >= 640px: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 120px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.colors.track;
+
+                        Rectangle {
+                            x: 0px;
+                            width: parent.width * (root.item.read == 2 ? 1 : root.item.read == 1 && root.item.pages > 0 ? clamp(root.item.page / root.item.pages, 0, 1) : 0);
+                            border-radius: 2px;
+                            background: root.item.read == 2 ? Theme.colors.muted : Theme.colors.accent-fill;
+                        }
                     }
                 }
 
                 if SerieData.can-read-reads: VerticalLayout {
                     alignment: center;
                     Chip {
-                        background: root.item.read == 2 ? #d4edda : root.item.read == 1 ? #cce5ff : #e9ecef;
+                        background: root.item.read == 1 ? Theme.colors.accent-soft : Theme.colors.control;
                         Text {
                             text: root.item.read == 2 ? @tr("Read") : root.item.read == 1 ? root.item.page + "/" + root.item.pages : @tr("Not read");
-                            font-size: 11px;
-                            color: #343a40;
+                            color: root.item.read == 1 ? Theme.colors.accent-soft-text : Theme.colors.muted;
+                            font-family: Theme.body-font;
+                            font-size: Theme.font-size-caption;
                         }
                     }
                 }
@@ -347,7 +402,8 @@ component ChapterRow inherits Rectangle {
                     width: 32px;
                     Text {
                         text: "⋯";
-                        font-size: 20px;
+                        color: Theme.colors.muted;
+                        font-size: Theme.font-size-section;
                     }
 
                     TouchArea {
@@ -377,7 +433,9 @@ export component LinkedSerie inherits VerticalLayout {
         Chip {
             Text {
                 text: root.card.relation == 0 ? @tr("Prequel") : root.card.relation == 1 ? @tr("Sequel") : root.card.relation == 2 ? @tr("Side story") : root.card.relation == 3 ? @tr("Main story") : @tr("Spin-off");
-                font-size: 12px;
+                color: Theme.colors.foreground;
+                font-family: Theme.body-font;
+                font-size: Theme.font-size-small;
             }
         }
     }
@@ -398,6 +456,10 @@ export component LinkedSerie inherits VerticalLayout {
 
     Text {
         text: root.card.title;
+        color: Theme.colors.foreground;
+        font-family: Theme.body-font;
+        font-size: Theme.font-size;
+        font-weight: 500;
         wrap: word-wrap;
         overflow: elide;
         max-height: 40px;
@@ -407,6 +469,8 @@ export component LinkedSerie inherits VerticalLayout {
 export component SerieView inherits Rectangle {
     callback open-serie(int);
 
+    background: Theme.colors.background;
+
     list := ListView {
         content-y <=> SerieData.content-y;
 
@@ -414,35 +478,46 @@ export component SerieView inherits Rectangle {
             width: list.visible-width;
 
             if item.kind == SerieRowKind.hero && SerieData.known: Hero { }
-            if item.kind == SerieRowKind.tabs: HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                padding-bottom: 8px;
-                alignment: start;
-                Tab {
-                    label: @tr("Chapters");
-                    count: SerieData.chapter-count;
-                    index: 0;
+            if item.kind == SerieRowKind.tabs: Rectangle {
+                // Under the tabs.
+                Rectangle {
+                    y: 39px;
+                    height: 1px;
+                    background: Theme.colors.border;
                 }
 
-                if SerieData.persons.length > 0: Tab {
-                    label: @tr("People");
-                    count: SerieData.persons.length;
-                    index: 1;
-                }
-                if SerieData.relations.length > 0: Tab {
-                    label: @tr("Related series");
-                    count: SerieData.relations.length;
-                    index: 2;
-                }
-                if SerieData.similar.length > 0: Tab {
-                    label: @tr("Similar series");
-                    count: SerieData.similar.length;
-                    index: 3;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 8px;
+                    alignment: start;
+                    Tab {
+                        label: @tr("Chapters");
+                        count: SerieData.chapter-count;
+                        index: 0;
+                    }
+
+                    if SerieData.persons.length > 0: Tab {
+                        label: @tr("People");
+                        count: SerieData.persons.length;
+                        index: 1;
+                    }
+                    if SerieData.relations.length > 0: Tab {
+                        label: @tr("Related series");
+                        count: SerieData.relations.length;
+                        index: 2;
+                    }
+                    if SerieData.similar.length > 0: Tab {
+                        label: @tr("Similar series");
+                        count: SerieData.similar.length;
+                        index: 3;
+                    }
                 }
             }
             if item.kind == SerieRowKind.status: Text {
                 text: Texts.text(item.title);
+                color: Theme.colors.muted;
+                font-family: Theme.body-font;
                 horizontal-alignment: center;
                 height: 64px;
                 vertical-alignment: center;
