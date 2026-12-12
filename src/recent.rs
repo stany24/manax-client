@@ -1,5 +1,5 @@
-//! The recent tab, C# `RecentSeriesPage`: the series the user is reading, and the ones added last with the number of
-//! their chapters left to read.
+//! The recent tab, C# `RecentSeriesPage`: the series the user is reading, the ones that got a chapter last and the ones
+//! added last, both with the number of their chapters left to read.
 
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -24,6 +24,9 @@ use crate::{AppWindow, BrowseData, ContinueCard, RecentCard};
 
 const RECENT_COUNT: usize = 14;
 const CONTINUE_COUNT: u32 = 30;
+/// The series whose chapters are loaded to find the latest ones, the last modified first. A new chapter moves that date,
+/// but so does an edit of the serie, hence more than are shown.
+const UPDATED_CANDIDATES: usize = 2 * RECENT_COUNT;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
 /// The poster of a recently added serie, in logical pixels, at its widest; the other cards show it smaller.
 const POSTER_WIDTH: f32 = 160.0;
@@ -39,6 +42,7 @@ struct RecentState {
     shown: bool,
     added: Rc<VecModel<RecentCard>>,
     continuing: Rc<VecModel<ContinueCard>>,
+    updated: Rc<VecModel<RecentCard>>,
     /// What the server last said the user is reading.
     items: Vec<ContinueReadingDto>,
     /// Moves when the list asked for would be out of date.
@@ -89,6 +93,7 @@ pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {
         let data = window.global::<BrowseData>();
         data.set_recent(ModelRc::from(state.added.clone()));
         data.set_continuing(ModelRc::from(state.continuing.clone()));
+        data.set_updated(ModelRc::from(state.updated.clone()));
     }
     render(app, recent);
     refresh(app, recent);
@@ -184,6 +189,18 @@ fn newest(mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
     series
 }
 
+/// The series modified last, newest first.
+fn last_modified(mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
+    series.sort_by_key(|serie| Reverse((serie.last_modification, serie.id)));
+    series.truncate(UPDATED_CANDIDATES);
+    series
+}
+
+/// The chapter added last; of chapters added together, the furthest.
+fn latest(chapters: &[ChapterDto]) -> Option<&ChapterDto> {
+    chapters.iter().max_by_key(|chapter| (chapter.creation, chapter.number))
+}
+
 /// How many chapters are not read to their last page.
 fn unread(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> usize {
     chapters
@@ -197,7 +214,21 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         return;
     }
     let store = app.store();
-    let added = newest(store.series().unwrap_or_default());
+    let series = store.series().unwrap_or_default();
+    let added = newest(series.clone());
+    // By the date of their latest chapter; `Chapters` renders again.
+    let mut updated = Vec::new();
+    if store.can(Permission::ReadChapters) {
+        for serie in last_modified(series) {
+            store.ensure_chapters(app, serie.id);
+            let chapters = store.chapters(serie.id);
+            if let Some(chapter) = chapters.as_deref().and_then(latest) {
+                updated.push((serie, chapter.creation, chapter.number));
+            }
+        }
+    }
+    updated.sort_by_key(|(serie, date, _)| Reverse((*date, serie.id)));
+    updated.truncate(RECENT_COUNT);
     // The badges need the chapters and reads of each; `Chapters` and `ReadsLoaded` render again.
     let count_unread = store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters);
     let unread_of = |serie_id: i64| {
@@ -211,7 +242,8 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
             _ => 0,
         }
     };
-    let unread_counts: Vec<usize> = added.iter().map(|serie| unread_of(serie.id)).collect();
+    let added_unread: Vec<usize> = added.iter().map(|serie| unread_of(serie.id)).collect();
+    let updated_unread: Vec<usize> = updated.iter().map(|(serie, ..)| unread_of(serie.id)).collect();
 
     let mut state = recent.state.borrow_mut();
     let continuing: Vec<(Rc<SerieDto>, &ContinueReadingDto)> = state
@@ -223,18 +255,26 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         .iter()
         .map(|serie| serie.id)
         .chain(continuing.iter().map(|(serie, _)| serie.id))
+        .chain(updated.iter().map(|(serie, ..)| serie.id))
         .collect();
     let poster = |id: i64| state.posters.get(&id).cloned().flatten().unwrap_or_default();
+    let card = |serie: &SerieDto, unread: usize, chapter: u32| RecentCard {
+        id: serie.id as i32,
+        title: serie.title.as_str().into(),
+        chapter_count: serie.chapter_count,
+        chapter: chapter as i32,
+        poster: poster(serie.id),
+        unread: unread as i32,
+    };
     let added: Vec<RecentCard> = added
         .iter()
-        .zip(unread_counts)
-        .map(|(serie, unread)| RecentCard {
-            id: serie.id as i32,
-            title: serie.title.as_str().into(),
-            chapter_count: serie.chapter_count,
-            poster: poster(serie.id),
-            unread: unread as i32,
-        })
+        .zip(added_unread)
+        .map(|(serie, unread)| card(serie, unread, 0))
+        .collect();
+    let updated: Vec<RecentCard> = updated
+        .iter()
+        .zip(updated_unread)
+        .map(|((serie, _, chapter), unread)| card(serie, unread, *chapter))
         .collect();
     let continuing: Vec<ContinueCard> = continuing
         .iter()
@@ -252,6 +292,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         })
         .collect();
     patch(&state.added, added, |card| card.id);
+    patch(&state.updated, updated, |card| card.id);
     patch(&state.continuing, continuing, |card| card.serie_id);
 
     let missing: Vec<i64> = wanted
@@ -347,7 +388,7 @@ mod tests {
     use manax_library::dto::chapter::ChapterDto;
     use manax_library::dto::read::ReadDto;
 
-    use super::unread;
+    use super::{latest, unread};
 
     #[test]
     fn a_chapter_is_unread_until_its_last_page() {
@@ -374,5 +415,7 @@ mod tests {
             })
         };
         assert_eq!(unread(&chapters, read), 2);
+        // Added together, the furthest is the latest.
+        assert_eq!(latest(&chapters).map(|chapter| chapter.number), Some(3));
     }
 }

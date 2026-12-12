@@ -58,7 +58,7 @@ component AddedCard inherits VerticalLayout {
         }
 
         Text {
-            text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
+            text: root.card.chapter > 0 ? @tr("Ch. {}", root.card.chapter) : @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
             color: Theme.colors.muted;
             font-size: Theme.font-size-small;
         }
@@ -133,7 +133,7 @@ component ReadingCard inherits Rectangle {
     }
 }
 
-/// The series being read, then the ones added last.
+/// The series being read, then the ones that got a chapter last, then the ones added last.
 export component RecentView inherits ScrollView {
     callback open-serie(int);
 
@@ -167,6 +167,24 @@ export component RecentView inherits ScrollView {
                     card: card;
                     clicked => {
                         BrowseData.continue-reading(card.chapter-id);
+                    }
+                }
+            }
+        }
+        if BrowseData.updated.length > 0: VerticalLayout {
+            spacing: 12px;
+            Heading {
+                text: @tr("New chapters");
+            }
+
+            FlexboxLayout {
+                spacing-horizontal: root.gap;
+                spacing-vertical: 18px;
+                for card in BrowseData.updated: AddedCard {
+                    width: root.added-width;
+                    card: card;
+                    clicked => {
+                        root.open-serie(card.id);
                     }
                 }
             }

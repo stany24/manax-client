@@ -1868,6 +1868,9 @@ msgstr "Propriétaire"
 msgid "Newly added"
 msgstr "Nouveautés"
 
+msgid "New chapters"
+msgstr "Nouveaux chapitres"
+
 msgid "Ch. {} · p. {}"
 msgstr "Ch. {} · p. {}"
 

@@ -142,11 +142,13 @@ export struct PermissionRow {
     checked: bool,
 }
 
-/// A recently added serie.
+/// A serie recently added, or that recently got a chapter.
 export struct RecentCard {
     id: int,
     title: string,
     chapter-count: int,
+    // The chapter it got last; 0 to show the count instead.
+    chapter: int,
     poster: image,
     // Chapters not finished; 0 while not known.
     unread: int,
