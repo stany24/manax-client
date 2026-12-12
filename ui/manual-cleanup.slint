@@ -1,4 +1,6 @@
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { InkButton, InkHeading, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 
 export struct CleanupSerie {
     name: string,
@@ -42,10 +44,7 @@ export global ManualData {
     callback edit-selected();
 }
 
-component Title inherits Text {
-    font-size: 18px;
-    font-weight: 600;
-}
+component Title inherits InkHeading { }
 
 export component ManualCleanupTab inherits FocusScope {
     // To the auto upload.
@@ -63,211 +62,239 @@ export component ManualCleanupTab inherits FocusScope {
         self.focus();
     }
 
-    HorizontalLayout {
-        spacing: 12px;
-
-        VerticalLayout {
-            width: 200px;
-            spacing: 8px;
-            Title {
-                text: @tr("Series folders");
-            }
-
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    alignment: start;
-                    spacing: 8px;
-                    for serie[serie-index] in ManualData.series: VerticalLayout {
-                        spacing: 2px;
-                        Text {
-                            text: serie.name;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                        }
-
-                        for chapter[chapter-index] in serie.chapters: Button {
-                            text: chapter;
-                            clicked => {
-                                ManualData.select(serie-index, chapter-index);
-                                root.focus();
-                            }
-                        }
-                    }
-                }
-            }
-
-            Button {
-                text: @tr("Reload");
-                clicked => {
-                    ManualData.reload();
-                    root.focus();
-                }
-            }
-        }
-
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 8px;
-            Title {
-                text: @tr("Manual cleanup");
-            }
-
-            Text {
-                text: ManualData.chapter;
-                font-weight: 600;
-            }
-
-            scroller := ScrollView {
-                vertical-stretch: 1;
-                content-width: self.visible-width;
-                content-height: ManualData.content-height;
-                content-y <=> ManualData.scroll-y;
-                scrolled => {
-                    ManualData.scrolled(self.content-y);
-                }
-                changed visible-width => {
-                    ManualData.view-width = self.visible-width;
-                    ManualData.view-height = self.visible-height;
-                    ManualData.resized(self.visible-width, self.visible-height);
-                }
-                changed visible-height => {
-                    ManualData.view-width = self.visible-width;
-                    ManualData.view-height = self.visible-height;
-                    ManualData.resized(self.visible-width, self.visible-height);
-                }
-                init => {
-                    ManualData.view-width = self.visible-width;
-                    ManualData.view-height = self.visible-height;
-                    ManualData.resized(self.visible-width, self.visible-height);
-                }
-
-                TouchArea {
-                    x: 0;
-                    y: 0;
-                    width: scroller.visible-width;
-                    height: max(ManualData.content-height, scroller.visible-height);
-                    pointer-event(event) => {
-                        if event.kind == PointerEventKind.down {
-                            root.focus();
-                            ManualData.pressed(-1, root.button(event.button));
-                        }
-                    }
-                    scroll-event(event) => {
-                        if event.modifiers.control {
-                            if event.delta-y != 0 {
-                                ManualData.zoom(event.delta-y > 0);
-                            }
-                        } else {
-                            // A wheel step is 60 logical pixels.
-                            ManualData.scroll-y = clamp(ManualData.scroll-y + ManualData.scroll-step * (event.delta-y / 60px), min(0px, scroller.visible-height - ManualData.content-height), 0px);
-                            ManualData.scrolled(ManualData.scroll-y);
-                        }
-                        accept
-                    }
-
-                    for item[index] in ManualData.images: Rectangle {
-                        x: item.x;
-                        y: item.y;
-                        width: item.width;
-                        height: item.height;
-
-                        Image {
-                            x: 0;
-                            y: 0;
-                            width: parent.width;
-                            height: parent.height - 20px;
-                            source: item.source;
-                            image-fit: contain;
-                        }
-
-                        Text {
-                            y: parent.height - 18px;
-                            width: parent.width;
-                            text: item.name;
-                            horizontal-alignment: center;
-                            overflow: elide;
-                        }
-
-                        TouchArea {
-                            changed has-hover => {
-                                ManualData.hover(index, self.has-hover);
-                            }
-                            pointer-event(event) => {
-                                if event.kind == PointerEventKind.down {
-                                    root.focus();
-                                    ManualData.pressed(index, root.button(event.button));
-                                }
-                            }
-                        }
-
-                        if ManualData.show-merge: Button {
-                            x: parent.width - self.width - 4px;
-                            y: 4px;
-                            width: self.preferred-width;
-                            height: self.preferred-height;
-                            text: @tr("Merge");
-                            clicked => {
-                                ManualData.merge(index);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        VerticalLayout {
-            width: 250px;
-            spacing: 8px;
-            Title {
-                text: @tr("To edit");
-            }
-
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    alignment: start;
-                    spacing: 8px;
-                    for path[index] in ManualData.to-edit: HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: path;
-                            wrap: char-wrap;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-
-                        Button {
-                            text: @tr("Remove");
-                            clicked => {
-                                ManualData.remove-to-edit(index);
-                            }
-                        }
-                    }
-                }
-            }
-
-            Button {
-                text: @tr("Edit the selection");
-                enabled: ManualData.to-edit.length > 0;
-                clicked => {
-                    ManualData.edit-selected();
-                }
-            }
-
-            Button {
-                text: @tr("Clear the selection");
-                clicked => {
-                    ManualData.clear-to-edit();
-                    root.focus();
-                }
-            }
-
-            Button {
+    VerticalLayout {
+        PageHeader {
+            title: @tr("Manual cleanup");
+            InkButton {
                 text: @tr("Next");
                 clicked => {
                     root.next();
                 }
+            }
+        }
+
+        Rectangle {
+            height: Theme.spacing;
+        }
+
+        HorizontalLayout {
+            padding: Theme.page-padding;
+            padding-top: 0px;
+            spacing: Theme.spacing;
+
+            VerticalLayout {
+                // The side columns shrink to leave the pages some room.
+                min-width: 150px;
+                preferred-width: 200px;
+                max-width: 200px;
+                spacing: 8px;
+                Title {
+                    text: @tr("Series folders");
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 12px;
+                        for serie[serie-index] in ManualData.series: VerticalLayout {
+                            InkText {
+                                text: serie.name;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                            }
+
+                            for chapter[chapter-index] in serie.chapters: InkRow {
+                                height: 36px;
+                                clickable: true;
+                                label: serie.name + " " + chapter;
+                                clicked => {
+                                    ManualData.select(serie-index, chapter-index);
+                                    root.focus();
+                                }
+
+                                InkText {
+                                    text: chapter;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                InkButton {
+                    text: @tr("Reload");
+                    clicked => {
+                        ManualData.reload();
+                        root.focus();
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 220px;
+                spacing: 8px;
+                InkText {
+                    text: ManualData.chapter;
+                    font-weight: 600;
+                }
+
+                scroller := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    content-height: ManualData.content-height;
+                    content-y <=> ManualData.scroll-y;
+                    scrolled => {
+                        ManualData.scrolled(self.content-y);
+                    }
+                    changed visible-width => {
+                        ManualData.view-width = self.visible-width;
+                        ManualData.view-height = self.visible-height;
+                        ManualData.resized(self.visible-width, self.visible-height);
+                    }
+                    changed visible-height => {
+                        ManualData.view-width = self.visible-width;
+                        ManualData.view-height = self.visible-height;
+                        ManualData.resized(self.visible-width, self.visible-height);
+                    }
+                    init => {
+                        ManualData.view-width = self.visible-width;
+                        ManualData.view-height = self.visible-height;
+                        ManualData.resized(self.visible-width, self.visible-height);
+                    }
+
+                    TouchArea {
+                        x: 0;
+                        y: 0;
+                        width: scroller.visible-width;
+                        height: max(ManualData.content-height, scroller.visible-height);
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down {
+                                root.focus();
+                                ManualData.pressed(-1, root.button(event.button));
+                            }
+                        }
+                        scroll-event(event) => {
+                            if event.modifiers.control {
+                                if event.delta-y != 0 {
+                                    ManualData.zoom(event.delta-y > 0);
+                                }
+                            } else {
+                                // A wheel step is 60 logical pixels.
+                                ManualData.scroll-y = clamp(ManualData.scroll-y + ManualData.scroll-step * (event.delta-y / 60px), min(0px, scroller.visible-height - ManualData.content-height), 0px);
+                                ManualData.scrolled(ManualData.scroll-y);
+                            }
+                            accept
+                        }
+
+                        for item[index] in ManualData.images: Rectangle {
+                            x: item.x;
+                            y: item.y;
+                            width: item.width;
+                            height: item.height;
+
+                            Image {
+                                x: 0;
+                                y: 0;
+                                width: parent.width;
+                                height: parent.height - 20px;
+                                source: item.source;
+                                image-fit: contain;
+                            }
+
+                            InkText {
+                                y: parent.height - 18px;
+                                width: parent.width;
+                                text: item.name;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+
+                            TouchArea {
+                                changed has-hover => {
+                                    ManualData.hover(index, self.has-hover);
+                                }
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.down {
+                                        root.focus();
+                                        ManualData.pressed(index, root.button(event.button));
+                                    }
+                                }
+                            }
+
+                            // On its own surface, to be read over any page.
+                            if ManualData.show-merge: Rectangle {
+                                x: parent.width - self.width - 4px;
+                                y: 4px;
+                                width: merge.min-width;
+                                height: merge.min-height;
+                                border-radius: Theme.radius;
+                                background: Theme.colors.surface;
+
+                                merge := InkButton {
+                                    control-height: 32px;
+                                    text: @tr("Merge");
+                                    clicked => {
+                                        ManualData.merge(index);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                min-width: 170px;
+                preferred-width: 250px;
+                max-width: 250px;
+                spacing: 8px;
+                Title {
+                    text: @tr("To edit");
+                }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        for path[index] in ManualData.to-edit: HorizontalLayout {
+                            spacing: 8px;
+                            InkText {
+                                text: path;
+                                wrap: char-wrap;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+
+                            InkRowButton {
+                                text: @tr("Remove");
+                                clicked => {
+                                    ManualData.remove-to-edit(index);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                InkButton {
+                    text: @tr("Edit the selection");
+                    enabled: ManualData.to-edit.length > 0;
+                    clicked => {
+                        ManualData.edit-selected();
+                    }
+                }
+
+                InkButton {
+                    text: @tr("Clear the selection");
+                    clicked => {
+                        ManualData.clear-to-edit();
+                        root.focus();
+                    }
+                }
+
             }
         }
     }
