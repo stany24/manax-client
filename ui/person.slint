@@ -1,39 +1,25 @@
-import { Button, ListView, Palette } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { InkButton, InkChoice, InkHeading, InkMuted, InkText } from "ink.slint";
+import { Theme } from "theme.slint";
 import { PersonData } from "person-data.slint";
 import { LinkedSerie } from "serie.slint";
 import { Poster } from "widgets.slint";
 import { Texts } from "texts.slint";
 
-component RoleChip inherits Rectangle {
-    in property <string> text;
+component RoleChip inherits InkChoice {
     in property <int> role;
-    property <bool> selected: PersonData.selected-role == self.role;
-
-    border-radius: 8px;
-    background: self.selected ? Palette.accent-background : #8882;
-    HorizontalLayout {
-        padding: 6px;
-        padding-left: 12px;
-        padding-right: 12px;
-        Text {
-            text: root.text;
-            color: root.selected ? Palette.accent-foreground : Palette.foreground;
-        }
-    }
-
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            PersonData.select-role(root.role);
-        }
+    selected: PersonData.selected-role == self.role;
+    clicked => {
+        PersonData.select-role(self.role);
     }
 }
 
 export component PersonView inherits Rectangle {
     callback open-serie(int);
+    property <bool> narrow: self.width <= 640px;
 
     VerticalLayout {
-        if PersonData.status != "": Text {
+        if PersonData.status != "": InkMuted {
             text: Texts.text(PersonData.status);
             horizontal-alignment: center;
             height: 64px;
@@ -46,16 +32,17 @@ export component PersonView inherits Rectangle {
             // One row holding the whole page.
             for _ in PersonData.known ? 1 : 0: VerticalLayout {
                 width: list.visible-width;
-                padding: 16px;
-                spacing: 16px;
+                padding: Theme.page-padding;
+                spacing: Theme.spacing-large;
 
                 HorizontalLayout {
-                    spacing: 20px;
+                    spacing: root.narrow ? 12px : 28px;
                     VerticalLayout {
                         alignment: start;
                         Poster {
                             width: 180px;
                             height: 240px;
+                            border-radius: Theme.radius-large;
                             source: PersonData.poster;
                         }
                     }
@@ -64,36 +51,42 @@ export component PersonView inherits Rectangle {
                         spacing: 12px;
                         alignment: start;
                         horizontal-stretch: 1;
-                        Text {
+                        InkText {
                             text: PersonData.name;
-                            font-size: 22px;
+                            font-family: Theme.heading-font;
+                            font-size: Theme.font-size-title;
                             font-weight: 700;
+                            letter-spacing: -0.8px;
                             wrap: word-wrap;
-                        }
-
-                        Text {
-                            text: PersonData.description != "" ? PersonData.description : @tr("No description.");
-                            wrap: word-wrap;
-                            opacity: 0.8;
                         }
 
                         HorizontalLayout {
-                            alignment: start;
+                            InkText {
+                                max-width: 860px;
+                                text: PersonData.description != "" ? PersonData.description : @tr("No description.");
+                                wrap: word-wrap;
+                                color: Theme.colors.secondary;
+                            }
+
+                            Rectangle { }
+                        }
+
+                        FlexboxLayout {
                             spacing: 8px;
-                            if PersonData.can-write: Button {
+                            if PersonData.can-write: InkButton {
                                 text: @tr("Fetch from MangaUpdates");
                                 enabled: !PersonData.enriching;
                                 clicked => {
                                     PersonData.enrich();
                                 }
                             }
-                            if PersonData.can-write: Button {
+                            if PersonData.can-write: InkButton {
                                 text: @tr("Edit");
                                 clicked => {
                                     PersonData.edit();
                                 }
                             }
-                            if PersonData.can-delete: Button {
+                            if PersonData.can-delete: InkButton {
                                 text: @tr("Delete");
                                 clicked => {
                                     PersonData.delete();
@@ -103,14 +96,12 @@ export component PersonView inherits Rectangle {
                     }
                 }
 
-                Text {
+                InkHeading {
                     text: @tr("Related series");
-                    font-size: 18px;
-                    font-weight: 600;
                 }
 
                 FlexboxLayout {
-                    spacing: 6px;
+                    spacing: Theme.spacing-small;
                     RoleChip {
                         text: @tr("All roles");
                         role: 0;
@@ -122,10 +113,9 @@ export component PersonView inherits Rectangle {
                     }
                 }
 
-                if PersonData.series.length == 0: Text {
+                if PersonData.series.length == 0: InkMuted {
                     text: @tr("No related series.");
                     horizontal-alignment: center;
-                    opacity: 0.6;
                 }
 
                 FlexboxLayout {
