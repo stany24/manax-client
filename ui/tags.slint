@@ -1,5 +1,7 @@
-import { Button, ListView, Palette } from "std-widgets.slint";
-import { TagRow } from "types.slint";
+import { ListView } from "std-widgets.slint";
+import { Section, Sections, TagRow } from "types.slint";
+import { InkButton, InkMuted, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
 /// What the tags page shows.
@@ -18,62 +20,61 @@ export global TagsData {
 
 export component TagsView inherits Rectangle {
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-
-        if TagsData.can-write: HorizontalLayout {
-            alignment: start;
-            Button {
+        PageHeader {
+            title: Sections.label(Section.tags);
+            if TagsData.can-write: InkButton {
                 text: @tr("New tag");
+                primary: true;
                 clicked => {
                     TagsData.create(@tr("New tag"));
                 }
             }
         }
-        if TagsData.status != "": Text {
+
+        if TagsData.status != "": InkMuted {
             text: Texts.text(TagsData.status);
             horizontal-alignment: center;
-            height: 32px;
+            vertical-alignment: center;
+            height: 48px;
         }
 
         ListView {
             content-y <=> TagsData.content-y;
-            for tag in TagsData.rows: VerticalLayout {
-                padding-bottom: 8px;
-                Rectangle {
-                    border-radius: 8px;
-                    background: Palette.alternate-background;
-                    HorizontalLayout {
-                        padding: 10px;
-                        spacing: 16px;
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: 32px;
-                                height: 32px;
-                                border-radius: 16px;
-                                background: tag.color;
-                            }
+            for tag in TagsData.rows: HorizontalLayout {
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                InkRow {
+                    height: 52px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 16px;
+                            height: 16px;
+                            border-radius: 8px;
+                            background: tag.color;
+                            // Seen even when the tag is of the background's colour.
+                            border-width: 1px;
+                            border-color: Theme.colors.field-border;
                         }
+                    }
 
-                        Text {
-                            text: tag.name;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
+                    InkText {
+                        text: tag.name;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
 
-                        if TagsData.can-write: Button {
-                            text: @tr("Edit");
-                            clicked => {
-                                TagsData.edit(tag.id);
-                            }
+                    if TagsData.can-write: InkRowButton {
+                        text: @tr("Edit");
+                        clicked => {
+                            TagsData.edit(tag.id);
                         }
-                        if TagsData.can-delete: Button {
-                            text: @tr("Delete");
-                            clicked => {
-                                TagsData.delete(tag.id);
-                            }
+                    }
+                    if TagsData.can-delete: InkRowButton {
+                        text: @tr("Delete");
+                        clicked => {
+                            TagsData.delete(tag.id);
                         }
                     }
                 }
