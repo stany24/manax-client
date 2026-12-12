@@ -1,7 +1,7 @@
 //! The theme of the "Ink" style ([ui/theme.slint](../ui/theme.slint)): dark, light or the system's, and an accent the
 //! user picks, kept in `appearance.json` in the data folder. The colours of both schemes are worked out here from the
 //! accent, so that every text drawn with it stays readable (WCAG contrast of 4.5), and handed to the `Theme` global.
-//! Views not moved to the style yet use the std `Palette`, kept in the same scheme.
+//! The std widgets left (scroll views, lists) take their colours from `Palette`, whose scheme is kept in step.
 
 use std::path::{Path, PathBuf};
 
