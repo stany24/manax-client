@@ -1,5 +1,7 @@
-import { Button, ListView, Palette } from "std-widgets.slint";
-import { UserRow } from "types.slint";
+import { ListView } from "std-widgets.slint";
+import { Section, Sections, UserRow } from "types.slint";
+import { InkButton, InkMuted, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 import { Permissions } from "permissions.slint";
 
@@ -18,58 +20,54 @@ export global UsersData {
 
 export component UsersView inherits Rectangle {
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-
-        if UsersData.can-write: HorizontalLayout {
-            alignment: start;
-            Button {
+        PageHeader {
+            title: Sections.label(Section.users);
+            if UsersData.can-write: InkButton {
                 text: @tr("New user");
+                primary: true;
                 clicked => {
                     UsersData.create();
                 }
             }
         }
-        if UsersData.status != "": Text {
+
+        if UsersData.status != "": InkMuted {
             text: Texts.text(UsersData.status);
             horizontal-alignment: center;
-            height: 32px;
+            vertical-alignment: center;
+            height: 48px;
         }
 
         ListView {
             content-y <=> UsersData.content-y;
-            for user in UsersData.rows: VerticalLayout {
-                padding-bottom: 8px;
-                Rectangle {
-                    border-radius: 8px;
-                    background: Palette.alternate-background;
-                    HorizontalLayout {
-                        padding: 10px;
-                        spacing: 16px;
-                        Text {
-                            text: user.name;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
+            for user in UsersData.rows: HorizontalLayout {
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                InkRow {
+                    height: 52px;
+                    InkText {
+                        text: user.name;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
 
-                        Text {
-                            text: Permissions.role(user.role);
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            opacity: 0.7;
-                        }
+                    InkMuted {
+                        text: Permissions.role(user.role);
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
 
-                        if UsersData.can-write: Button {
-                            text: @tr("Edit");
-                            clicked => {
-                                UsersData.edit(user.id);
-                            }
+                    if UsersData.can-write: InkRowButton {
+                        text: @tr("Edit");
+                        clicked => {
+                            UsersData.edit(user.id);
                         }
-                        if UsersData.can-delete: Button {
-                            text: @tr("Delete");
-                            clicked => {
-                                UsersData.delete(user.id);
-                            }
+                    }
+                    if UsersData.can-delete: InkRowButton {
+                        text: @tr("Delete");
+                        clicked => {
+                            UsersData.delete(user.id);
                         }
                     }
                 }
