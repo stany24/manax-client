@@ -1,5 +1,6 @@
 import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
 import { Texts } from "texts.slint";
+import { FolderPicker } from "folder-picker.slint";
 
 /// The first steps of the owner of a server without save points, driven by `src/onboarding.rs`.
 export global OnboardingData {
@@ -31,16 +32,12 @@ export component OnboardingView inherits Rectangle {
                 }
 
                 Text {
-                    text: @tr("Enter the absolute path of an existing folder, as the server sees it (inside the container with Docker).");
+                    text: @tr("Pick an existing folder of the server, as the server sees it (inside the container with Docker).");
                     wrap: word-wrap;
                 }
 
-                LineEdit {
-                    placeholder-text: @tr("Folder path on the server");
-                    text <=> OnboardingData.path;
-                    accepted => {
-                        OnboardingData.create-save-point();
-                    }
+                FolderPicker {
+                    path <=> OnboardingData.path;
                 }
 
                 Button {

@@ -3,6 +3,7 @@ import { AgeOption, PermissionRow, PopupKind, SerieOption, SplitRow } from "type
 import { Permissions } from "permissions.slint";
 import { Texts } from "texts.slint";
 import { Choice } from "widgets.slint";
+import { FolderPicker } from "folder-picker.slint";
 import { InverseForm, SerieEditData, SerieEditForm } from "serie-edit.slint";
 
 /// The form or confirmation of the popup, filled by `src/popup.rs`.
@@ -517,10 +518,11 @@ export component PopupLayer inherits Rectangle {
                         text <=> PopupData.value;
                         input-type: InputType.number;
                     }
-                    if PopupData.kind == PopupKind.save-point: Field {
-                        label: @tr("Folder on the server");
-                        text <=> PopupData.name;
-                        first: true;
+                    if PopupData.kind == PopupKind.save-point: FolderPicker {
+                        path <=> PopupData.name;
+                        edited => {
+                            PopupData.edited();
+                        }
                     }
                     if PopupData.kind == PopupKind.delete-library: Text {
                         text: @tr("Its series are not deleted: they are no longer in any library.");

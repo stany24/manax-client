@@ -1,0 +1,93 @@
+import { LineEdit, ListView, Palette } from "std-widgets.slint";
+import { NamedFolder } from "types.slint";
+import { Texts } from "texts.slint";
+
+/// The folders of the server under the one listed, filled by `src/folders.rs`.
+export global FolderData {
+    // The folder listed; empty until the server answered.
+    in property <string> listed;
+    // Empty for the root.
+    in property <string> parent;
+    in property <[NamedFolder]> folders;
+    // A key of `Texts`.
+    in property <string> error;
+    // False when the server cannot list its folders (the C# one): the path is typed.
+    in property <bool> available: true;
+    // An empty path for the root.
+    callback browse(string);
+}
+
+component Row inherits Rectangle {
+    in property <string> text;
+    callback clicked <=> touch.clicked;
+
+    height: 30px;
+    border-radius: 4px;
+    background: touch.has-hover ? Palette.alternate-background : transparent;
+
+    touch := TouchArea { }
+
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.text;
+    }
+}
+
+/// A folder of the server, typed or clicked through, as Komga's file browser.
+export component FolderPicker inherits VerticalLayout {
+    in-out property <string> path;
+    callback edited();
+    property <string> listed: FolderData.listed;
+
+    spacing: 6px;
+
+    changed listed => {
+        if self.listed != "" {
+            self.path = self.listed;
+            self.edited();
+        }
+    }
+
+    init => {
+        FolderData.browse(self.path);
+    }
+
+    LineEdit {
+        placeholder-text: @tr("Folder path on the server");
+        text <=> root.path;
+        edited => {
+            root.edited();
+        }
+        accepted => {
+            FolderData.browse(root.path);
+        }
+    }
+
+    if FolderData.available && FolderData.parent != "": Row {
+        text: @tr("Parent folder");
+        clicked => {
+            FolderData.browse(FolderData.parent);
+        }
+    }
+
+    if FolderData.available: ListView {
+        height: 200px;
+
+        for folder in FolderData.folders: Row {
+            text: folder.name + "/";
+            clicked => {
+                FolderData.browse(folder.path);
+            }
+        }
+    }
+
+    if FolderData.error != "": Text {
+        text: Texts.text(FolderData.error);
+        color: #e5484d;
+        wrap: word-wrap;
+    }
+}

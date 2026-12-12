@@ -9,6 +9,7 @@ use manax_library::dto::user::{UserDto, UserRole};
 use slint::ComponentHandle;
 
 use crate::browse::BrowsePage;
+use crate::folders;
 use crate::history::History;
 use crate::login_store::{self, LoginValues};
 use crate::migration;
@@ -75,6 +76,7 @@ impl App {
         server_settings::attach(&app, window);
         migration::attach(&app, window);
         onboarding::attach(&app, window);
+        folders::attach(&app, window);
         notices::attach(&app, window);
         app
     }

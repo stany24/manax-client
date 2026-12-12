@@ -15,6 +15,7 @@ mod editor;
 mod fetch;
 mod files;
 mod filter;
+mod folders;
 mod history;
 mod images;
 mod issues;
