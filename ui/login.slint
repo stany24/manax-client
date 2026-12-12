@@ -1,7 +1,33 @@
-import { Button, CheckBox, ComboBox, LineEdit, VerticalBox } from "std-widgets.slint";
 import { Languages, Texts } from "texts.slint";
+import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkText } from "ink.slint";
+import { Theme } from "theme.slint";
 
-export component LoginView inherits Rectangle {
+/// The card of the sign-in and onboarding screens, in the middle of the window.
+export component WelcomeCard inherits Rectangle {
+    in property <length> card-width: 360px;
+
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: root.card-width + 48px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.colors.border;
+                background: Theme.colors.surface;
+
+                content := VerticalLayout {
+                    padding: 24px;
+                    spacing: 12px;
+                    @children
+                }
+            }
+        }
+    }
+}
+
+export component LoginView inherits WelcomeCard {
     in-out property <string> address;
     in-out property <string> username;
     in-out property <string> password;
@@ -33,114 +59,105 @@ export component LoginView inherits Rectangle {
     // A language code of `Languages`.
     callback select-language(string);
 
-    VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            VerticalBox {
-                width: 360px;
-                Text {
-                    text: "Manax";
-                    font-size: 28px;
-                    horizontal-alignment: center;
-                }
+    InkText {
+        text: "Manax";
+        font-family: Theme.heading-font;
+        font-size: 28px;
+        font-weight: 700;
+        horizontal-alignment: center;
+    }
 
-                if !root.connected: LineEdit {
-                    placeholder-text: @tr("Server address");
-                    text <=> root.address;
-                    enabled: !root.busy;
-                    accepted => {
-                        root.connect();
-                    }
-                }
-
-                if !root.connected: Button {
-                    text: root.busy ? @tr("Connecting…") : @tr("Continue");
-                    enabled: !root.busy && root.address != "";
-                    primary: true;
-                    clicked => {
-                        root.connect();
-                    }
-                }
-
-                if root.connected: Text {
-                    text: root.address;
-                    horizontal-alignment: center;
-                    overflow: elide;
-                }
-
-                if root.connected && root.claiming: Text {
-                    text: @tr("This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
-                    wrap: word-wrap;
-                }
-
-                if root.connected: LineEdit {
-                    placeholder-text: @tr("Username");
-                    text <=> root.username;
-                }
-
-                if root.connected: LineEdit {
-                    placeholder-text: @tr("Password");
-                    input-type: InputType.password;
-                    text <=> root.password;
-                    accepted => {
-                        root.submit();
-                    }
-                }
-
-                if root.connected && root.claiming: LineEdit {
-                    placeholder-text: @tr("Confirm the password");
-                    input-type: InputType.password;
-                    text <=> root.confirmation;
-                    accepted => {
-                        root.submit();
-                    }
-                }
-
-                if root.connected && root.claiming && root.mismatch: Text {
-                    text: @tr("The passwords do not match.");
-                    color: #e5484d;
-                }
-
-                if root.connected: CheckBox {
-                    text: @tr("Remember me");
-                    checked <=> root.remember;
-                }
-
-                if root.connected: Button {
-                    text: root.busy ? @tr("Signing in…") : root.claiming ? @tr("Claim the server") : @tr("Sign in");
-                    enabled: !root.busy && (!root.claiming || root.can-claim);
-                    primary: true;
-                    clicked => {
-                        root.submit();
-                    }
-                }
-
-                if root.connected: Button {
-                    text: @tr("Change server");
-                    enabled: !root.busy;
-                    clicked => {
-                        root.connected = false;
-                        root.password = "";
-                        root.confirmation = "";
-                    }
-                }
-
-                ComboBox {
-                    model: Languages.names;
-                    current-index: Languages.current-index;
-                    selected(name) => {
-                        root.select-language(Languages.codes[self.current-index]);
-                    }
-                }
-
-                Text {
-                    text: Texts.text(root.error);
-                    color: #e5484d;
-                    wrap: word-wrap;
-                    visible: root.error != "";
-                }
-            }
+    if !root.connected: InkField {
+        placeholder: @tr("Server address");
+        text <=> root.address;
+        enabled: !root.busy;
+        accepted => {
+            root.connect();
         }
+    }
+
+    if !root.connected: InkButton {
+        text: root.busy ? @tr("Connecting…") : @tr("Continue");
+        enabled: !root.busy && root.address != "";
+        primary: true;
+        clicked => {
+            root.connect();
+        }
+    }
+
+    if root.connected: InkMuted {
+        text: root.address;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+
+    if root.connected && root.claiming: InkText {
+        text: @tr("This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
+        wrap: word-wrap;
+    }
+
+    if root.connected: InkField {
+        placeholder: @tr("Username");
+        text <=> root.username;
+    }
+
+    if root.connected: InkField {
+        placeholder: @tr("Password");
+        input-type: InputType.password;
+        text <=> root.password;
+        accepted => {
+            root.submit();
+        }
+    }
+
+    if root.connected && root.claiming: InkField {
+        placeholder: @tr("Confirm the password");
+        input-type: InputType.password;
+        text <=> root.confirmation;
+        accepted => {
+            root.submit();
+        }
+    }
+
+    if root.connected && root.claiming && root.mismatch: InkError {
+        text: @tr("The passwords do not match.");
+    }
+
+    if root.connected: InkCheckBox {
+        text: @tr("Remember me");
+        checked <=> root.remember;
+    }
+
+    if root.connected: InkButton {
+        text: root.busy ? @tr("Signing in…") : root.claiming ? @tr("Claim the server") : @tr("Sign in");
+        enabled: !root.busy && (!root.claiming || root.can-claim);
+        primary: true;
+        clicked => {
+            root.submit();
+        }
+    }
+
+    if root.connected: InkButton {
+        text: @tr("Change server");
+        enabled: !root.busy;
+        clicked => {
+            root.connected = false;
+            root.password = "";
+            root.confirmation = "";
+        }
+    }
+
+    InkComboBox {
+        label: @tr("Language");
+        model: Languages.names;
+        current-index: Languages.current-index;
+        selected(name) => {
+            root.select-language(Languages.codes[self.current-index]);
+        }
+    }
+
+    InkError {
+        text: Texts.text(root.error);
+        visible: root.error != "";
     }
 }
