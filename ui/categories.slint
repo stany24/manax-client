@@ -1,5 +1,7 @@
-import { Button, ListView, Palette } from "std-widgets.slint";
-import { CategoryRow, StatSerie } from "types.slint";
+import { ListView } from "std-widgets.slint";
+import { CategoryRow, Section, Sections, StatSerie } from "types.slint";
+import { InkButton, InkMuted, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
 /// What the categories page shows.
@@ -23,88 +25,86 @@ export global CategoriesData {
 
 export component CategoriesView inherits Rectangle {
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-
-        if CategoriesData.can-write: HorizontalLayout {
-            alignment: start;
-            Button {
+        PageHeader {
+            title: Sections.label(Section.categories);
+            if CategoriesData.can-write: InkButton {
                 text: @tr("New category");
+                primary: true;
                 clicked => {
                     CategoriesData.create(@tr("New category"));
                 }
             }
         }
-        if CategoriesData.status != "": Text {
+
+        if CategoriesData.status != "": InkMuted {
             text: Texts.text(CategoriesData.status);
             horizontal-alignment: center;
-            height: 32px;
+            vertical-alignment: center;
+            height: 48px;
         }
 
         HorizontalLayout {
-            spacing: 16px;
+            padding-left: Theme.page-padding;
+            padding-right: Theme.page-padding;
+            padding-top: Theme.spacing;
+            spacing: Theme.page-padding;
+            // The categories, then the series of the selected one; on a narrow window each keeps its share.
             ListView {
-                width: 560px;
-                for category[index] in CategoriesData.rows: VerticalLayout {
-                    padding-bottom: 8px;
-                    Rectangle {
-                        border-radius: 8px;
-                        background: CategoriesData.selected == category.id ? Palette.accent-background : Palette.alternate-background;
-                        HorizontalLayout {
-                            padding: 10px;
-                            spacing: 8px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                VerticalLayout {
-                                    alignment: center;
-                                    Text {
-                                        text: category.name;
-                                        overflow: elide;
-                                        color: CategoriesData.selected == category.id ? Palette.accent-foreground : Palette.foreground;
-                                    }
+                horizontal-stretch: 2;
+                max-width: 560px;
+                for category[index] in CategoriesData.rows: InkRow {
+                    property <bool> chosen: CategoriesData.selected == category.id;
 
-                                    Text {
-                                        text: @tr("{} series", category.count);
-                                        font-size: 12px;
-                                        opacity: 0.7;
-                                        color: CategoriesData.selected == category.id ? Palette.accent-foreground : Palette.foreground;
-                                    }
-                                }
+                    height: 58px;
+                    clickable: true;
+                    selected: self.chosen;
+                    label: category.name;
+                    clicked => {
+                        CategoriesData.select(category.id);
+                    }
 
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        CategoriesData.select(category.id);
-                                    }
-                                }
-                            }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        InkText {
+                            text: category.name;
+                            font-weight: 600;
+                            overflow: elide;
+                            color: chosen ? Theme.colors.accent-soft-text : Theme.colors.foreground;
+                        }
 
-                            if CategoriesData.can-write: Button {
-                                text: "↑";
-                                enabled: index > 0;
-                                clicked => {
-                                    CategoriesData.move(category.id, -1);
-                                }
-                            }
-                            if CategoriesData.can-write: Button {
-                                text: "↓";
-                                enabled: index < CategoriesData.rows.length - 1;
-                                clicked => {
-                                    CategoriesData.move(category.id, 1);
-                                }
-                            }
-                            if CategoriesData.can-write: Button {
-                                text: @tr("Rename");
-                                clicked => {
-                                    CategoriesData.rename(category.id);
-                                }
-                            }
-                            if CategoriesData.can-write: Button {
-                                text: @tr("Delete");
-                                clicked => {
-                                    CategoriesData.delete(category.id);
-                                }
-                            }
+                        InkMuted {
+                            text: @tr("{} series", category.count);
+                            font-size: Theme.font-size-small;
+                            color: chosen ? Theme.colors.accent-soft-text : Theme.colors.muted;
+                        }
+                    }
+
+                    if CategoriesData.can-write: InkRowButton {
+                        text: "↑";
+                        enabled: index > 0;
+                        clicked => {
+                            CategoriesData.move(category.id, -1);
+                        }
+                    }
+                    if CategoriesData.can-write: InkRowButton {
+                        text: "↓";
+                        enabled: index < CategoriesData.rows.length - 1;
+                        clicked => {
+                            CategoriesData.move(category.id, 1);
+                        }
+                    }
+                    if CategoriesData.can-write: InkRowButton {
+                        text: @tr("Rename");
+                        clicked => {
+                            CategoriesData.rename(category.id);
+                        }
+                    }
+                    if CategoriesData.can-write: InkRowButton {
+                        text: @tr("Delete");
+                        clicked => {
+                            CategoriesData.delete(category.id);
                         }
                     }
                 }
@@ -112,26 +112,18 @@ export component CategoriesView inherits Rectangle {
 
             ListView {
                 horizontal-stretch: 1;
-                for serie in CategoriesData.series: VerticalLayout {
-                    padding-bottom: 4px;
-                    Rectangle {
-                        border-radius: 8px;
-                        background: Palette.alternate-background;
-                        HorizontalLayout {
-                            padding: 10px;
-                            Text {
-                                text: serie.title;
-                                overflow: elide;
-                                vertical-alignment: center;
-                            }
-                        }
+                for serie in CategoriesData.series: InkRow {
+                    height: 46px;
+                    clickable: true;
+                    label: serie.title;
+                    clicked => {
+                        CategoriesData.open-serie(serie.id);
+                    }
 
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                CategoriesData.open-serie(serie.id);
-                            }
-                        }
+                    InkText {
+                        text: serie.title;
+                        overflow: elide;
+                        vertical-alignment: center;
                     }
                 }
             }
