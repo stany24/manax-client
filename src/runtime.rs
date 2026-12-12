@@ -32,9 +32,10 @@ pub fn detach(future: impl Future<Output = ()> + Send + 'static) {
     drop(runtime().spawn(future));
 }
 
-/// Runs CPU work (decoding, resizing) on the blocking pool.
+/// Runs CPU work (decoding, resizing) on the blocking pool. Awaited from the UI thread too, which is outside the
+/// runtime: the pool is asked of the runtime, not of the current one.
 pub async fn compute<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
-    tokio::task::spawn_blocking(work).await.expect("computation panicked")
+    runtime().spawn_blocking(work).await.expect("computation panicked")
 }
 
 /// Bounds the posters fetched and decoded at once.
@@ -47,4 +48,26 @@ pub fn poster_permits() -> Arc<Semaphore> {
 pub fn page_permits() -> Arc<Semaphore> {
     static PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
     PERMITS.get_or_init(|| Arc::new(Semaphore::new(4))).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    use super::compute;
+
+    #[test]
+    fn compute_is_awaited_outside_the_runtime() {
+        let mut future = pin!(compute(|| 7));
+        let mut context = Context::from_waker(Waker::noop());
+        let value = loop {
+            if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+                break value;
+            }
+            std::thread::yield_now();
+        };
+        assert_eq!(value, 7);
+    }
 }
