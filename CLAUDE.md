@@ -5,9 +5,11 @@ Slint desktop client.
 ## Build
 
 - Dev: `cargo build`, with `../manax-library` beside this repo. On Linux, fontconfig's development files are needed.
-- Release: `packaging/release.sh`, run on the system it targets (Linux, Windows with Git Bash and MSVC, macOS), writes an archive to `dist/`: binary, `.desktop` and icon on Linux, zipped `.exe` (static CRT) on Windows, ad-hoc signed `Manax.app` on macOS. [.forgejo/workflows/release.yml](.forgejo/workflows/release.yml) runs it on the three for `v*` tags.
+- Release: `packaging/release.sh [linux] [windows] [macos]`, run on Linux, writes archives to `dist/`: binary, `.desktop` and icon (Linux), zipped `.exe` with static CRT (Windows), universal `Manax.app` (macOS). Without arguments it builds Linux, Windows, and macOS when `SDKROOT` is set. No CI. Cross builds are never tested on their system.
+  - Windows needs `cargo-xwin` (it downloads Microsoft's SDK), `clang`, `lld`, `llvm`, `cmake`, `7z` and the `x86_64-pc-windows-msvc` target.
+  - macOS needs `cargo-zigbuild`, `zig`, both `*-apple-darwin` targets and `SDKROOT` pointing at a macOS SDK taken from Xcode. `rcodesign`, if installed, signs the bundle ad hoc.
 - No image or codec library of the system may be depended on; Linux still uses the desktop's fontconfig and freetype.
-- Icon: [ui/icon.svg](ui/icon.svg), rendered to `packaging/icon.png` and `packaging/icon.ico` (`magick`).
+- Icon: [ui/icon.svg](ui/icon.svg), rendered to `packaging/icon.png` and `packaging/icon.ico` (`magick`); `packaging/icon.icns` is that PNG in an `ic10` entry.
 
 - UI: [ui/](ui/), compiled by [build.rs](build.rs). Slint 1.19: scroll properties are `content-*` (not `viewport-*`).
 - Language: [src/language.rs](src/language.rs). Texts in English with `@tr` in `ui/` (no default context), French in [translations/fr/LC_MESSAGES/manax-client.po](translations/fr/LC_MESSAGES/manax-client.po), bundled by `build.rs`. Slint starts on the OS language if bundled, else English; picker on the sign-in screen (`slint::select_bundled_translation`), not saved yet. Rust never sets display text: it sets keys (`ErrorCode` names, `ApiError::key`, states like `Loading`) that `Texts.text` in [ui/texts.slint](ui/texts.slint) translates in the views, unknown keys as "Unexpected error". Tests fail on an `ErrorCode` without a text, an untranslated `@tr` or an unused translation; keep `.po` entries one line each.
