@@ -138,6 +138,12 @@ component MenuIcon inherits Rectangle {
     }
 }
 
+/// A button of an `InkRow`, lower than the row.
+export component InkRowButton inherits InkButton {
+    control-height: 32px;
+    max-height: 32px;
+}
+
 /// A one-line text field, with an `icon` in front of it when given; as the std `LineEdit`, with its context menu, a
 /// button to clear it and, for a password, one to show it.
 export component InkField inherits Rectangle {
@@ -1090,11 +1096,6 @@ export component InkRow inherits Rectangle {
 
     background: root.selected ? Theme.colors.accent-soft : root.clickable && touch.has-hover ? Theme.colors.surface : transparent;
     border-radius: root.selected ? Theme.radius-small : 0px;
-    accessible-role: root.clickable ? button : none;
-    accessible-label: root.label;
-    accessible-action-default => {
-        root.clicked();
-    }
 
     Rectangle {
         y: parent.height - self.height;
@@ -1110,8 +1111,32 @@ export component InkRow inherits Rectangle {
         }
     }
 
+    // What assistive technologies see of a clickable row; its own buttons stay apart.
+    if root.clickable: Rectangle {
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+
+    // Declared before the buttons of the row: Tab reaches the row first.
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        enabled: root.clickable;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
     // Over the row: a button of the row takes its own clicks.
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: 8px;
         padding-right: 8px;
         padding-top: 8px;
@@ -1124,19 +1149,6 @@ export component InkRow inherits Rectangle {
         border-width: 1px;
         border-color: Theme.colors.accent;
         border-radius: Theme.radius-small;
-    }
-
-    focus := FocusScope {
-        x: 0px;
-        width: 0px;
-        enabled: root.clickable;
-        key-pressed(event) => {
-            if event.text == Key.Space || event.text == Key.Return {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
     }
 }
 
