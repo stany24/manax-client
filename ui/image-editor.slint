@@ -1,4 +1,6 @@
-import { Button, LineEdit, ScrollView, SpinBox } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { InkButton, InkChoice, InkDialog, InkField, InkHeading, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 
 export struct EditorEntry {
     name: string,
@@ -87,24 +89,27 @@ export global EditorData {
     callback key(string, bool, bool) -> bool;
 }
 
-component Title inherits Text {
-    font-size: 18px;
-    font-weight: 600;
+component Hint inherits InkMuted {
+    wrap: word-wrap;
+    font-size: Theme.font-size-small;
 }
 
-component Hint inherits Text {
-    wrap: word-wrap;
-    opacity: 0.7;
-    font-size: 12px;
+/// A number that follows the editor again after the user changed it.
+component Size inherits InkSpinBox {
+    in property <int> source;
+    value: self.source;
+    changed source => {
+        self.value = self.source;
+    }
 }
 
 component Swatch inherits Rectangle {
     callback clicked();
     width: 28px;
     height: 28px;
-    border-radius: 4px;
+    border-radius: Theme.radius-small;
     border-width: 1px;
-    border-color: gray;
+    border-color: Theme.colors.muted;
 
     TouchArea {
         mouse-cursor: pointer;
@@ -118,7 +123,7 @@ component Swatch inherits Rectangle {
 component Frame inherits Rectangle {
     in property <length> radius;
     border-width: 1px;
-    border-color: white;
+    border-color: Theme.image-frame-light;
     border-radius: root.radius;
 
     Rectangle {
@@ -127,7 +132,7 @@ component Frame inherits Rectangle {
         width: parent.width - 2px;
         height: parent.height - 2px;
         border-width: 1px;
-        border-color: black;
+        border-color: Theme.image-frame-dark;
         border-radius: root.radius;
     }
 }
@@ -139,7 +144,7 @@ component Canvas inherits Rectangle {
 
     callback pressed();
     clip: true;
-    background: #8881;
+    background: Theme.colors.surface;
 
     init => {
         EditorData.view-width = self.width;
@@ -173,7 +178,7 @@ component Canvas inherits Rectangle {
         width: EditorData.image-width * EditorData.zoom * 1px;
         height: EditorData.image-height * EditorData.zoom * 1px;
         border-width: 1px;
-        border-color: gray;
+        border-color: Theme.colors.muted;
     }
 
     // What the crop leaves out.
@@ -182,28 +187,28 @@ component Canvas inherits Rectangle {
         y: EditorData.origin-y;
         width: EditorData.image-width * EditorData.zoom * 1px;
         height: EditorData.selection-y - EditorData.origin-y;
-        background: #00000096;
+        background: Theme.image-shade;
     }
     if EditorData.has-crop: Rectangle {
         x: EditorData.origin-x;
         y: EditorData.selection-y + EditorData.selection-height;
         width: EditorData.image-width * EditorData.zoom * 1px;
         height: max(0px, EditorData.origin-y + EditorData.image-height * EditorData.zoom * 1px - self.y);
-        background: #00000096;
+        background: Theme.image-shade;
     }
     if EditorData.has-crop: Rectangle {
         x: EditorData.origin-x;
         y: EditorData.selection-y;
         width: EditorData.selection-x - EditorData.origin-x;
         height: EditorData.selection-height;
-        background: #00000096;
+        background: Theme.image-shade;
     }
     if EditorData.has-crop: Rectangle {
         x: EditorData.selection-x + EditorData.selection-width;
         y: EditorData.selection-y;
         width: max(0px, EditorData.origin-x + EditorData.image-width * EditorData.zoom * 1px - self.x);
         height: EditorData.selection-height;
-        background: #00000096;
+        background: Theme.image-shade;
     }
     if EditorData.has-crop: Frame {
         x: EditorData.selection-x;
@@ -217,9 +222,9 @@ component Canvas inherits Rectangle {
         y: EditorData.removed-y;
         width: EditorData.image-width * EditorData.zoom * 1px;
         height: EditorData.removed-height;
-        background: #dc282870;
+        background: Theme.image-removal;
         border-width: 1px;
-        border-color: white;
+        border-color: Theme.image-frame-light;
     }
 
     if EditorData.brush-visible: Frame {
@@ -238,7 +243,7 @@ component Canvas inherits Rectangle {
         viewbox-width: self.width / 1px;
         viewbox-height: self.height / 1px;
         commands: EditorData.line;
-        stroke: black;
+        stroke: Theme.image-frame-dark;
         stroke-width: 1px;
     }
 
@@ -268,7 +273,7 @@ component Canvas inherits Rectangle {
         }
     }
 
-    if EditorData.loading: Text {
+    if EditorData.loading: InkText {
         text: @tr("Loading…");
     }
 }
@@ -282,18 +287,67 @@ export component ImageEditorTab inherits FocusScope {
     }
 
     VerticalLayout {
-        spacing: 8px;
+        PageHeader {
+            title: EditorData.name;
+            InkButton {
+                text: "◀";
+                enabled: EditorData.selected > 0;
+                clicked => {
+                    EditorData.previous();
+                    root.focus();
+                }
+            }
+
+            InkButton {
+                text: "▶";
+                enabled: EditorData.selected + 1 < EditorData.entries.length;
+                clicked => {
+                    EditorData.next();
+                    root.focus();
+                }
+            }
+
+            InkButton {
+                text: @tr("Undo");
+                enabled: EditorData.can-undo;
+                clicked => {
+                    EditorData.undo();
+                    root.focus();
+                }
+            }
+
+            InkButton {
+                text: @tr("Redo");
+                enabled: EditorData.can-redo;
+                clicked => {
+                    EditorData.redo();
+                    root.focus();
+                }
+            }
+
+            InkButton {
+                text: @tr("Fit");
+                clicked => {
+                    EditorData.fit();
+                    root.focus();
+                }
+            }
+        }
 
         ScrollView {
             height: 110px;
             HorizontalLayout {
                 alignment: start;
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                padding-top: 8px;
                 spacing: 8px;
                 for entry[index] in EditorData.entries: Rectangle {
                     width: 72px;
                     height: 96px;
                     border-width: index == EditorData.selected ? 2px : 0px;
-                    border-color: #2196f3;
+                    border-color: Theme.colors.accent;
+                    border-radius: Theme.radius-small;
 
                     Image {
                         x: 8px;
@@ -304,11 +358,11 @@ export component ImageEditorTab inherits FocusScope {
                         image-fit: contain;
                     }
 
-                    Text {
+                    InkText {
                         y: parent.height - 18px;
                         width: parent.width;
                         text: (entry.modified ? "● " : "") + entry.name;
-                        font-size: 10px;
+                        font-size: Theme.font-size-caption;
                         overflow: elide;
                         horizontal-alignment: center;
                     }
@@ -326,29 +380,34 @@ export component ImageEditorTab inherits FocusScope {
 
         HorizontalLayout {
             vertical-stretch: 1;
-            spacing: 12px;
+            padding: Theme.page-padding;
+            padding-top: Theme.spacing;
+            spacing: Theme.spacing-large;
 
             VerticalLayout {
-                width: 260px;
+                min-width: 180px;
+                preferred-width: 260px;
+                max-width: 260px;
                 spacing: 8px;
-                Title {
+                InkHeading {
                     text: @tr("Tools");
                 }
 
                 HorizontalLayout {
+                    alignment: start;
                     spacing: 4px;
-                    Button {
+                    InkChoice {
                         text: @tr("Pencil");
-                        primary: !EditorData.crop-tool;
+                        selected: !EditorData.crop-tool;
                         clicked => {
                             EditorData.select-tool(false);
                             root.focus();
                         }
                     }
 
-                    Button {
+                    InkChoice {
                         text: @tr("Crop");
-                        primary: EditorData.crop-tool;
+                        selected: EditorData.crop-tool;
                         clicked => {
                             EditorData.select-tool(true);
                             root.focus();
@@ -365,19 +424,20 @@ export component ImageEditorTab inherits FocusScope {
                         if !EditorData.crop-tool: VerticalLayout {
                             spacing: 8px;
                             HorizontalLayout {
+                                alignment: start;
                                 spacing: 4px;
-                                Button {
+                                InkChoice {
                                     text: @tr("Circle");
-                                    primary: !EditorData.rectangle;
+                                    selected: !EditorData.rectangle;
                                     clicked => {
                                         EditorData.set-rectangle(false);
                                         root.focus();
                                     }
                                 }
 
-                                Button {
+                                InkChoice {
                                     text: @tr("Rectangle");
-                                    primary: EditorData.rectangle;
+                                    selected: EditorData.rectangle;
                                     clicked => {
                                         EditorData.set-rectangle(true);
                                         root.focus();
@@ -385,29 +445,31 @@ export component ImageEditorTab inherits FocusScope {
                                 }
                             }
 
-                            Text {
+                            InkText {
                                 text: EditorData.rectangle ? @tr("Width and height") : @tr("Size");
                             }
 
-                            SpinBox {
+                            Size {
                                 minimum: 1;
                                 maximum: 10000;
-                                value: EditorData.pencil-size;
+                                label: @tr("Size");
+                                source: EditorData.pencil-size;
                                 edited(value) => {
                                     EditorData.set-pencil-size(value, EditorData.pencil-height);
                                 }
                             }
 
-                            if EditorData.rectangle: SpinBox {
+                            if EditorData.rectangle: Size {
                                 minimum: 1;
                                 maximum: 10000;
-                                value: EditorData.pencil-height;
+                                label: @tr("Width and height");
+                                source: EditorData.pencil-height;
                                 edited(value) => {
                                     EditorData.set-pencil-size(EditorData.pencil-size, value);
                                 }
                             }
 
-                            Text {
+                            InkText {
                                 text: @tr("Color");
                             }
 
@@ -419,7 +481,8 @@ export component ImageEditorTab inherits FocusScope {
                                     height: 28px;
                                     background: EditorData.color;
                                     border-width: 2px;
-                                    border-color: #2196f3;
+                                    border-color: Theme.colors.accent;
+                                    border-radius: Theme.radius-small;
                                 }
 
                                 Swatch {
@@ -437,7 +500,8 @@ export component ImageEditorTab inherits FocusScope {
                                 }
                             }
 
-                            LineEdit {
+                            InkField {
+                                label: @tr("Color");
                                 text: EditorData.color-hex;
                                 accepted(text) => {
                                     EditorData.set-color-hex(text);
@@ -458,49 +522,53 @@ export component ImageEditorTab inherits FocusScope {
 
                             if EditorData.has-crop: VerticalLayout {
                                 spacing: 8px;
-                                Text {
+                                InkText {
                                     text: @tr("Position");
                                 }
 
-                                SpinBox {
+                                Size {
                                     maximum: EditorData.image-width;
-                                    value: EditorData.crop-x;
+                                    label: @tr("Position");
+                                    source: EditorData.crop-x;
                                     edited(value) => {
                                         EditorData.set-crop(value, EditorData.crop-y, EditorData.crop-width, EditorData.crop-height);
                                     }
                                 }
 
-                                SpinBox {
+                                Size {
                                     maximum: EditorData.image-height;
-                                    value: EditorData.crop-y;
+                                    label: @tr("Position");
+                                    source: EditorData.crop-y;
                                     edited(value) => {
                                         EditorData.set-crop(EditorData.crop-x, value, EditorData.crop-width, EditorData.crop-height);
                                     }
                                 }
 
-                                Text {
+                                InkText {
                                     text: @tr("Size");
                                 }
 
-                                SpinBox {
+                                Size {
                                     minimum: 1;
                                     maximum: EditorData.image-width;
-                                    value: EditorData.crop-width;
+                                    label: @tr("Size");
+                                    source: EditorData.crop-width;
                                     edited(value) => {
                                         EditorData.set-crop(EditorData.crop-x, EditorData.crop-y, value, EditorData.crop-height);
                                     }
                                 }
 
-                                SpinBox {
+                                Size {
                                     minimum: 1;
                                     maximum: EditorData.image-height;
-                                    value: EditorData.crop-height;
+                                    label: @tr("Size");
+                                    source: EditorData.crop-height;
                                     edited(value) => {
                                         EditorData.set-crop(EditorData.crop-x, EditorData.crop-y, EditorData.crop-width, value);
                                     }
                                 }
 
-                                Button {
+                                InkButton {
                                     text: @tr("Crop");
                                     clicked => {
                                         EditorData.commit-crop();
@@ -508,7 +576,7 @@ export component ImageEditorTab inherits FocusScope {
                                     }
                                 }
 
-                                Button {
+                                InkButton {
                                     text: @tr("Cancel");
                                     clicked => {
                                         EditorData.cancel-crop();
@@ -520,7 +588,7 @@ export component ImageEditorTab inherits FocusScope {
                     }
                 }
 
-                Button {
+                InkButton {
                     text: @tr("Save");
                     enabled: EditorData.modified;
                     clicked => {
@@ -529,7 +597,7 @@ export component ImageEditorTab inherits FocusScope {
                     }
                 }
 
-                Button {
+                InkButton {
                     text: @tr("Save all");
                     clicked => {
                         EditorData.save-all();
@@ -537,7 +605,7 @@ export component ImageEditorTab inherits FocusScope {
                     }
                 }
 
-                Button {
+                InkButton {
                     text: @tr("Back");
                     clicked => {
                         EditorData.back();
@@ -549,59 +617,6 @@ export component ImageEditorTab inherits FocusScope {
                 horizontal-stretch: 1;
                 spacing: 8px;
 
-                HorizontalLayout {
-                    spacing: 4px;
-                    Title {
-                        text: EditorData.name;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-
-                    Button {
-                        text: "◀";
-                        enabled: EditorData.selected > 0;
-                        clicked => {
-                            EditorData.previous();
-                            root.focus();
-                        }
-                    }
-
-                    Button {
-                        text: "▶";
-                        enabled: EditorData.selected + 1 < EditorData.entries.length;
-                        clicked => {
-                            EditorData.next();
-                            root.focus();
-                        }
-                    }
-
-                    Button {
-                        text: @tr("Undo");
-                        enabled: EditorData.can-undo;
-                        clicked => {
-                            EditorData.undo();
-                            root.focus();
-                        }
-                    }
-
-                    Button {
-                        text: @tr("Redo");
-                        enabled: EditorData.can-redo;
-                        clicked => {
-                            EditorData.redo();
-                            root.focus();
-                        }
-                    }
-
-                    Button {
-                        text: @tr("Fit");
-                        clicked => {
-                            EditorData.fit();
-                            root.focus();
-                        }
-                    }
-                }
-
                 Canvas {
                     vertical-stretch: 1;
                     pressed => {
@@ -612,48 +627,32 @@ export component ImageEditorTab inherits FocusScope {
         }
     }
 
-    if EditorData.confirm-back: Rectangle {
-        background: #000000a0;
-        TouchArea { }
+    if EditorData.confirm-back: InkDialog {
+        title: @tr("Some images are not saved.");
+        card-width: 420px;
 
-        Rectangle {
-            width: 420px;
-            height: question.preferred-height;
-            background: #333;
-            border-radius: 8px;
-
-            question := VerticalLayout {
-                padding: 16px;
-                spacing: 12px;
-                Text {
-                    text: @tr("Some images are not saved.");
-                    color: white;
-                    wrap: word-wrap;
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            InkButton {
+                text: @tr("Save all");
+                primary: true;
+                clicked => {
+                    EditorData.answer-back(0);
                 }
+            }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    Button {
-                        text: @tr("Save all");
-                        primary: true;
-                        clicked => {
-                            EditorData.answer-back(0);
-                        }
-                    }
+            InkButton {
+                text: @tr("Discard");
+                clicked => {
+                    EditorData.answer-back(1);
+                }
+            }
 
-                    Button {
-                        text: @tr("Discard");
-                        clicked => {
-                            EditorData.answer-back(1);
-                        }
-                    }
-
-                    Button {
-                        text: @tr("Cancel");
-                        clicked => {
-                            EditorData.answer-back(2);
-                        }
-                    }
+            InkButton {
+                text: @tr("Cancel");
+                clicked => {
+                    EditorData.answer-back(2);
                 }
             }
         }
