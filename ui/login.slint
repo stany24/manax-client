@@ -9,9 +9,12 @@ export component LoginView inherits Rectangle {
     // A key of `Texts`.
     in property <string> error;
     in property <bool> busy;
+    // The address is asked alone first; `connected` once the server at it answered.
+    in-out property <bool> connected;
     // The form makes the owner of a new server instead of signing in.
-    in-out property <bool> claiming;
+    in property <bool> claiming;
     in-out property <string> confirmation;
+    callback connect();
     callback login();
     callback claim();
     property <bool> mismatch: root.confirmation != "" && root.password != root.confirmation;
@@ -42,17 +45,41 @@ export component LoginView inherits Rectangle {
                     horizontal-alignment: center;
                 }
 
-                LineEdit {
+                if !root.connected: LineEdit {
                     placeholder-text: @tr("Server address");
                     text <=> root.address;
+                    enabled: !root.busy;
+                    accepted => {
+                        root.connect();
+                    }
                 }
 
-                LineEdit {
+                if !root.connected: Button {
+                    text: root.busy ? @tr("Connecting…") : @tr("Continue");
+                    enabled: !root.busy && root.address != "";
+                    primary: true;
+                    clicked => {
+                        root.connect();
+                    }
+                }
+
+                if root.connected: Text {
+                    text: root.address;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.connected && root.claiming: Text {
+                    text: @tr("This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
+                    wrap: word-wrap;
+                }
+
+                if root.connected: LineEdit {
                     placeholder-text: @tr("Username");
                     text <=> root.username;
                 }
 
-                LineEdit {
+                if root.connected: LineEdit {
                     placeholder-text: @tr("Password");
                     input-type: InputType.password;
                     text <=> root.password;
@@ -61,7 +88,7 @@ export component LoginView inherits Rectangle {
                     }
                 }
 
-                if root.claiming: LineEdit {
+                if root.connected && root.claiming: LineEdit {
                     placeholder-text: @tr("Confirm the password");
                     input-type: InputType.password;
                     text <=> root.confirmation;
@@ -70,22 +97,17 @@ export component LoginView inherits Rectangle {
                     }
                 }
 
-                if root.claiming: Text {
-                    text: @tr("You will own this server. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
-                    wrap: word-wrap;
-                }
-
-                if root.claiming && root.mismatch: Text {
+                if root.connected && root.claiming && root.mismatch: Text {
                     text: @tr("The passwords do not match.");
                     color: #e5484d;
                 }
 
-                CheckBox {
+                if root.connected: CheckBox {
                     text: @tr("Remember me");
                     checked <=> root.remember;
                 }
 
-                Button {
+                if root.connected: Button {
                     text: root.busy ? @tr("Signing in…") : root.claiming ? @tr("Claim the server") : @tr("Sign in");
                     enabled: !root.busy && (!root.claiming || root.can-claim);
                     primary: true;
@@ -94,11 +116,12 @@ export component LoginView inherits Rectangle {
                     }
                 }
 
-                Button {
-                    text: root.claiming ? @tr("Back to sign-in") : @tr("New server? Claim it");
+                if root.connected: Button {
+                    text: @tr("Change server");
                     enabled: !root.busy;
                     clicked => {
-                        root.claiming = !root.claiming;
+                        root.connected = false;
+                        root.password = "";
                         root.confirmation = "";
                     }
                 }

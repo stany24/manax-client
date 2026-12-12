@@ -1848,17 +1848,8 @@ msgstr "{} séries"
 msgid "Confirm the password"
 msgstr "Confirmer le mot de passe"
 
-msgid "You will own this server. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
-msgstr "Vous serez propriétaire de ce serveur. Mot de passe : au moins 14 caractères, dont une majuscule, une minuscule et un chiffre ou un symbole."
-
 msgid "Claim the server"
 msgstr "Revendiquer le serveur"
-
-msgid "Back to sign-in"
-msgstr "Retour à la connexion"
-
-msgid "New server? Claim it"
-msgstr "Nouveau serveur ? Revendiquez-le"
 
 msgid "Create your first save point"
 msgstr "Créez votre premier point de sauvegarde"
@@ -1877,3 +1868,15 @@ msgstr "Créer le point de sauvegarde"
 
 msgid "Skip for now"
 msgstr "Plus tard"
+
+msgid "Connecting…"
+msgstr "Connexion…"
+
+msgid "Continue"
+msgstr "Continuer"
+
+msgid "Change server"
+msgstr "Changer de serveur"
+
+msgid "This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Ce serveur n'a pas encore de propriétaire. Créez votre compte pour le revendiquer. Mot de passe : au moins 14 caractères, dont une majuscule, une minuscule et un chiffre ou un symbole."

@@ -180,10 +180,12 @@ export component AppWindow inherits Window {
     in-out property <bool> remember;
     in property <string> login-error;
     in property <bool> login-busy;
+    in-out property <bool> server-connected;
     in-out property <bool> claiming;
     in-out property <string> password-confirmation;
     callback login();
     callback claim();
+    callback connect();
     callback select-language(string);
     callback sign-out();
     callback sign-out-everywhere();
@@ -264,13 +266,17 @@ export component AppWindow inherits Window {
                 remember <=> root.remember;
                 error: root.login-error;
                 busy: root.login-busy;
-                claiming <=> root.claiming;
+                connected <=> root.server-connected;
+                claiming: root.claiming;
                 confirmation <=> root.password-confirmation;
                 login => {
                     root.login();
                 }
                 claim => {
                     root.claim();
+                }
+                connect => {
+                    root.connect();
                 }
                 select-language(code) => {
                     root.select-language(code);

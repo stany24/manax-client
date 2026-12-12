@@ -3,6 +3,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::user::{UserDto, UserRole};
 use slint::ComponentHandle;
@@ -156,6 +157,12 @@ pub fn wire(app: &Rc<App>, window: &AppWindow) {
         }
     });
     let weak = Rc::downgrade(app);
+    window.on_connect(move || {
+        if let Some(app) = weak.upgrade() {
+            connect(&app, "");
+        }
+    });
+    let weak = Rc::downgrade(app);
     window.on_sign_out(move || {
         if let Some(app) = weak.upgrade() {
             sign_out(&app, false);
@@ -181,6 +188,9 @@ pub fn start(app: &Rc<App>) {
     window.set_username(values.username.as_str().into());
     window.set_remember(!values.refresh_token.is_empty());
     if values.refresh_token.is_empty() {
+        if !values.address.is_empty() {
+            connect(app, "");
+        }
         return;
     }
     let api = match ManaxApi::new(&values.address) {
@@ -210,7 +220,7 @@ pub fn start(app: &Rc<App>) {
                 if error.is_authentication_lost() {
                     // Resuming it on the next start would fail too.
                     login_store::forget_session(&login_store::login_file(), Some(&values.refresh_token));
-                    window.set_login_error(SESSION_EXPIRED.into());
+                    connect(&app, SESSION_EXPIRED);
                 } else {
                     // Kept: the server may be back on the next start.
                     window.set_login_error(error_key(&error).into());
@@ -261,6 +271,7 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, re
     window.set_password(Default::default());
     window.set_password_confirmation(Default::default());
     window.set_claiming(false);
+    window.set_server_connected(true);
     sidebar::load_permissions(app);
     store::listen(app, &api);
     app.open_page(Page::Browse(BrowsePage::new(app)));
@@ -296,6 +307,39 @@ fn remember_session(api: &ManaxApi) {
                     return;
                 }
             }
+        }
+    });
+}
+
+/// Asks the server at the typed address whether it can be claimed, then shows the form that fits, with `reason`.
+fn connect(app: &Rc<App>, reason: &'static str) {
+    let window = app.window();
+    if window.get_login_busy() {
+        return;
+    }
+    let api = match ManaxApi::new(&window.get_address()) {
+        Ok(api) => api,
+        Err(error) => {
+            window.set_login_error(error_key(&error).into());
+            return;
+        }
+    };
+    window.set_login_busy(true);
+    window.set_login_error(Default::default());
+
+    let app = app.clone();
+    App::spawn(async move {
+        let result = background(async move { api.can_claim().await }).await;
+        let window = app.window();
+        window.set_login_busy(false);
+        match result {
+            Ok(claimable) => {
+                // The C# server does not tell; signing in claims it anyway.
+                window.set_claiming(claimable.unwrap_or(false));
+                window.set_server_connected(true);
+                window.set_login_error(reason.into());
+            }
+            Err(error) => window.set_login_error(error_key(&error).into()),
         }
     });
 }
@@ -340,7 +384,13 @@ fn login(app: &Rc<App>, claim: bool) {
                 tracing::info!(user = user.id, "signed in");
                 signed_in(&app, api, &address, user, window.get_remember());
             }
-            Err(error) => window.set_login_error(error_key(&error).into()),
+            Err(error) => {
+                // Someone else claimed it since it was asked.
+                if error.code() == Some(ErrorCode::ServerAlreadyClaimed) {
+                    window.set_claiming(false);
+                }
+                window.set_login_error(error_key(&error).into());
+            }
         }
     });
 }
