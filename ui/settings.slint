@@ -1,6 +1,9 @@
-import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { UploadSettingsView } from "upload.slint";
+import { Section, Sections } from "types.slint";
+import { InkButton, InkCard, InkError, InkField, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 
 /// The password form of the signed-in user.
 export global AccountData {
@@ -19,11 +22,12 @@ component PasswordField inherits VerticalLayout {
     in-out property <string> text <=> edit.text;
 
     spacing: 4px;
-    Text {
+    InkText {
         text: root.label;
     }
 
-    edit := LineEdit {
+    edit := InkField {
+        label: root.label;
         input-type: InputType.password;
         accepted => {
             AccountData.change();
@@ -36,63 +40,67 @@ export component SettingsView inherits Rectangle {
     in property <bool> upload;
     property <bool> mismatch: AccountData.confirmation != "" && AccountData.password != AccountData.confirmation;
 
-    ScrollView {
-        VerticalLayout {
-            padding: 16px;
-            spacing: 32px;
-            alignment: start;
+    VerticalLayout {
+        PageHeader {
+            title: Sections.label(Section.app-settings);
+        }
 
-            HorizontalLayout {
+        scroll := ScrollView {
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                x: 0px;
+                width: min(720px + 2 * Theme.page-padding, scroll.visible-width);
+                padding: Theme.page-padding;
+                padding-top: Theme.spacing-large;
+                spacing: Theme.spacing-large;
                 alignment: start;
-                VerticalLayout {
-                    width: 360px;
-                    spacing: 8px;
-                    Text {
-                        text: @tr("Change password");
-                        font-size: 18px;
-                        font-weight: 600;
-                    }
 
-                    PasswordField {
-                        label: @tr("Current password");
-                        text <=> AccountData.current;
-                    }
+                InkCard {
+                    title: @tr("Change password");
+                    HorizontalLayout {
+                        alignment: start;
+                        VerticalLayout {
+                            width: 360px;
+                            spacing: 8px;
+                            PasswordField {
+                                label: @tr("Current password");
+                                text <=> AccountData.current;
+                            }
 
-                    PasswordField {
-                        label: @tr("New password");
-                        text <=> AccountData.password;
-                    }
+                            PasswordField {
+                                label: @tr("New password");
+                                text <=> AccountData.password;
+                            }
 
-                    PasswordField {
-                        label: @tr("Confirm the new password");
-                        text <=> AccountData.confirmation;
-                    }
+                            PasswordField {
+                                label: @tr("Confirm the new password");
+                                text <=> AccountData.confirmation;
+                            }
 
-                    if root.mismatch: Text {
-                        text: @tr("The passwords do not match.");
-                        color: #e53935;
-                    }
-                    if AccountData.status != "": Text {
-                        text: Texts.text(AccountData.status);
-                        color: AccountData.failed ? #e53935 : #43a047;
-                        wrap: word-wrap;
-                    }
+                            if root.mismatch: InkError {
+                                text: @tr("The passwords do not match.");
+                            }
+                            if AccountData.status != "": InkText {
+                                text: Texts.text(AccountData.status);
+                                color: AccountData.failed ? Theme.colors.danger : Theme.colors.success;
+                                wrap: word-wrap;
+                            }
 
-                    Button {
-                        text: @tr("Change password");
-                        primary: true;
-                        enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
-                        clicked => {
-                            AccountData.change();
+                            InkButton {
+                                text: @tr("Change password");
+                                primary: true;
+                                enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
+                                clicked => {
+                                    AccountData.change();
+                                }
+                            }
                         }
                     }
                 }
-            }
-    
-            if root.upload: HorizontalLayout {
-                alignment: start;
-                UploadSettingsView {
-                    width: 480px;
+
+                if root.upload: InkCard {
+                    title: @tr("Upload");
+                    UploadSettingsView { }
                 }
             }
         }

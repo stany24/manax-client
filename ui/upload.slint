@@ -2,6 +2,8 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, ProgressIndicator, Scro
 import { Texts } from "texts.slint";
 import { ManualCleanupTab } from "manual-cleanup.slint";
 import { ImageEditorTab } from "image-editor.slint";
+import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkHeading, InkMuted, InkProgress, InkSpinBox, InkText } from "ink.slint";
+import { Theme } from "theme.slint";
 
 export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor, auto-upload }
 
@@ -99,15 +101,11 @@ export global UploadSettingsData {
     callback save();
 }
 
-component Title inherits Text {
-    font-size: 18px;
-    font-weight: 600;
-}
+component Title inherits InkHeading { }
 
-component Description inherits Text {
+component Description inherits InkMuted {
     wrap: word-wrap;
-    opacity: 0.8;
-    font-size: 12px;
+    font-size: Theme.font-size-small;
 }
 
 component FetchTab inherits VerticalLayout {
@@ -374,19 +372,19 @@ component ShortcutPicker inherits VerticalLayout {
     }
 
     spacing: 4px;
-    Text {
+    InkText {
         text: root.label;
     }
 
     HorizontalLayout {
         spacing: 8px;
-        Text {
+        InkText {
             text: root.shortcut.button != "" ? Texts.text(root.shortcut.button) : root.shortcut.key;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
 
-        if !root.capturing: Button {
+        if !root.capturing: InkButton {
             text: @tr("Change");
             clicked => {
                 root.capturing = true;
@@ -414,11 +412,14 @@ component ShortcutPicker inherits VerticalLayout {
 
             if root.capturing: Rectangle {
                 border-width: 1px;
-                border-color: #8888;
-                border-radius: 4px;
+                border-color: Theme.colors.accent;
+                border-radius: Theme.radius-small;
+                background: Theme.colors.field;
 
-                Text {
+                InkText {
                     text: @tr("Press a key or click here (Escape cancels)");
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
 
                 TouchArea {
@@ -442,7 +443,7 @@ component Number inherits VerticalLayout {
     in-out property <int> value <=> spin.value;
 
     spacing: 4px;
-    Text {
+    InkText {
         text: root.label;
         font-weight: 600;
     }
@@ -451,7 +452,8 @@ component Number inherits VerticalLayout {
         text: root.description;
     }
 
-    spin := SpinBox {
+    spin := InkSpinBox {
+        label: root.label;
         minimum: root.minimum;
         maximum: root.maximum;
         edited => {
@@ -461,15 +463,11 @@ component Number inherits VerticalLayout {
 }
 
 export component UploadSettingsView inherits VerticalLayout {
-    spacing: 16px;
-
-    Title {
-        text: @tr("Upload");
-    }
+    spacing: 20px;
 
     VerticalLayout {
         spacing: 8px;
-        Text {
+        InkText {
             text: @tr("Source folders");
             font-weight: 600;
         }
@@ -480,14 +478,14 @@ export component UploadSettingsView inherits VerticalLayout {
 
         for source[index] in UploadSettingsData.sources: HorizontalLayout {
             spacing: 8px;
-            Text {
+            InkText {
                 text: source;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
             }
 
-            Button {
+            InkButton {
                 text: @tr("Remove");
                 clicked => {
                     UploadSettingsData.remove-source(index);
@@ -495,7 +493,7 @@ export component UploadSettingsView inherits VerticalLayout {
             }
         }
 
-        Button {
+        InkButton {
             text: @tr("Add a source");
             clicked => {
                 UploadSettingsData.add-sources();
@@ -505,7 +503,7 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 8px;
-        Text {
+        InkText {
             text: @tr("Processing folder");
             font-weight: 600;
         }
@@ -516,14 +514,14 @@ export component UploadSettingsView inherits VerticalLayout {
 
         HorizontalLayout {
             spacing: 8px;
-            Text {
+            InkText {
                 text: UploadSettingsData.processing-folder != "" ? UploadSettingsData.processing-folder : @tr("No folder selected");
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
             }
 
-            Button {
+            InkButton {
                 text: @tr("Browse...");
                 clicked => {
                     UploadSettingsData.pick-processing-folder();
@@ -540,7 +538,7 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 8px;
-        Text {
+        InkText {
             text: @tr("Formats to delete");
             font-weight: 600;
         }
@@ -551,13 +549,13 @@ export component UploadSettingsView inherits VerticalLayout {
 
         for format[index] in UploadSettingsData.formats: HorizontalLayout {
             spacing: 8px;
-            Text {
+            InkText {
                 text: format;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
 
-            Button {
+            InkButton {
                 text: @tr("Remove");
                 clicked => {
                     UploadSettingsData.remove-format(index);
@@ -567,15 +565,16 @@ export component UploadSettingsView inherits VerticalLayout {
 
         HorizontalLayout {
             spacing: 8px;
-            format-input := LineEdit {
-                placeholder-text: @tr("Extension, e.g. gif");
+            format-input := InkField {
+                label: @tr("Extension, e.g. gif");
+                placeholder: @tr("Extension, e.g. gif");
                 accepted(text) => {
                     UploadSettingsData.add-format(text);
                     self.text = "";
                 }
             }
 
-            Button {
+            InkButton {
                 text: @tr("Add");
                 clicked => {
                     UploadSettingsData.add-format(format-input.text);
@@ -587,7 +586,7 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 4px;
-        Text {
+        InkText {
             text: @tr("Manual cleanup zoom");
             font-weight: 600;
         }
@@ -596,7 +595,8 @@ export component UploadSettingsView inherits VerticalLayout {
             text: @tr("The zoom the manual cleanup opens with: a number of images per row, or the width the images should be close to.");
         }
 
-        ComboBox {
+        InkComboBox {
+            label: @tr("Manual cleanup zoom");
             model: [@tr("Images per row"), @tr("Image width")];
             current-index <=> UploadSettingsData.zoom-mode;
             selected => {
@@ -604,7 +604,8 @@ export component UploadSettingsView inherits VerticalLayout {
             }
         }
 
-        if UploadSettingsData.zoom-mode == 0: SpinBox {
+        if UploadSettingsData.zoom-mode == 0: InkSpinBox {
+            label: @tr("Images per row");
             minimum: 1;
             maximum: 20;
             value <=> UploadSettingsData.zoom-columns;
@@ -612,7 +613,8 @@ export component UploadSettingsView inherits VerticalLayout {
                 UploadSettingsData.save();
             }
         }
-        if UploadSettingsData.zoom-mode == 1: SpinBox {
+        if UploadSettingsData.zoom-mode == 1: InkSpinBox {
+            label: @tr("Image width");
             minimum: 1;
             maximum: 100000;
             value <=> UploadSettingsData.zoom-width;
@@ -624,7 +626,7 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 8px;
-        Text {
+        InkText {
             text: @tr("Serie links");
             font-weight: 600;
         }
@@ -635,21 +637,21 @@ export component UploadSettingsView inherits VerticalLayout {
 
         for link in UploadSettingsData.links: HorizontalLayout {
             spacing: 8px;
-            Text {
+            InkText {
                 text: link.directory + " : " + link.title;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
             }
 
-            Button {
+            InkButton {
                 text: @tr("Change");
                 clicked => {
                     UploadSettingsData.change-link(link.directory, link.serie-id);
                 }
             }
 
-            Button {
+            InkButton {
                 text: @tr("Remove");
                 clicked => {
                     UploadSettingsData.remove-link(link.directory);
@@ -665,7 +667,7 @@ export component UploadSettingsView inherits VerticalLayout {
         value <=> UploadSettingsData.scroll-step;
     }
 
-    CheckBox {
+    InkCheckBox {
         text: @tr("Show the merge button on the images of the manual cleanup");
         checked <=> UploadSettingsData.show-merge-button;
         toggled => {
@@ -675,7 +677,7 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 8px;
-        Text {
+        InkText {
             text: @tr("Manual cleanup shortcuts");
             font-weight: 600;
         }
