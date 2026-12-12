@@ -169,6 +169,7 @@ export {
 export component AppWindow inherits Window {
     title: "Manax";
     icon: @image-url("icon.svg");
+    default-font-family: Theme.body-font;
     preferred-width: 1200px;
     preferred-height: 800px;
 
@@ -176,6 +177,10 @@ export component AppWindow inherits Window {
 
     in property <Section> section;
     in property <SidebarAccess> sidebar-access;
+    // The signed-in user, shown at the bottom of the sidebar; a `UserRole` number.
+    in property <string> account-name;
+    in property <string> account-initial;
+    in property <int> account-role;
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
     callback go-back();
@@ -242,6 +247,9 @@ export component AppWindow inherits Window {
         if root.sidebar-visible: Sidebar {
             selected: root.section;
             access: root.sidebar-access;
+            username: root.account-name;
+            initial: root.account-initial;
+            role: root.account-role;
             can-go-back: root.can-go-back;
             can-go-forward: root.can-go-forward;
             go-back => {

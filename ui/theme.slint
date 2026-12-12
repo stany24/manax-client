@@ -1,4 +1,7 @@
 import { Palette } from "std-widgets.slint";
+// The style's fonts (SIL Open Font License, texts beside them), compiled in.
+import "fonts/Inter.ttf";
+import "fonts/SpaceGrotesk.ttf";
 
 /// Which colours the theme uses: the system's scheme, or one chosen.
 export enum ThemeMode { system, dark, light }
@@ -78,12 +81,14 @@ export global Theme {
     out property <length> control-height: 36px;
 
     /// Section headings of the sidebar.
-    out property <length> font-size-caption: 11px;
+    out property <length> font-size-caption: 10px;
     out property <length> font-size-small: 12px;
     out property <length> font-size: 13px;
+    out property <length> font-size-large: 14px;
     out property <length> font-size-section: 18px;
     out property <length> font-size-title: 34px;
-    /// Empty: the system's font, until the style's fonts are bundled.
-    out property <string> heading-font: "";
-    out property <string> body-font: "";
+    out property <string> heading-font: "Space Grotesk";
+    out property <string> body-font: "Inter";
+    /// Under the covers that stand out of the page.
+    out property <color> shadow: #00000080;
 }

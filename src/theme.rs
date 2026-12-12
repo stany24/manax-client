@@ -170,8 +170,9 @@ struct AccentColors {
 
 fn accent_colors(base: &Base, dark: bool, accent: Rgb) -> AccentColors {
     let stronger = if dark { Rgb::WHITE } else { Rgb::BLACK };
-    // Black or white text over the fill, whichever reads better, the fill itself darkened or lightened if needed.
-    let on_fill = if accent.contrast(Rgb::WHITE) >= accent.contrast(Rgb::BLACK) {
+    // White text over the fill where the accent is dark enough to take it with a little darkening, else dark text; the
+    // fill itself is darkened or lightened if needed.
+    let on_fill = if accent.contrast(Rgb::WHITE) >= 3.0 {
         Rgb::WHITE
     } else {
         ON_LIGHT_FILL

@@ -49,7 +49,12 @@ mod tests {
     fn ui_texts() -> HashSet<Msg> {
         let mut texts = HashSet::new();
         for entry in std::fs::read_dir(Path::new(ROOT).join("ui")).unwrap() {
-            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let path = entry.unwrap().path();
+            // Fonts and icons are in folders of their own.
+            if path.extension().is_none_or(|extension| extension != "slint") {
+                continue;
+            }
+            let source = std::fs::read_to_string(path).unwrap();
             for (_, rest) in source
                 .match_indices("@tr(")
                 .map(|(index, _)| source.split_at(index + 4))

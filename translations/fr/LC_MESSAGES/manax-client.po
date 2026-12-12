@@ -301,14 +301,8 @@ msgstr "Précédent"
 msgid "Next"
 msgstr "Suivant"
 
-msgid "Administration"
-msgstr "Administration"
-
 msgid "Settings"
 msgstr "Paramètres"
-
-msgid "Stats"
-msgstr "Statistiques"
 
 msgid "Sign out"
 msgstr "Se déconnecter"
@@ -1872,3 +1866,12 @@ msgstr "Dossier parent"
 
 msgid "Pick an existing folder of the server, as the server sees it (inside the container with Docker)."
 msgstr "Choisissez un dossier existant du serveur, tel que le serveur le voit (dans le conteneur avec Docker)."
+
+msgid "Manage"
+msgstr "Gestion"
+
+msgid "Admin"
+msgstr "Administrateur"
+
+msgid "Owner"
+msgstr "Propriétaire"

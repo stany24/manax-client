@@ -107,6 +107,12 @@ impl App {
             .map_or(user.role, |other| other.role)
     }
 
+    /// The name of the signed-in user; empty when there is none.
+    pub fn username(&self) -> String {
+        let user = self.user.borrow();
+        user.as_ref().map(|user| user.username.clone()).unwrap_or_default()
+    }
+
     /// Runs a future on the UI thread, so it can touch the state between its awaits.
     pub fn spawn(future: impl Future<Output = ()> + 'static) {
         slint::spawn_local(future).expect("the Slint event loop is not running");

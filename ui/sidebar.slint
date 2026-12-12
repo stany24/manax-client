@@ -8,7 +8,7 @@ component SidebarEntry inherits Rectangle {
     in property <bool> selected;
     callback clicked();
 
-    height: 34px;
+    height: 32px;
     border-radius: Theme.radius-small;
     background: root.selected ? Theme.colors.accent-soft : touch.has-hover ? Theme.colors.control : transparent;
 
@@ -17,7 +17,6 @@ component SidebarEntry inherits Rectangle {
         width: parent.width - 2 * Theme.spacing;
         text: Sections.label(root.section);
         color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.secondary;
-        font-family: Theme.body-font;
         font-size: Theme.font-size;
         font-weight: root.selected ? 600 : 400;
         vertical-alignment: center;
@@ -32,17 +31,117 @@ component SidebarEntry inherits Rectangle {
     }
 }
 
-component SidebarHeading inherits Text {
+component SidebarHeading inherits Rectangle {
     in property <string> label;
 
-    text: root.label.to-uppercase();
-    color: Theme.colors.muted;
-    font-family: Theme.body-font;
-    font-size: Theme.font-size-caption;
-    font-weight: 600;
-    letter-spacing: 1px;
-    height: 32px;
-    vertical-alignment: bottom;
+    height: 34px;
+    Text {
+        x: 10px;
+        y: parent.height - self.height - 6px;
+        text: root.label.to-uppercase();
+        color: Theme.colors.muted;
+        font-size: Theme.font-size-caption;
+        font-weight: 600;
+        letter-spacing: 1.2px;
+    }
+}
+
+/// The signed-in user; opens the menu to sign out.
+component Account inherits Rectangle {
+    in property <string> username;
+    // A `UserRole` number.
+    in property <int> role;
+    callback sign-out();
+    callback sign-out-everywhere();
+
+    height: 40px;
+    border-radius: Theme.radius-small;
+    background: touch.has-hover ? Theme.colors.control : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.colors.accent;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.username;
+    accessible-action-default => {
+        menu.show({ x: 0px, y: 0px });
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: Theme.colors.accent-fill;
+                Text {
+                    text: root.initial;
+                    color: Theme.colors.on-accent;
+                    font-weight: 600;
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.username;
+                color: Theme.colors.foreground;
+                font-size: Theme.font-size;
+                font-weight: 500;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.role == 3 ? @tr("Owner") : root.role == 2 ? @tr("Admin") : @tr("User");
+                color: Theme.colors.muted;
+                font-size: Theme.font-size-caption;
+            }
+        }
+    }
+
+    in property <string> initial;
+
+    menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Sign out");
+                activated => {
+                    root.sign-out();
+                }
+            }
+            MenuItem {
+                title: @tr("Sign out everywhere");
+                activated => {
+                    root.sign-out-everywhere();
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            menu.show({ x: self.mouse-x, y: self.mouse-y });
+        }
+    }
+
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                menu.show({ x: 0px, y: 0px });
+                return accept;
+            }
+            return reject;
+        }
+    }
 }
 
 /// The C# sidebar: history arrows, then the pages the user's permissions open.
@@ -51,6 +150,9 @@ export component Sidebar inherits Rectangle {
     in property <SidebarAccess> access;
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
+    in property <string> username;
+    in property <string> initial;
+    in property <int> role;
     callback go-back();
     callback go-forward();
     callback open-section(Section);
@@ -67,23 +169,41 @@ export component Sidebar inherits Rectangle {
     }
 
     VerticalLayout {
-        padding: Theme.spacing;
-        spacing: 4px;
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 10px;
 
         HorizontalLayout {
-            spacing: 4px;
-            Text {
-                text: "Manax";
-                color: Theme.colors.foreground;
-                font-family: Theme.heading-font;
-                font-size: Theme.font-size-section;
-                font-weight: 700;
-                vertical-alignment: center;
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            HorizontalLayout {
                 horizontal-stretch: 1;
+                alignment: start;
+                Text {
+                    text: "manax";
+                    color: Theme.colors.foreground;
+                    font-family: Theme.heading-font;
+                    font-size: 20px;
+                    font-weight: 700;
+                    letter-spacing: -0.5px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: ".";
+                    color: Theme.colors.accent;
+                    font-family: Theme.heading-font;
+                    font-size: 20px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
             }
 
             InkButton {
-                text: "←";
+                icon: @image-url("icons/chevron-left.svg");
+                label: "←";
                 enabled: root.can-go-back;
                 clicked => {
                     root.go-back();
@@ -91,7 +211,8 @@ export component Sidebar inherits Rectangle {
             }
 
             InkButton {
-                text: "→";
+                icon: @image-url("icons/chevron-right.svg");
+                label: "→";
                 enabled: root.can-go-forward;
                 clicked => {
                     root.go-forward();
@@ -105,6 +226,9 @@ export component Sidebar inherits Rectangle {
                 alignment: start;
                 spacing: 2px;
 
+                SidebarHeading {
+                    label: @tr("Library");
+                }
                 SidebarEntry {
                     section: Section.home;
                     selected: root.selected == self.section;
@@ -112,7 +236,20 @@ export component Sidebar inherits Rectangle {
                         root.open-section(self.section);
                     }
                 }
-
+                if root.access.tags: SidebarEntry {
+                    section: Section.tags;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.persons: SidebarEntry {
+                    section: Section.persons;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
                 if root.access.categories: SidebarEntry {
                     section: Section.categories;
                     selected: root.selected == self.section;
@@ -120,13 +257,18 @@ export component Sidebar inherits Rectangle {
                         root.open-section(self.section);
                     }
                 }
-
                 SidebarHeading {
-                    label: @tr("Administration");
+                    label: @tr("Manage");
                 }
-
                 if root.access.issues: SidebarEntry {
                     section: Section.issues;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.upload: SidebarEntry {
+                    section: Section.upload;
                     selected: root.selected == self.section;
                     clicked => {
                         root.open-section(self.section);
@@ -146,51 +288,6 @@ export component Sidebar inherits Rectangle {
                         root.open-section(self.section);
                     }
                 }
-                if root.access.tags: SidebarEntry {
-                    section: Section.tags;
-                    selected: root.selected == self.section;
-                    clicked => {
-                        root.open-section(self.section);
-                    }
-                }
-                if root.access.upload: SidebarEntry {
-                    section: Section.upload;
-                    selected: root.selected == self.section;
-                    clicked => {
-                        root.open-section(self.section);
-                    }
-                }
-                if root.access.persons: SidebarEntry {
-                    section: Section.persons;
-                    selected: root.selected == self.section;
-                    clicked => {
-                        root.open-section(self.section);
-                    }
-                }
-
-                SidebarHeading {
-                    label: @tr("Settings");
-                }
-
-                if root.access.server-settings: SidebarEntry {
-                    section: Section.server-settings;
-                    selected: root.selected == self.section;
-                    clicked => {
-                        root.open-section(self.section);
-                    }
-                }
-                SidebarEntry {
-                    section: Section.app-settings;
-                    selected: root.selected == self.section;
-                    clicked => {
-                        root.open-section(self.section);
-                    }
-                }
-
-                SidebarHeading {
-                    label: @tr("Stats");
-                }
-
                 SidebarEntry {
                     section: Section.user-stats;
                     selected: root.selected == self.section;
@@ -205,27 +302,56 @@ export component Sidebar inherits Rectangle {
                         root.open-section(self.section);
                     }
                 }
+                SidebarHeading {
+                    label: @tr("Settings");
+                }
+                SidebarEntry {
+                    section: Section.app-settings;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.server-settings: SidebarEntry {
+                    section: Section.server-settings;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
             }
         }
 
-        InkButton {
-            text: @tr("Sign out");
-            clicked => {
-                root.sign-out();
-            }
+        Rectangle {
+            height: 1px;
+            background: Theme.colors.border;
         }
 
-        InkButton {
-            text: @tr("Sign out everywhere");
-            clicked => {
-                root.sign-out-everywhere();
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 6px;
+            Account {
+                horizontal-stretch: 1;
+                username: root.username;
+                initial: root.initial;
+                role: root.role;
+                sign-out => {
+                    root.sign-out();
+                }
+                sign-out-everywhere => {
+                    root.sign-out-everywhere();
+                }
             }
-        }
 
-        InkButton {
-            text: Theme.dark ? @tr("Light theme") : @tr("Dark theme");
-            clicked => {
-                Theme.toggle();
+            VerticalLayout {
+                alignment: center;
+                InkButton {
+                    icon: Theme.dark ? @image-url("icons/sun.svg") : @image-url("icons/moon.svg");
+                    label: Theme.dark ? @tr("Light theme") : @tr("Dark theme");
+                    clicked => {
+                        Theme.toggle();
+                    }
+                }
             }
         }
     }

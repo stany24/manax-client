@@ -81,7 +81,18 @@ pub fn load_permissions(app: &Rc<App>) {
 /// Shows the entries the user's permissions open, and tells the store.
 pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
     app.store().set_permissions(app, permissions);
-    app.window().set_sidebar_access(access(permissions));
+    let window = app.window();
+    window.set_sidebar_access(access(permissions));
+    let name = app.username();
+    window.set_account_initial(
+        name.chars()
+            .take(1)
+            .flat_map(char::to_uppercase)
+            .collect::<String>()
+            .into(),
+    );
+    window.set_account_name(name.into());
+    window.set_account_role(app.role() as i32);
 }
 
 /// The issues and ranks entries also hang on server features in C#; they count as enabled until features are read.

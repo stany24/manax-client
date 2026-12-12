@@ -1,25 +1,36 @@
 import { Theme } from "theme.slint";
 
-/// A button of the "Ink" style. The keyboard and accessibility behaviour of the std `Button`, which cannot take the
-/// theme's colours.
+/// A button of the "Ink" style: outlined, the main one (`primary`) or a square one with an `icon`. The keyboard and
+/// accessibility behaviour of the std `Button`, which cannot take the theme's colours.
 export component InkButton inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
+    /// What an icon button does.
+    in property <string> label;
+    in property <bool> primary;
     in property <bool> enabled: true;
+    in property <length> control-height: Theme.control-height;
+    property <bool> iconic: self.icon.width > 0;
+    property <color> content-color: !self.enabled ? Theme.colors.muted : self.primary ? Theme.colors.on-accent : Theme.colors.foreground;
     callback clicked();
 
-    min-width: max(32px, layout.min-width);
-    min-height: Theme.control-height;
+    min-width: self.iconic ? 28px : max(32px, layout.min-width);
+    min-height: self.iconic ? 28px : self.control-height;
+    max-width: self.iconic ? 28px : 100000px;
+    max-height: self.iconic ? 28px : 100000px;
     horizontal-stretch: 0;
     vertical-stretch: 0;
     forward-focus: focus;
-    border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: focus.has-focus ? Theme.colors.accent : Theme.colors.field-border;
-    background: root.enabled && touch.has-hover ? Theme.colors.control : Theme.colors.field;
+    border-radius: self.iconic ? Theme.radius-small : Theme.radius;
+    border-width: focus.has-focus || (!self.primary && !self.iconic) ? 1px : 0px;
+    border-color: focus.has-focus ? (self.primary ? Theme.colors.foreground : Theme.colors.accent) : Theme.colors.field-border;
+    background: self.primary ? (touch.has-hover ? Theme.colors.accent-fill.darker(0.1) : Theme.colors.accent-fill)
+        : self.enabled && touch.has-hover ? Theme.colors.field-border
+        : self.iconic ? Theme.colors.control : Theme.colors.field;
 
     accessible-role: button;
     accessible-enabled: root.enabled;
-    accessible-label: root.text;
+    accessible-label: root.iconic ? root.label : root.text;
     accessible-action-default => {
         if (root.enabled) {
             root.clicked();
@@ -27,21 +38,30 @@ export component InkButton inherits Rectangle {
     }
 
     layout := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: root.iconic ? 0px : root.primary ? 18px : 14px;
+        padding-right: self.padding-left;
         alignment: center;
-        Text {
+        if !root.iconic: Text {
             text: root.text;
-            color: root.enabled ? Theme.colors.foreground : Theme.colors.muted;
-            font-family: Theme.body-font;
+            color: root.content-color;
             font-size: Theme.font-size;
+            font-weight: root.primary ? 600 : 400;
             vertical-alignment: center;
             accessible-role: none;
         }
     }
 
+    if root.iconic: Image {
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        colorize: root.content-color;
+        accessible-role: none;
+    }
+
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: pointer;
         clicked => {
             root.clicked();
         }
