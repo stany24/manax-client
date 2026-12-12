@@ -1,0 +1,70 @@
+import { Palette } from "std-widgets.slint";
+
+/// Which colours the theme uses: the system's scheme, or one chosen.
+export enum ThemeMode { system, dark, light }
+
+/// The colours of one scheme of the "Ink" style, set from Rust (`theme.rs`), where the accent's variants are worked
+/// out so their texts stay readable whatever accent the user picked.
+export struct ThemeColors {
+    /// The window behind the pages.
+    background: color,
+    sidebar: color,
+    /// Cards and panels.
+    surface: color,
+    /// Small buttons, chips.
+    control: color,
+    /// Text fields and outlined buttons.
+    field: color,
+    field-border: color,
+    /// Separators.
+    border: color,
+    foreground: color,
+    /// Text a step below the foreground: unselected entries, descriptions.
+    secondary: color,
+    /// Labels, counts, dates.
+    muted: color,
+    /// The empty part of progress bars.
+    track: color,
+    /// The accent as text or an icon over the background.
+    accent: color,
+    /// Main buttons, progress, badges.
+    accent-fill: color,
+    /// Text over `accent-fill`.
+    on-accent: color,
+    /// The selected entry, an active filter.
+    accent-soft: color,
+    /// Text over `accent-soft`.
+    accent-soft-text: color,
+}
+
+/// The "Ink" style: tokens for the views. Both schemes are given at once, so following the system needs no Rust.
+export global Theme {
+    in property <ThemeMode> mode: ThemeMode.system;
+    in property <ThemeColors> dark-colors;
+    in property <ThemeColors> light-colors;
+    out property <bool> dark: root.mode == ThemeMode.dark
+        || (root.mode == ThemeMode.system && Palette.color-scheme == ColorScheme.dark);
+    out property <ThemeColors> colors: root.dark ? root.dark-colors : root.light-colors;
+
+    out property <length> radius-small: 6px;
+    out property <length> radius: 8px;
+    out property <length> radius-large: 10px;
+    out property <length> spacing-small: 6px;
+    out property <length> spacing: 10px;
+    out property <length> spacing-large: 16px;
+    /// Around the content of a page.
+    out property <length> page-padding: 32px;
+    out property <length> sidebar-width: 220px;
+    /// Buttons and text fields.
+    out property <length> control-height: 36px;
+
+    /// Section headings of the sidebar.
+    out property <length> font-size-caption: 11px;
+    out property <length> font-size-small: 12px;
+    out property <length> font-size: 13px;
+    out property <length> font-size-section: 18px;
+    out property <length> font-size-title: 34px;
+    /// Empty: the system's font, until the style's fonts are bundled.
+    out property <string> heading-font: "";
+    out property <string> body-font: "";
+}

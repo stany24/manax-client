@@ -54,6 +54,7 @@ mod stats;
 mod storage;
 mod store;
 mod tags;
+mod theme;
 mod upload;
 mod upload_settings;
 mod upload_trash;
@@ -72,6 +73,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     // Ties the window to `manax-client.desktop` on Linux, for its name and icon.
     slint::set_xdg_app_id("manax-client")?;
+    theme::attach(&window);
     let app = app::App::new(&window);
     app::wire(&app, &window);
     app::start(&app);
