@@ -1,7 +1,8 @@
-import { Button, CheckBox, LineEdit, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { AgeOption, InverseRow, Pick, PickGroup, TitleRow, VolumeEditRow } from "types.slint";
 import { Texts } from "texts.slint";
-import { Choice, Chip, Poster } from "widgets.slint";
+import { Chip, Poster } from "widgets.slint";
+import { InkButton, InkCheckBox, InkChoice, InkError, InkField, InkMuted, InkTab, InkText, InkTextEdit } from "ink.slint";
+import { Theme } from "theme.slint";
 
 /// The form editing a serie, filled by `src/serie_edit.rs`.
 export global SerieEditData {
@@ -48,7 +49,7 @@ export global SerieEditData {
     in-out property <[InverseRow]> inverses;
 }
 
-component Label inherits Text {
+component Label inherits InkText {
     font-weight: 600;
     wrap: word-wrap;
 }
@@ -75,24 +76,25 @@ component Tokens inherits VerticalLayout {
                 background: pick.color;
             }
 
-            Text {
+            InkText {
                 text: pick.name;
+                vertical-alignment: center;
             }
 
-            Text {
-                text: "✕";
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        SerieEditData.unpick(root.field, root.index, pick.id);
-                    }
+            InkButton {
+                icon: @image-url("icons/close.svg");
+                side: 18px;
+                label: @tr("Remove");
+                clicked => {
+                    SerieEditData.unpick(root.field, root.index, pick.id);
                 }
             }
         }
     }
 
-    query := LineEdit {
-        placeholder-text: @tr("Search to add…");
+    query := InkField {
+        label: root.label;
+        placeholder: @tr("Search to add…");
         edited(text) => {
             SerieEditData.search(root.field, root.index, text);
         }
@@ -100,7 +102,7 @@ component Tokens inherits VerticalLayout {
 
     if root.group.matches.length > 0: FlexboxLayout {
         spacing: 6px;
-        for pick in root.group.matches: Choice {
+        for pick in root.group.matches: InkChoice {
             text: pick.name;
             clicked => {
                 query.text = "";
@@ -130,8 +132,9 @@ export component SerieEditForm inherits VerticalLayout {
     spacing: 12px;
 
     FlexboxLayout {
-        spacing: 6px;
-        Choice {
+        flex-wrap: wrap;
+        spacing: 20px;
+        InkTab {
             text: @tr("General");
             selected: SerieEditData.tab == 0;
             clicked => {
@@ -139,7 +142,7 @@ export component SerieEditForm inherits VerticalLayout {
             }
         }
 
-        Choice {
+        InkTab {
             text: @tr("People");
             selected: SerieEditData.tab == 1;
             clicked => {
@@ -147,7 +150,7 @@ export component SerieEditForm inherits VerticalLayout {
             }
         }
 
-        Choice {
+        InkTab {
             text: @tr("Alternative titles");
             selected: SerieEditData.tab == 2;
             clicked => {
@@ -155,28 +158,28 @@ export component SerieEditForm inherits VerticalLayout {
             }
         }
 
-        if SerieEditData.show-related: Choice {
+        if SerieEditData.show-related: InkTab {
             text: @tr("Relations");
             selected: SerieEditData.tab == 3;
             clicked => {
                 SerieEditData.tab = 3;
             }
         }
-        if SerieEditData.show-related: Choice {
+        if SerieEditData.show-related: InkTab {
             text: @tr("Similar");
             selected: SerieEditData.tab == 4;
             clicked => {
                 SerieEditData.tab = 4;
             }
         }
-        if SerieEditData.show-volumes: Choice {
+        if SerieEditData.show-volumes: InkTab {
             text: @tr("Volumes");
             selected: SerieEditData.tab == 5;
             clicked => {
                 SerieEditData.tab = 5;
             }
         }
-        Choice {
+        InkTab {
             text: @tr("Images");
             selected: SerieEditData.tab == 6;
             clicked => {
@@ -193,7 +196,8 @@ export component SerieEditForm inherits VerticalLayout {
                 text: @tr("Title");
             }
 
-            LineEdit {
+            InkField {
+                label: @tr("Title");
                 text <=> SerieEditData.title;
                 edited => {
                     root.edited();
@@ -207,16 +211,16 @@ export component SerieEditForm inherits VerticalLayout {
                 text: @tr("Description");
             }
 
-            TextEdit {
+            InkTextEdit {
                 height: 120px;
-                wrap: word-wrap;
+                label: @tr("Description");
                 text <=> SerieEditData.description;
             }
         }
 
         Choices {
             label: @tr("Status");
-            for name[index] in [@tr("Ongoing"), @tr("Completed"), @tr("Hiatus"), @tr("Cancelled")]: Choice {
+            for name[index] in [@tr("Ongoing"), @tr("Completed"), @tr("Hiatus"), @tr("Cancelled")]: InkChoice {
                 text: name;
                 selected: SerieEditData.status == index;
                 clicked => {
@@ -227,7 +231,7 @@ export component SerieEditForm inherits VerticalLayout {
 
         if SerieEditData.libraries.length > 0: Choices {
             label: @tr("Library");
-            for library in SerieEditData.libraries: Choice {
+            for library in SerieEditData.libraries: InkChoice {
                 text: library.name;
                 selected: SerieEditData.library == library.id;
                 clicked => {
@@ -241,21 +245,21 @@ export component SerieEditForm inherits VerticalLayout {
                 text: @tr("Age rating");
             }
 
-            CheckBox {
+            InkCheckBox {
                 text: @tr("Set by hand");
                 checked <=> SerieEditData.age-rating-manual;
             }
 
             FlexboxLayout {
                 spacing: 6px;
-                if SerieEditData.age-rating-manual: Choice {
+                if SerieEditData.age-rating-manual: InkChoice {
                     text: @tr("age rating" => "None");
                     selected: SerieEditData.age-rating == -1;
                     clicked => {
                         SerieEditData.age-rating = -1;
                     }
                 }
-                for rating in SerieEditData.age-ratings: Choice {
+                for rating in SerieEditData.age-ratings: InkChoice {
                     text: rating.name;
                     selected: SerieEditData.age-rating == rating.id;
                     // Computed from the tags and library otherwise.
@@ -285,48 +289,48 @@ export component SerieEditForm inherits VerticalLayout {
             group: group;
             label: group.label;
         }
-        if SerieEditData.persons.length == 0: Text {
+        if SerieEditData.persons.length == 0: InkText {
             text: @tr("No person roles.");
-            opacity: 0.7;
+            color: Theme.colors.muted;
         }
     }
     if SerieEditData.tab == 2: VerticalLayout {
         spacing: 8px;
         for row[index] in SerieEditData.titles: HorizontalLayout {
             spacing: 6px;
-            LineEdit {
+            InkField {
                 horizontal-stretch: 3;
                 text: row.name;
-                placeholder-text: @tr("Title");
+                placeholder: @tr("Title");
                 edited(text) => {
                     SerieEditData.titles[index].name = text;
                 }
             }
 
-            LineEdit {
+            InkField {
                 horizontal-stretch: 1;
                 text: row.language;
-                placeholder-text: @tr("Language");
+                placeholder: @tr("Language");
                 edited(text) => {
                     SerieEditData.titles[index].language = text;
                 }
             }
 
-            Button {
+            InkButton {
                 text: "✕";
                 clicked => {
                     SerieEditData.remove-title(index);
                 }
             }
         }
-        if SerieEditData.titles.length == 0: Text {
+        if SerieEditData.titles.length == 0: InkText {
             text: @tr("No alternative titles.");
-            opacity: 0.7;
+            color: Theme.colors.muted;
         }
 
         HorizontalLayout {
             alignment: start;
-            Button {
+            InkButton {
                 text: @tr("Add a title");
                 clicked => {
                     SerieEditData.add-title();
@@ -353,9 +357,9 @@ export component SerieEditForm inherits VerticalLayout {
     }
     if SerieEditData.tab == 5: VerticalLayout {
         spacing: 8px;
-        if SerieEditData.volume-error != "": Text {
+        if SerieEditData.volume-error != "": InkText {
             text: Texts.text(SerieEditData.volume-error);
-            color: #e53935;
+            color: Theme.colors.danger;
             wrap: word-wrap;
         }
         if SerieEditData.volumes.length > 0: HorizontalLayout {
@@ -381,16 +385,18 @@ export component SerieEditForm inherits VerticalLayout {
         }
         for row[index] in SerieEditData.volumes: HorizontalLayout {
             spacing: 6px;
-            LineEdit {
+            InkField {
                 horizontal-stretch: 1;
+                label: @tr("Title");
                 text: row.title;
                 edited(text) => {
                     SerieEditData.volumes[index].title = text;
                 }
             }
 
-            LineEdit {
+            InkField {
                 width: 90px;
+                label: @tr("First");
                 input-type: InputType.number;
                 text: row.first;
                 edited(text) => {
@@ -399,8 +405,9 @@ export component SerieEditForm inherits VerticalLayout {
                 }
             }
 
-            LineEdit {
+            InkField {
                 width: 90px;
+                label: @tr("Last");
                 input-type: InputType.number;
                 text: row.last;
                 edited(text) => {
@@ -411,7 +418,7 @@ export component SerieEditForm inherits VerticalLayout {
 
             Rectangle {
                 width: 40px;
-                if row.removable: Button {
+                if row.removable: InkButton {
                     text: "✕";
                     clicked => {
                         SerieEditData.remove-volume(index);
@@ -419,14 +426,14 @@ export component SerieEditForm inherits VerticalLayout {
                 }
             }
         }
-        if SerieEditData.volumes.length == 0: Text {
+        if SerieEditData.volumes.length == 0: InkText {
             text: @tr("No volumes.");
-            opacity: 0.7;
+            color: Theme.colors.muted;
         }
 
         HorizontalLayout {
             alignment: start;
-            Button {
+            InkButton {
                 text: @tr("Add a volume");
                 clicked => {
                     SerieEditData.add-volume();
@@ -447,7 +454,7 @@ export component SerieEditForm inherits VerticalLayout {
 
         HorizontalLayout {
             alignment: start;
-            Button {
+            InkButton {
                 text: @tr("Change the banner…");
                 enabled: !SerieEditData.uploading;
                 clicked => {
@@ -471,7 +478,7 @@ export component SerieEditForm inherits VerticalLayout {
 
         HorizontalLayout {
             alignment: start;
-            Button {
+            InkButton {
                 text: @tr("Change the poster…");
                 enabled: !SerieEditData.uploading;
                 clicked => {
@@ -481,9 +488,9 @@ export component SerieEditForm inherits VerticalLayout {
         }
 
         // Images are saved as soon as they are chosen.
-        if SerieEditData.image-error != "": Text {
+        if SerieEditData.image-error != "": InkText {
             text: Texts.text(SerieEditData.image-error);
-            color: #e53935;
+            color: Theme.colors.danger;
             wrap: word-wrap;
         }
     }
@@ -494,7 +501,7 @@ export component InverseForm inherits VerticalLayout {
     spacing: 12px;
     for row[index] in SerieEditData.inverses: Choices {
         label: @tr("“{}” is the main story of “{}”. What is the latter for it?", row.title, SerieEditData.serie-title);
-        Choice {
+        InkChoice {
             text: @tr("Side story");
             selected: row.choice == 2;
             clicked => {
@@ -502,7 +509,7 @@ export component InverseForm inherits VerticalLayout {
             }
         }
 
-        Choice {
+        InkChoice {
             text: @tr("Spin-off");
             selected: row.choice == 4;
             clicked => {
@@ -510,7 +517,7 @@ export component InverseForm inherits VerticalLayout {
             }
         }
 
-        Choice {
+        InkChoice {
             text: @tr("age rating" => "None");
             selected: row.choice == -1;
             clicked => {

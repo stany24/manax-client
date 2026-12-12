@@ -1,6 +1,7 @@
-import { Palette } from "std-widgets.slint";
 import { Notice } from "types.slint";
 import { Texts } from "texts.slint";
+import { InkText } from "ink.slint";
+import { Theme } from "theme.slint";
 
 /// The notices shown over the window, filled by `src/notices.rs`.
 export global NoticesData {
@@ -26,14 +27,16 @@ export component NoticeStack inherits VerticalLayout {
     }
 
     for notice in NoticesData.notices: Rectangle {
-        border-radius: 8px;
+        border-radius: Theme.radius-large;
         border-width: 1px;
-        border-color: #8888;
-        background: Palette.alternate-background;
+        border-color: Theme.colors.field-border;
+        background: Theme.colors.surface;
+        drop-shadow-blur: 20px;
+        drop-shadow-color: Theme.shadow;
 
         VerticalLayout {
             padding: 12px;
-            Text {
+            InkText {
                 text: root.text(notice);
                 wrap: word-wrap;
             }

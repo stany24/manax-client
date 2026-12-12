@@ -1,8 +1,9 @@
-import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { AgeOption, PermissionRow, PopupKind, SerieOption, SplitRow } from "types.slint";
 import { Permissions } from "permissions.slint";
 import { Texts } from "texts.slint";
-import { Choice } from "widgets.slint";
+import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkText, InkTextEdit } from "ink.slint";
+import { Theme } from "theme.slint";
 import { FolderPicker } from "folder-picker.slint";
 import { InverseForm, SerieEditData, SerieEditForm } from "serie-edit.slint";
 
@@ -87,11 +88,12 @@ component Field inherits VerticalLayout {
     in property <InputType> input-type;
 
     spacing: 4px;
-    Text {
+    InkText {
         text: root.label;
     }
 
-    edit := LineEdit {
+    edit := InkField {
+        label: root.label;
         text <=> root.text;
         input-type: root.input-type;
         init => {
@@ -108,30 +110,12 @@ component Field inherits VerticalLayout {
     }
 }
 
-component Option inherits Rectangle {
-    in property <string> text;
+component Option inherits InkChoice {
     in property <int> value;
-    callback clicked();
-    property <bool> selected: PopupData.age-rating == self.value;
+    selected: PopupData.age-rating == self.value;
 
-    border-radius: 8px;
-    background: self.selected ? Palette.accent-background : #8882;
-    HorizontalLayout {
-        padding: 6px;
-        padding-left: 12px;
-        padding-right: 12px;
-        Text {
-            text: root.text;
-            color: root.selected ? Palette.accent-foreground : Palette.foreground;
-        }
-    }
-
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            PopupData.age-rating = root.value;
-            root.clicked();
-        }
+    clicked => {
+        PopupData.age-rating = self.value;
     }
 }
 
@@ -141,13 +125,13 @@ component PermissionColumn inherits VerticalLayout {
 
     alignment: start;
     spacing: 4px;
-    horizontal-stretch: 1;
-    Text {
+    min-width: 200px;
+    InkText {
         text: root.title;
         font-weight: 600;
     }
 
-    for row[index] in root.rows: CheckBox {
+    for row[index] in root.rows: InkCheckBox {
         text: Permissions.label(row.code);
         checked: row.checked;
         toggled => {
@@ -158,7 +142,6 @@ component PermissionColumn inherits VerticalLayout {
 
 /// A modal layer: clicking beside the card or pressing Escape cancels.
 export component PopupLayer inherits Rectangle {
-    background: #0008;
     property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point || PopupData.kind == PopupKind.delete-rank || PopupData.kind == PopupKind.delete-category;
     property <bool> user-form: PopupData.kind == PopupKind.new-user || PopupData.kind == PopupKind.user;
 
@@ -203,15 +186,6 @@ export component PopupLayer inherits Rectangle {
         return @tr("size unit" => "TB");
     }
 
-    TouchArea {
-        clicked => {
-            PopupData.cancel();
-        }
-        scroll-event => {
-            accept
-        }
-    }
-
     scope := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape {
@@ -221,557 +195,543 @@ export component PopupLayer inherits Rectangle {
             reject
         }
 
-        Rectangle {
-            width: min(PopupData.kind == PopupKind.permissions ? 960px : PopupData.kind == PopupKind.serie ? 720px : 440px, root.width - 32px);
+        InkDialog {
+            title: root.title(PopupData.kind);
+            card-width: PopupData.kind == PopupKind.permissions ? 960px : PopupData.kind == PopupKind.serie ? 720px : 440px;
             // Fixed for the serie form, so that changing tab does not move it.
-            height: min(PopupData.kind == PopupKind.serie ? 640px : content.preferred-height, root.height - 32px);
-            border-radius: 12px;
-            background: Palette.background;
+            card-height: PopupData.kind == PopupKind.serie ? 640px : 0px;
+            dismiss => {
+                PopupData.cancel();
+            }
 
-            // Keeps clicks on the card from reaching the backdrop.
-            TouchArea { }
-
-            scroll := ScrollView {
-                content-height: content.preferred-height;
-                content := VerticalLayout {
-                    width: scroll.visible-width;
-                    padding: 20px;
-                    spacing: 12px;
-
-                    Text {
-                        font-size: 18px;
-                        font-weight: 600;
-                        wrap: word-wrap;
-                        text: root.title(PopupData.kind);
-                    }
-
-                    if root.deleting: Text {
-                        text: PopupData.name;
-                        wrap: word-wrap;
-                        init => {
-                            scope.focus();
-                        }
-                    }
-                    if PopupData.kind == PopupKind.choose-rank: VerticalLayout {
-                        spacing: 8px;
-                        FlexboxLayout {
-                            flex-wrap: wrap;
-                            spacing: 6px;
-                            for rank[index] in PopupData.problems: Choice {
-                                text: rank;
-                                selected: PopupData.problem == index;
-                                clicked => {
-                                    PopupData.problem = index;
-                                    PopupData.edited();
-                                }
-                            }
-                        }
-                        init => {
-                            scope.focus();
-                        }
-                    }
-                    if PopupData.kind == PopupKind.delete-rank: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("What becomes of the series ranked this way, by any user?");
-                            wrap: word-wrap;
-                        }
-
-                        FlexboxLayout {
-                            flex-wrap: wrap;
-                            spacing: 6px;
-                            if PopupData.move-above != "": Choice {
-                                text: @tr("Move them to {}", PopupData.move-above);
-                                selected: PopupData.problem == 0;
-                                clicked => {
-                                    PopupData.problem = 0;
-                                    PopupData.edited();
-                                }
-                            }
-                            if PopupData.move-below != "": Choice {
-                                text: @tr("Move them to {}", PopupData.move-below);
-                                selected: PopupData.problem == 1;
-                                clicked => {
-                                    PopupData.problem = 1;
-                                    PopupData.edited();
-                                }
-                            }
-                            Choice {
-                                text: @tr("Remove their ranking");
-                                selected: PopupData.problem == 2;
-                                clicked => {
-                                    PopupData.problem = 2;
-                                    PopupData.edited();
-                                }
-                            }
-                        }
-                    }
-                    if PopupData.kind == PopupKind.serie-categories: VerticalLayout {
-                        spacing: 8px;
-                        if PopupData.splits.length == 0: Text {
-                            text: @tr("You have no categories yet.");
-                            opacity: 0.7;
-                        }
-                        for category[index] in PopupData.splits: CheckBox {
-                            text: category.serie;
-                            checked: category.checked;
-                            toggled => {
-                                PopupData.splits[index].checked = self.checked;
-                                PopupData.edited();
-                            }
-                        }
-
-                        Field {
-                            label: @tr("New category");
-                            text <=> PopupData.name;
-                        }
-                    }
-                    if PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Reporting issues helps the admins fix them.");
-                            wrap: word-wrap;
-                            opacity: 0.7;
-                        }
-
-                        Text {
-                            text: @tr("Issue type");
-                        }
-
-                        FlexboxLayout {
-                            flex-wrap: wrap;
-                            spacing: 6px;
-                            for problem[index] in PopupData.problems: Choice {
-                                text: problem;
-                                selected: PopupData.problem == index;
-                                clicked => {
-                                    PopupData.problem = index;
-                                    PopupData.edited();
-                                }
-                            }
-                        }
-                        init => {
-                            scope.focus();
-                        }
-                    }
-                    if PopupData.kind == PopupKind.replace-chapter: VerticalLayout {
-                        spacing: 8px;
-                        // No field to type in at first: for Escape to work.
-                        init => {
-                            scope.focus();
-                        }
-                        Text {
-                            text: @tr("Chapter {}", PopupData.name);
-                            wrap: word-wrap;
-                        }
-
-                        if PopupData.preview == 0: Text {
-                            text: @tr("Downloading the chapter…");
-                            wrap: word-wrap;
-                        }
-                        if PopupData.preview == 1: Text {
-                            text: @tr("Change the pages in this folder, then replace the chapter.");
-                            wrap: word-wrap;
-                        }
-                        if PopupData.preview == 1: LineEdit {
-                            text: PopupData.folder;
-                            read-only: true;
-                        }
-                    }
-                    if PopupData.kind == PopupKind.merge-chapters: VerticalLayout {
-                        spacing: 8px;
-                        init => {
-                            scope.focus();
-                        }
-                        Text {
-                            text: @tr("These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone.");
-                            wrap: word-wrap;
-                        }
-
-                        for split[index] in PopupData.splits: VerticalLayout {
-                            CheckBox {
-                                text: @tr("{} — chapter {}", split.serie, split.number);
-                                checked: split.checked;
-                                toggled => {
-                                    PopupData.splits[index].checked = self.checked;
-                                    PopupData.edited();
-                                }
-                            }
-
-                            Text {
-                                text: split.parts;
-                                opacity: 0.7;
-                                wrap: word-wrap;
-                            }
-                        }
-                    }
-                    if PopupData.kind == PopupKind.pick-serie: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: PopupData.name;
-                            wrap: word-wrap;
-                        }
-
-                        Text {
-                            text: PopupData.current != "" ? @tr("Linked to {}", PopupData.current) : @tr("Chapters: {}, from {} to {}", PopupData.chapters, PopupData.first-chapter, PopupData.last-chapter);
-                            opacity: 0.7;
-                            wrap: word-wrap;
-                        }
-
-                        LineEdit {
-                            placeholder-text: @tr("Search a serie");
-                            text <=> PopupData.search;
-                            init => {
-                                self.focus();
-                            }
-                            edited => {
-                                PopupData.search-edited();
-                            }
-                        }
-
-                        ListView {
-                            height: 280px;
-                            for option in PopupData.options: entry := Rectangle {
-                                height: 64px;
-                                border-radius: 8px;
-                                background: PopupData.picked == option.id ? Palette.accent-background : transparent;
-                                property <color> foreground: PopupData.picked == option.id ? Palette.accent-foreground : Palette.foreground;
-                                HorizontalLayout {
-                                    padding: 4px;
-                                    spacing: 8px;
-                                    Image {
-                                        width: 40px;
-                                        source: option.poster;
-                                        image-fit: cover;
-                                    }
-
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Text {
-                                            text: option.title;
-                                            color: entry.foreground;
-                                            overflow: elide;
-                                        }
-
-                                        HorizontalLayout {
-                                            alignment: start;
-                                            spacing: 8px;
-                                            if option.matches-name: Text {
-                                                text: @tr("Same name");
-                                                color: #43a047;
-                                            }
-                                            if option.matches-chapter: Text {
-                                                text: @tr("Follows its chapters");
-                                                color: #43a047;
-                                            }
-                                            if option.last-chapter >= 0: Text {
-                                                text: @tr("Last chapter: {}", option.last-chapter);
-                                                opacity: 0.7;
-                                            }
-                                        }
-                                    }
-                                }
-
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        PopupData.picked = option.id;
-                                        PopupData.edited();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if PopupData.kind == PopupKind.pick-author: VerticalLayout {
-                        spacing: 6px;
-                        // No field to type in: for Escape to work.
-                        init => {
-                            scope.focus();
-                        }
-                        Text {
-                            text: PopupData.name;
-                            opacity: 0.6;
-                            wrap: word-wrap;
-                        }
-
-                        for name[index] in PopupData.candidates: Choice {
-                            text: name;
-                            selected: PopupData.candidate == index;
-                            clicked => {
-                                PopupData.candidate = index;
-                                PopupData.edited();
-                            }
-                        }
-                    }
-                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role || PopupData.kind == PopupKind.library || PopupData.kind == PopupKind.age-rating || PopupData.kind == PopupKind.rank || PopupData.kind == PopupKind.category: Field {
-                        label: @tr("Name");
-                        text <=> PopupData.name;
-                        first: true;
-                    }
-                    if PopupData.kind == PopupKind.rank: Field {
-                        label: @tr("Level (higher for better)");
-                        text <=> PopupData.value;
-                        input-type: InputType.number;
-                    }
-                    if PopupData.kind == PopupKind.age-rating: Field {
-                        label: @tr("Value (higher for older audiences)");
-                        text <=> PopupData.value;
-                        input-type: InputType.number;
-                    }
-                    if PopupData.kind == PopupKind.save-point: FolderPicker {
-                        path <=> PopupData.name;
-                        edited => {
+            if root.deleting: InkText {
+                text: PopupData.name;
+                wrap: word-wrap;
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.choose-rank: VerticalLayout {
+                spacing: 8px;
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    for rank[index] in PopupData.problems: InkChoice {
+                        text: rank;
+                        selected: PopupData.problem == index;
+                        clicked => {
+                            PopupData.problem = index;
                             PopupData.edited();
                         }
                     }
-                    if PopupData.kind == PopupKind.delete-library: Text {
-                        text: @tr("Its series are not deleted: they are no longer in any library.");
+                }
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.delete-rank: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("What becomes of the series ranked this way, by any user?");
+                    wrap: word-wrap;
+                }
+
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    if PopupData.move-above != "": InkChoice {
+                        text: @tr("Move them to {}", PopupData.move-above);
+                        selected: PopupData.problem == 0;
+                        clicked => {
+                            PopupData.problem = 0;
+                            PopupData.edited();
+                        }
+                    }
+                    if PopupData.move-below != "": InkChoice {
+                        text: @tr("Move them to {}", PopupData.move-below);
+                        selected: PopupData.problem == 1;
+                        clicked => {
+                            PopupData.problem = 1;
+                            PopupData.edited();
+                        }
+                    }
+                    InkChoice {
+                        text: @tr("Remove their ranking");
+                        selected: PopupData.problem == 2;
+                        clicked => {
+                            PopupData.problem = 2;
+                            PopupData.edited();
+                        }
+                    }
+                }
+            }
+            if PopupData.kind == PopupKind.serie-categories: VerticalLayout {
+                spacing: 8px;
+                if PopupData.splits.length == 0: InkText {
+                    text: @tr("You have no categories yet.");
+                    color: Theme.colors.muted;
+                }
+                for category[index] in PopupData.splits: InkCheckBox {
+                    text: category.serie;
+                    checked: category.checked;
+                    toggled => {
+                        PopupData.splits[index].checked = self.checked;
+                        PopupData.edited();
+                    }
+                }
+
+                Field {
+                    label: @tr("New category");
+                    text <=> PopupData.name;
+                }
+            }
+            if PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("Reporting issues helps the admins fix them.");
+                    wrap: word-wrap;
+                    color: Theme.colors.muted;
+                }
+
+                InkText {
+                    text: @tr("Issue type");
+                }
+
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    for problem[index] in PopupData.problems: InkChoice {
+                        text: problem;
+                        selected: PopupData.problem == index;
+                        clicked => {
+                            PopupData.problem = index;
+                            PopupData.edited();
+                        }
+                    }
+                }
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.replace-chapter: VerticalLayout {
+                spacing: 8px;
+                // No field to type in at first: for Escape to work.
+                init => {
+                    scope.focus();
+                }
+                InkText {
+                    text: @tr("Chapter {}", PopupData.name);
+                    wrap: word-wrap;
+                }
+
+                if PopupData.preview == 0: InkText {
+                    text: @tr("Downloading the chapter…");
+                    wrap: word-wrap;
+                }
+                if PopupData.preview == 1: InkText {
+                    text: @tr("Change the pages in this folder, then replace the chapter.");
+                    wrap: word-wrap;
+                }
+                if PopupData.preview == 1: InkField {
+                    label: @tr("Change the pages in this folder, then replace the chapter.");
+                    text: PopupData.folder;
+                    read-only: true;
+                }
+            }
+            if PopupData.kind == PopupKind.merge-chapters: VerticalLayout {
+                spacing: 8px;
+                init => {
+                    scope.focus();
+                }
+                InkText {
+                    text: @tr("These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone.");
+                    wrap: word-wrap;
+                }
+
+                for split[index] in PopupData.splits: VerticalLayout {
+                    InkCheckBox {
+                        text: @tr("{} — chapter {}", split.serie, split.number);
+                        checked: split.checked;
+                        toggled => {
+                            PopupData.splits[index].checked = self.checked;
+                            PopupData.edited();
+                        }
+                    }
+
+                    InkText {
+                        text: split.parts;
+                        color: Theme.colors.muted;
                         wrap: word-wrap;
                     }
-                    if PopupData.kind == PopupKind.delete-save-point: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Its series are not deleted: the server moves them to the other save points. If it fails, the save point is not deleted.");
-                            wrap: word-wrap;
-                        }
+                }
+            }
+            if PopupData.kind == PopupKind.pick-serie: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: PopupData.name;
+                    wrap: word-wrap;
+                }
 
-                        if PopupData.preview == 0: Text {
-                            text: @tr("Checking that the other save points have room for its series…");
-                            wrap: word-wrap;
-                        }
-                        if PopupData.preview == 1: Text {
-                            text: @tr("Series to move: {} ({} {})", PopupData.series-count, PopupData.size, root.unit(PopupData.size-unit));
-                            wrap: word-wrap;
-                        }
-                        if PopupData.preview == 1 && PopupData.large: Text {
-                            text: @tr("This save point is big: moving its series may take some time.");
-                            wrap: word-wrap;
-                            color: #fb8c00;
-                        }
-                        if PopupData.preview == 1 && PopupData.refusal != "": Text {
-                            text: Texts.text(PopupData.refusal);
-                            wrap: word-wrap;
-                            color: #e53935;
-                        }
-                        if PopupData.preview == 2: Text {
-                            text: @tr("Could not check whether the other save points have room. The server checks it again before moving anything.");
-                            wrap: word-wrap;
-                        }
+                InkText {
+                    text: PopupData.current != "" ? @tr("Linked to {}", PopupData.current) : @tr("Chapters: {}, from {} to {}", PopupData.chapters, PopupData.first-chapter, PopupData.last-chapter);
+                    color: Theme.colors.muted;
+                    wrap: word-wrap;
+                }
+
+                InkField {
+                    placeholder: @tr("Search a serie");
+                    text <=> PopupData.search;
+                    init => {
+                        self.focus();
                     }
-                    if PopupData.kind == PopupKind.tag: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Color");
-                        }
+                    edited => {
+                        PopupData.search-edited();
+                    }
+                }
 
-                        FlexboxLayout {
-                            spacing: 8px;
-                            for swatch in [#f44336, #e91e63, #9c27b0, #673ab7, #3f51b5, #0000ff, #2196f3, #00bcd4, #009688, #4caf50, #8bc34a, #cddc39, #ffeb3b, #ffc107, #ff9800, #ff5722, #795548, #9e9e9e, #607d8b, #000000, #ffffff]: Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: 14px;
-                                background: swatch;
-                                border-width: PopupData.color == swatch ? 3px : 1px;
-                                border-color: PopupData.color == swatch ? Palette.foreground : #8888;
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        PopupData.pick-color(swatch);
-                                    }
-                                }
-                            }
-                        }
-
+                ListView {
+                    height: 280px;
+                    for option in PopupData.options: entry := Rectangle {
+                        height: 64px;
+                        border-radius: 8px;
+                        background: PopupData.picked == option.id ? Theme.colors.accent-soft : transparent;
+                        property <color> foreground: PopupData.picked == option.id ? Theme.colors.accent-soft-text : Theme.colors.foreground;
                         HorizontalLayout {
+                            padding: 4px;
                             spacing: 8px;
-                            Rectangle {
-                                width: 32px;
-                                border-radius: 6px;
-                                background: PopupData.color;
+                            Image {
+                                width: 40px;
+                                source: option.poster;
+                                image-fit: cover;
                             }
 
-                            LineEdit {
-                                text <=> PopupData.hex;
-                                placeholder-text: "#RRGGBB";
-                                edited => {
-                                    PopupData.hex-edited();
+                            VerticalLayout {
+                                alignment: center;
+                                InkText {
+                                    text: option.title;
+                                    color: entry.foreground;
+                                    overflow: elide;
                                 }
-                                accepted => {
-                                    PopupData.confirm();
-                                }
-                            }
-                        }
-                    }
-                    if root.user-form: Field {
-                        label: @tr("Username");
-                        text <=> PopupData.name;
-                        first: true;
-                    }
-                    if PopupData.kind == PopupKind.new-user: Field {
-                        label: @tr("Password");
-                        text <=> PopupData.password;
-                        input-type: InputType.password;
-                    }
-                    if PopupData.kind == PopupKind.new-user: Text {
-                        text: @tr("At least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
-                        wrap: word-wrap;
-                        opacity: 0.8;
-                    }
-                    if root.user-form: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Role");
-                        }
 
-                        FlexboxLayout {
-                            spacing: 6px;
-                            for role in PopupData.roles: Choice {
-                                text: Permissions.role(role);
-                                selected: PopupData.role == role;
-                                clicked => {
-                                    PopupData.role = role;
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 8px;
+                                    if option.matches-name: InkText {
+                                        text: @tr("Same name");
+                                        color: Theme.colors.success;
+                                    }
+                                    if option.matches-chapter: InkText {
+                                        text: @tr("Follows its chapters");
+                                        color: Theme.colors.success;
+                                    }
+                                    if option.last-chapter >= 0: InkText {
+                                        text: @tr("Last chapter: {}", option.last-chapter);
+                                        color: Theme.colors.muted;
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.library || root.user-form) && PopupData.show-age-rating: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: @tr("Age rating");
-                        }
 
-                        FlexboxLayout {
-                            spacing: 6px;
-                            if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.library: Option {
-                                text: @tr("age rating" => "None");
-                                value: -1;
-                            }
-
-                            for rating in PopupData.age-ratings: Option {
-                                text: rating.name;
-                                value: rating.id;
-                                clicked => {
-                                    PopupData.edited();
-                                }
-                            }
-                        }
-                    }
-                    if PopupData.kind == PopupKind.person: Field {
-                        label: @tr("First name");
-                        text <=> PopupData.first-name;
-                        first: true;
-                    }
-                    if PopupData.kind == PopupKind.person: Field {
-                        label: @tr("Last name");
-                        text <=> PopupData.last-name;
-                    }
-                    if PopupData.kind == PopupKind.person: Field {
-                        label: @tr("Pseudonym");
-                        text <=> PopupData.pseudonym;
-                    }
-                    if PopupData.kind == PopupKind.person: VerticalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: @tr("Description");
-                        }
-
-                        TextEdit {
-                            height: 100px;
-                            wrap: word-wrap;
-                            text <=> PopupData.description;
-                        }
-                    }
-                    if PopupData.kind == PopupKind.user: HorizontalLayout {
-                        spacing: 8px;
-                        if PopupData.can-reset: Button {
-                            text: @tr("Reset password");
-                            enabled: !PopupData.busy;
+                        TouchArea {
+                            mouse-cursor: pointer;
                             clicked => {
-                                PopupData.reset-password();
+                                PopupData.picked = option.id;
+                                PopupData.edited();
                             }
                         }
-                        if PopupData.can-edit-permissions: Button {
-                            text: @tr("Permissions");
-                            enabled: PopupData.valid && !PopupData.busy;
+                    }
+                }
+            }
+            if PopupData.kind == PopupKind.pick-author: VerticalLayout {
+                spacing: 6px;
+                // No field to type in: for Escape to work.
+                init => {
+                    scope.focus();
+                }
+                InkText {
+                    text: PopupData.name;
+                    color: Theme.colors.muted;
+                    wrap: word-wrap;
+                }
+
+                for name[index] in PopupData.candidates: InkChoice {
+                    text: name;
+                    selected: PopupData.candidate == index;
+                    clicked => {
+                        PopupData.candidate = index;
+                        PopupData.edited();
+                    }
+                }
+            }
+            if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.role || PopupData.kind == PopupKind.library || PopupData.kind == PopupKind.age-rating || PopupData.kind == PopupKind.rank || PopupData.kind == PopupKind.category: Field {
+                label: @tr("Name");
+                text <=> PopupData.name;
+                first: true;
+            }
+            if PopupData.kind == PopupKind.rank: Field {
+                label: @tr("Level (higher for better)");
+                text <=> PopupData.value;
+                input-type: InputType.number;
+            }
+            if PopupData.kind == PopupKind.age-rating: Field {
+                label: @tr("Value (higher for older audiences)");
+                text <=> PopupData.value;
+                input-type: InputType.number;
+            }
+            if PopupData.kind == PopupKind.save-point: FolderPicker {
+                path <=> PopupData.name;
+                edited => {
+                    PopupData.edited();
+                }
+            }
+            if PopupData.kind == PopupKind.delete-library: InkText {
+                text: @tr("Its series are not deleted: they are no longer in any library.");
+                wrap: word-wrap;
+            }
+            if PopupData.kind == PopupKind.delete-save-point: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("Its series are not deleted: the server moves them to the other save points. If it fails, the save point is not deleted.");
+                    wrap: word-wrap;
+                }
+
+                if PopupData.preview == 0: InkText {
+                    text: @tr("Checking that the other save points have room for its series…");
+                    wrap: word-wrap;
+                }
+                if PopupData.preview == 1: InkText {
+                    text: @tr("Series to move: {} ({} {})", PopupData.series-count, PopupData.size, root.unit(PopupData.size-unit));
+                    wrap: word-wrap;
+                }
+                if PopupData.preview == 1 && PopupData.large: InkText {
+                    text: @tr("This save point is big: moving its series may take some time.");
+                    wrap: word-wrap;
+                    color: Theme.colors.warning;
+                }
+                if PopupData.preview == 1 && PopupData.refusal != "": InkText {
+                    text: Texts.text(PopupData.refusal);
+                    wrap: word-wrap;
+                    color: Theme.colors.danger;
+                }
+                if PopupData.preview == 2: InkText {
+                    text: @tr("Could not check whether the other save points have room. The server checks it again before moving anything.");
+                    wrap: word-wrap;
+                }
+            }
+            if PopupData.kind == PopupKind.tag: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("Color");
+                }
+
+                FlexboxLayout {
+                    spacing: 8px;
+                    for swatch in [#f44336, #e91e63, #9c27b0, #673ab7, #3f51b5, #0000ff, #2196f3, #00bcd4, #009688, #4caf50, #8bc34a, #cddc39, #ffeb3b, #ffc107, #ff9800, #ff5722, #795548, #9e9e9e, #607d8b, #000000, #ffffff]: Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: swatch;
+                        border-width: PopupData.color == swatch ? 3px : 1px;
+                        border-color: PopupData.color == swatch ? Theme.colors.foreground : Theme.colors.field-border;
+                        TouchArea {
+                            mouse-cursor: pointer;
                             clicked => {
-                                PopupData.edit-permissions();
+                                PopupData.pick-color(swatch);
                             }
                         }
                     }
-                    if PopupData.kind == PopupKind.user && PopupData.new-password != "": VerticalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: @tr("New password");
-                        }
+                }
 
-                        LineEdit {
-                            text: PopupData.new-password;
-                            read-only: true;
-                        }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 32px;
+                        border-radius: 6px;
+                        background: PopupData.color;
                     }
-                    if PopupData.kind == PopupKind.permissions: HorizontalLayout {
-                        spacing: 16px;
-                        // No field to type in: for Escape to work.
-                        init => {
-                            scope.focus();
-                        }
-                        PermissionColumn {
-                            title: @tr("permission group" => "Read");
-                            rows <=> PopupData.read-permissions;
-                        }
 
-                        PermissionColumn {
-                            title: @tr("permission group" => "Write");
-                            rows <=> PopupData.write-permissions;
-                        }
-
-                        PermissionColumn {
-                            title: @tr("permission group" => "Delete");
-                            rows <=> PopupData.delete-permissions;
-                        }
-
-                        PermissionColumn {
-                            title: @tr("permission group" => "Others");
-                            rows <=> PopupData.other-permissions;
-                        }
-                    }
-                    if PopupData.kind == PopupKind.serie: SerieEditForm {
+                    InkField {
+                        text <=> PopupData.hex;
+                        placeholder: "#RRGGBB";
                         edited => {
+                            PopupData.hex-edited();
+                        }
+                        accepted => {
+                            PopupData.confirm();
+                        }
+                    }
+                }
+            }
+            if root.user-form: Field {
+                label: @tr("Username");
+                text <=> PopupData.name;
+                first: true;
+            }
+            if PopupData.kind == PopupKind.new-user: Field {
+                label: @tr("Password");
+                text <=> PopupData.password;
+                input-type: InputType.password;
+            }
+            if PopupData.kind == PopupKind.new-user: InkText {
+                text: @tr("At least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
+                wrap: word-wrap;
+                color: Theme.colors.muted;
+            }
+            if root.user-form: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("Role");
+                }
+
+                FlexboxLayout {
+                    spacing: 6px;
+                    for role in PopupData.roles: InkChoice {
+                        text: Permissions.role(role);
+                        selected: PopupData.role == role;
+                        clicked => {
+                            PopupData.role = role;
+                        }
+                    }
+                }
+            }
+            if (PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.library || root.user-form) && PopupData.show-age-rating: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("Age rating");
+                }
+
+                FlexboxLayout {
+                    spacing: 6px;
+                    if PopupData.kind == PopupKind.tag || PopupData.kind == PopupKind.library: Option {
+                        text: @tr("age rating" => "None");
+                        value: -1;
+                    }
+
+                    for rating in PopupData.age-ratings: Option {
+                        text: rating.name;
+                        value: rating.id;
+                        clicked => {
                             PopupData.edited();
                         }
-                        init => {
-                            scope.focus();
-                        }
                     }
-                    if PopupData.kind == PopupKind.inverse: InverseForm {
-                        init => {
-                            scope.focus();
-                        }
-                    }
-                    if PopupData.error != "": Text {
-                        text: Texts.text(PopupData.error);
-                        color: #e53935;
-                        wrap: word-wrap;
-                    }
+                }
+            }
+            if PopupData.kind == PopupKind.person: Field {
+                label: @tr("First name");
+                text <=> PopupData.first-name;
+                first: true;
+            }
+            if PopupData.kind == PopupKind.person: Field {
+                label: @tr("Last name");
+                text <=> PopupData.last-name;
+            }
+            if PopupData.kind == PopupKind.person: Field {
+                label: @tr("Pseudonym");
+                text <=> PopupData.pseudonym;
+            }
+            if PopupData.kind == PopupKind.person: VerticalLayout {
+                spacing: 4px;
+                InkText {
+                    text: @tr("Description");
+                }
 
-                    HorizontalLayout {
-                        alignment: end;
-                        spacing: 8px;
-                        Button {
-                            text: PopupData.kind == PopupKind.pick-serie && PopupData.current == "" ? @tr("Skip") : @tr("Cancel");
-                            clicked => {
-                                PopupData.cancel();
-                            }
-                        }
+                InkTextEdit {
+                    height: 100px;
+                    label: @tr("Description");
+                    text <=> PopupData.description;
+                }
+            }
+            if PopupData.kind == PopupKind.user: HorizontalLayout {
+                spacing: 8px;
+                if PopupData.can-reset: InkButton {
+                    text: @tr("Reset password");
+                    enabled: !PopupData.busy;
+                    clicked => {
+                        PopupData.reset-password();
+                    }
+                }
+                if PopupData.can-edit-permissions: InkButton {
+                    text: @tr("Permissions");
+                    enabled: PopupData.valid && !PopupData.busy;
+                    clicked => {
+                        PopupData.edit-permissions();
+                    }
+                }
+            }
+            if PopupData.kind == PopupKind.user && PopupData.new-password != "": VerticalLayout {
+                spacing: 4px;
+                InkText {
+                    text: @tr("New password");
+                }
 
-                        Button {
-                            text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : @tr("Save");
-                            primary: true;
-                            enabled: PopupData.valid && !PopupData.busy;
-                            clicked => {
-                                PopupData.confirm();
-                            }
-                        }
+                InkField {
+                    label: @tr("New password");
+                    text: PopupData.new-password;
+                    read-only: true;
+                }
+            }
+            if PopupData.kind == PopupKind.permissions: FlexboxLayout {
+                flex-wrap: wrap;
+                spacing: 16px;
+                // No field to type in: for Escape to work.
+                init => {
+                    scope.focus();
+                }
+                PermissionColumn {
+                    title: @tr("permission group" => "Read");
+                    rows <=> PopupData.read-permissions;
+                }
+
+                PermissionColumn {
+                    title: @tr("permission group" => "Write");
+                    rows <=> PopupData.write-permissions;
+                }
+
+                PermissionColumn {
+                    title: @tr("permission group" => "Delete");
+                    rows <=> PopupData.delete-permissions;
+                }
+
+                PermissionColumn {
+                    title: @tr("permission group" => "Others");
+                    rows <=> PopupData.other-permissions;
+                }
+            }
+            if PopupData.kind == PopupKind.serie: SerieEditForm {
+                edited => {
+                    PopupData.edited();
+                }
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.inverse: InverseForm {
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.error != "": InkText {
+                text: Texts.text(PopupData.error);
+                color: Theme.colors.danger;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                InkButton {
+                    text: PopupData.kind == PopupKind.pick-serie && PopupData.current == "" ? @tr("Skip") : @tr("Cancel");
+                    clicked => {
+                        PopupData.cancel();
+                    }
+                }
+
+                InkButton {
+                    text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : @tr("Save");
+                    primary: true;
+                    enabled: PopupData.valid && !PopupData.busy;
+                    clicked => {
+                        PopupData.confirm();
                     }
                 }
             }
