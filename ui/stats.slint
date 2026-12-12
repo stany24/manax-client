@@ -1,5 +1,7 @@
 import { ListView, Palette, ScrollView } from "std-widgets.slint";
-import { StatRow, StatSerie } from "types.slint";
+import { Section, Sections, StatRow, StatSerie } from "types.slint";
+import { InkCard, InkMuted, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
 /// What the stats pages show, as C# `UserStatsPageView` and `ServerStatsPageView`: bars in place of the charts.
@@ -45,31 +47,37 @@ component Card inherits Rectangle {
 }
 
 component Bar inherits HorizontalLayout {
-    in property <StatRow> stat;
+    in property <string> label;
+    in property <string> value;
+    in property <float> fraction;
+    in property <color> fill: Theme.colors.accent;
     spacing: 12px;
-    Text {
+    InkText {
         width: 180px;
-        text: root.stat.label;
+        text: root.label;
         overflow: elide;
         vertical-alignment: center;
     }
 
-    Rectangle {
+    VerticalLayout {
+        alignment: center;
         horizontal-stretch: 1;
-        height: 20px;
-        background: #8882;
-        border-radius: 4px;
         Rectangle {
-            x: 0;
-            width: parent.width * max(0, min(1, root.stat.fraction));
-            background: root.stat.color;
-            border-radius: 4px;
+            height: 10px;
+            background: Theme.colors.track;
+            border-radius: 5px;
+            Rectangle {
+                x: 0;
+                width: parent.width * max(0, min(1, root.fraction));
+                background: root.fill;
+                border-radius: 5px;
+            }
         }
     }
 
-    Text {
-        width: 80px;
-        text: root.stat.value;
+    InkText {
+        width: 56px;
+        text: root.value;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -92,55 +100,81 @@ component Figure inherits HorizontalLayout {
 }
 
 export component UserStatsView inherits Rectangle {
-  scroll := ScrollView {
     VerticalLayout {
-        width: scroll.visible-width;
-        padding: 16px;
-        spacing: 12px;
-        alignment: start;
-
-        if StatsData.status != "": Text {
-            text: Texts.text(StatsData.status);
-            horizontal-alignment: center;
+        PageHeader {
+            title: Sections.label(Section.user-stats);
         }
-        if StatsData.status == "": Card {
-            title: @tr("Series progress");
-            Bar {
-                stat: { label: @tr("Completed"), value: "\{StatsData.series-completed}", fraction: StatsData.series-completed / max(1, StatsData.series-completed + StatsData.series-in-progress + StatsData.series-remaining), color: #43a047 };
-            }
 
-            Bar {
-                stat: { label: @tr("In progress"), value: "\{StatsData.series-in-progress}", fraction: StatsData.series-in-progress / max(1, StatsData.series-completed + StatsData.series-in-progress + StatsData.series-remaining), color: #fb8c00 };
-            }
+        scroll := ScrollView {
+            VerticalLayout {
+                width: scroll.visible-width;
+                padding: Theme.page-padding;
+                padding-top: Theme.spacing-large;
+                spacing: Theme.spacing-large;
+                alignment: start;
 
-            Bar {
-                stat: { label: @tr("Remaining"), value: "\{StatsData.series-remaining}", fraction: StatsData.series-remaining / max(1, StatsData.series-completed + StatsData.series-in-progress + StatsData.series-remaining), color: #9e9e9e };
-            }
-        }
-        if StatsData.status == "": Card {
-            title: @tr("Chapters progress");
-            Bar {
-                stat: { label: @tr("Read"), value: "\{StatsData.chapters-read}", fraction: StatsData.chapters-read / max(1, StatsData.chapters-read + StatsData.chapters-remaining), color: #43a047 };
-            }
+                if StatsData.status != "": InkMuted {
+                    text: Texts.text(StatsData.status);
+                    horizontal-alignment: center;
+                }
+                if StatsData.status == "": InkCard {
+                    title: @tr("Series progress");
+                    Bar {
+                        label: @tr("Completed");
+                        value: StatsData.series-completed;
+                        fraction: StatsData.series-completed / max(1, StatsData.series-completed + StatsData.series-in-progress + StatsData.series-remaining);
+                        fill: Theme.colors.success;
+                    }
 
-            Bar {
-                stat: { label: @tr("Remaining"), value: "\{StatsData.chapters-remaining}", fraction: StatsData.chapters-remaining / max(1, StatsData.chapters-read + StatsData.chapters-remaining), color: #9e9e9e };
-            }
-        }
-        if StatsData.status == "" && StatsData.ranks.length > 0: Card {
-            title: @tr("Rank distribution");
-            for item in StatsData.ranks: Bar {
-                stat: item;
-            }
-        }
-        if StatsData.status == "" && StatsData.reads.length > 0: Card {
-            title: @tr("Reads per day");
-            for item in StatsData.reads: Bar {
-                stat: item;
+                    Bar {
+                        label: @tr("In progress");
+                        value: StatsData.series-in-progress;
+                        fraction: StatsData.series-in-progress / max(1, StatsData.series-completed + StatsData.series-in-progress + StatsData.series-remaining);
+                        fill: Theme.colors.warning;
+                    }
+
+                    Bar {
+                        label: @tr("Remaining");
+                        value: StatsData.series-remaining;
+                        fraction: StatsData.series-remaining / max(1, StatsData.series-completed + StatsData.series-in-progress + StatsData.series-remaining);
+                        fill: Theme.colors.muted;
+                    }
+                }
+                if StatsData.status == "": InkCard {
+                    title: @tr("Chapters progress");
+                    Bar {
+                        label: @tr("Read");
+                        value: StatsData.chapters-read;
+                        fraction: StatsData.chapters-read / max(1, StatsData.chapters-read + StatsData.chapters-remaining);
+                        fill: Theme.colors.success;
+                    }
+
+                    Bar {
+                        label: @tr("Remaining");
+                        value: StatsData.chapters-remaining;
+                        fraction: StatsData.chapters-remaining / max(1, StatsData.chapters-read + StatsData.chapters-remaining);
+                        fill: Theme.colors.muted;
+                    }
+                }
+                if StatsData.status == "" && StatsData.ranks.length > 0: InkCard {
+                    title: @tr("Rank distribution");
+                    for item in StatsData.ranks: Bar {
+                        label: item.label;
+                        value: item.value;
+                        fraction: item.fraction;
+                    }
+                }
+                if StatsData.status == "" && StatsData.reads.length > 0: InkCard {
+                    title: @tr("Reads per day");
+                    for item in StatsData.reads: Bar {
+                        label: item.label;
+                        value: item.value;
+                        fraction: item.fraction;
+                    }
+                }
             }
         }
     }
-  }
 }
 
 export component ServerStatsView inherits Rectangle {
@@ -198,7 +232,10 @@ export component ServerStatsView inherits Rectangle {
         if StatsData.status == "" && StatsData.libraries.length > 0: Card {
             title: @tr("Series per library");
             for item in StatsData.libraries: Bar {
-                stat: item;
+                label: item.label;
+                value: item.value;
+                fraction: item.fraction;
+                fill: item.color;
             }
         }
         if StatsData.status == "" && StatsData.never-read.length > 0: Card {
