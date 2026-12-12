@@ -1,8 +1,8 @@
-import { Button, CheckBox, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, SpinBox } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { ManualCleanupTab } from "manual-cleanup.slint";
 import { ImageEditorTab } from "image-editor.slint";
-import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkHeading, InkMuted, InkProgress, InkSpinBox, InkText } from "ink.slint";
+import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 
 export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor, auto-upload }
@@ -101,24 +101,23 @@ export global UploadSettingsData {
     callback save();
 }
 
-component Title inherits InkHeading { }
-
 component Description inherits InkMuted {
     wrap: word-wrap;
     font-size: Theme.font-size-small;
 }
 
-component FetchTab inherits VerticalLayout {
+/// The content of a tab, under its header.
+component Body inherits VerticalLayout {
+    vertical-stretch: 1;
+    padding: Theme.page-padding;
+    padding-top: Theme.spacing-large;
     spacing: 12px;
+}
 
-    HorizontalLayout {
-        spacing: 12px;
-        Title {
-            text: @tr("Fetch from sources");
-            horizontal-stretch: 1;
-        }
-
-        Button {
+component FetchTab inherits VerticalLayout {
+    PageHeader {
+        title: @tr("Fetch from sources");
+        InkButton {
             text: @tr("Skip");
             enabled: !UploadData.busy;
             clicked => {
@@ -127,6 +126,8 @@ component FetchTab inherits VerticalLayout {
         }
     }
 
+    Body {
+
     ScrollView {
         vertical-stretch: 1;
         VerticalLayout {
@@ -134,12 +135,12 @@ component FetchTab inherits VerticalLayout {
             spacing: 12px;
             for source in UploadData.sources: VerticalLayout {
                 spacing: 4px;
-                Text {
+                InkText {
                     text: source.path;
                     overflow: elide;
                 }
 
-                ProgressIndicator {
+                InkProgress {
                     progress: source.count == 0 ? 0 : source.moved / source.count;
                 }
 
@@ -150,19 +151,18 @@ component FetchTab inherits VerticalLayout {
         }
     }
 
-    if UploadData.status != "": Text {
+    if UploadData.status != "": InkError {
         text: Texts.text(UploadData.status);
-        color: #e53935;
-        wrap: word-wrap;
     }
 
-    Button {
+    InkButton {
         text: @tr("Fetch all");
         primary: true;
         enabled: !UploadData.busy;
         clicked => {
             UploadData.fetch();
         }
+    }
     }
 }
 
@@ -171,21 +171,21 @@ component Progress inherits VerticalLayout {
     in property <int> done;
     in property <int> total;
 
-    spacing: 4px;
+    spacing: 6px;
+    vertical-stretch: 0;
     HorizontalLayout {
-        Text {
+        InkText {
             text: root.label;
             font-weight: 600;
             horizontal-stretch: 1;
         }
 
-        Text {
+        InkMuted {
             text: root.done + " / " + root.total;
-            opacity: 0.7;
         }
     }
 
-    ProgressIndicator {
+    InkProgress {
         progress: root.total == 0 ? 0 : root.done / root.total;
     }
 }
@@ -201,16 +201,9 @@ component AutoCleanupTab inherits VerticalLayout {
         return @tr("Cleanup stopped: {}", error.detail);
     }
 
-    spacing: 12px;
-
-    HorizontalLayout {
-        spacing: 12px;
-        Title {
-            text: @tr("Auto cleanup");
-            horizontal-stretch: 1;
-        }
-
-        Button {
+    PageHeader {
+        title: @tr("Auto cleanup");
+        InkButton {
             text: @tr("Skip");
             enabled: !UploadData.busy;
             clicked => {
@@ -218,6 +211,8 @@ component AutoCleanupTab inherits VerticalLayout {
             }
         }
     }
+
+    Body {
 
     Progress {
         label: @tr("Archive processing");
@@ -231,7 +226,7 @@ component AutoCleanupTab inherits VerticalLayout {
         total: UploadData.images;
     }
 
-    Button {
+    InkButton {
         text: UploadData.busy ? @tr("Processing…") : @tr("Start cleanup");
         primary: true;
         enabled: !UploadData.busy;
@@ -240,7 +235,7 @@ component AutoCleanupTab inherits VerticalLayout {
         }
     }
 
-    if UploadData.errors.length > 0: Text {
+    if UploadData.errors.length > 0: InkText {
         text: @tr("Errors ({})", UploadData.errors.length);
         font-weight: 600;
     }
@@ -249,17 +244,15 @@ component AutoCleanupTab inherits VerticalLayout {
         vertical-stretch: 1;
         for error in UploadData.errors: VerticalLayout {
             padding-bottom: 6px;
-            Text {
+            InkError {
                 text: root.message(error);
-                color: #e53935;
-                wrap: word-wrap;
             }
         }
+    }
     }
 }
 
 component AutoUploadTab inherits VerticalLayout {
-    spacing: 8px;
     pure function status(status: string) -> string {
         if status == "Pending" { return @tr("upload status" => "Pending"); }
         if status == "WaitingForUser" { return @tr("upload status" => "Waiting for you"); }
@@ -281,15 +274,9 @@ component AutoUploadTab inherits VerticalLayout {
         return @tr("The upload stopped: {}", error.detail);
     }
 
-    Text {
-        text: @tr("Auto upload");
-        font-size: 18px;
-        font-weight: 600;
-    }
-
-    HorizontalLayout {
-        alignment: start;
-        Button {
+    PageHeader {
+        title: @tr("Auto upload");
+        InkButton {
             text: @tr("Upload");
             primary: true;
             enabled: !UploadData.busy;
@@ -298,6 +285,8 @@ component AutoUploadTab inherits VerticalLayout {
             }
         }
     }
+
+    Body {
 
     if UploadData.to-compress > 0: Progress {
         label: @tr("Compressed chapters: {} of {}", UploadData.compressed, UploadData.to-compress);
@@ -312,22 +301,24 @@ component AutoUploadTab inherits VerticalLayout {
 
     ListView {
         vertical-stretch: 1;
-        for serie in UploadData.series: HorizontalLayout {
-            spacing: 8px;
-            padding-bottom: 6px;
-            Text {
+        for serie in UploadData.series: InkRow {
+            height: 46px;
+            InkText {
                 text: serie.title == "" ? serie.name : serie.name + " (" + serie.title + ")";
                 horizontal-stretch: 1;
                 overflow: elide;
+                vertical-alignment: center;
             }
 
-            Text {
+            InkText {
                 text: serie.uploaded + "/" + serie.total;
+                vertical-alignment: center;
             }
 
-            Text {
+            InkText {
                 text: root.status(serie.status);
-                color: serie.status == "Failed" ? #e53935 : serie.status == "Uploaded" ? #43a047 : #888;
+                color: serie.status == "Failed" ? Theme.colors.danger : serie.status == "Uploaded" ? Theme.colors.success : Theme.colors.muted;
+                vertical-alignment: center;
             }
         }
     }
@@ -336,18 +327,16 @@ component AutoUploadTab inherits VerticalLayout {
         vertical-stretch: 1;
         for error in UploadData.upload-errors: VerticalLayout {
             padding-bottom: 6px;
-            Text {
+            InkError {
                 text: root.message(error);
-                color: #e53935;
-                wrap: word-wrap;
             }
         }
+    }
     }
 }
 
 export component UploadView inherits Rectangle {
     VerticalLayout {
-        padding: 16px;
         if UploadData.tab == UploadTab.fetch: FetchTab { }
         if UploadData.tab == UploadTab.auto-cleanup: AutoCleanupTab { }
         if UploadData.tab == UploadTab.manual-cleanup: ManualCleanupTab {
