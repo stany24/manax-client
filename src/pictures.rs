@@ -9,7 +9,8 @@ use std::sync::Once;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
-use image::{DynamicImage, ImageError, ImageReader};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageError, ImageReader};
 use jxl_oxide::integration::JxlDecoder;
 use manax_library::dto::setting::ImageFormat;
 
@@ -33,6 +34,8 @@ impl fmt::Display for PictureError {
         }
     }
 }
+
+impl std::error::Error for PictureError {}
 
 impl From<io::Error> for PictureError {
     fn from(error: io::Error) -> Self {
@@ -113,20 +116,20 @@ fn reader(path: &Path) -> Result<ImageReader<BufReader<File>>, PictureError> {
 /// Read from the header where the format allows.
 pub fn dimensions(path: &Path) -> Result<(u32, u32), PictureError> {
     if is_jxl(path)? {
-        return Ok(image::ImageDecoder::dimensions(&jxl_decoder(path)?));
+        return Ok(jxl_decoder(path)?.dimensions());
     }
     Ok(reader(path)?.into_dimensions()?)
 }
 
 /// `heifer` gives a monochrome HEIF or AVIF as RGB: one without any colour or transparency is made gray again.
-fn gray_heif(path: &Path, image: DynamicImage) -> io::Result<DynamicImage> {
-    let colourless = start_of(path)?.get(4..8) == Some(b"ftyp")
+fn gray_heif(start: &[u8], image: DynamicImage) -> DynamicImage {
+    let colourless = start.get(4..8) == Some(b"ftyp")
         && !image.color().has_alpha()
         && image
             .to_rgb8()
             .pixels()
             .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]);
-    Ok(if colourless { image.grayscale() } else { image })
+    if colourless { image.grayscale() } else { image }
 }
 
 /// 8 bits per channel: gray stays gray, an image with transparency is RGBA.
@@ -135,12 +138,54 @@ pub fn decode(path: &Path) -> Result<DynamicImage, PictureError> {
         DynamicImage::from_decoder(jxl_decoder(path)?)?
     } else {
         let image = reader(path)?.decode()?;
-        gray_heif(path, image)?
+        gray_heif(&start_of(path)?, image)
     };
-    Ok(match (image.color().has_alpha(), image.color().has_color()) {
+    Ok(eight_bits(image))
+}
+
+fn eight_bits(image: DynamicImage) -> DynamicImage {
+    match (image.color().has_alpha(), image.color().has_color()) {
         (true, _) => DynamicImage::ImageRgba8(image.into_rgba8()),
         (false, true) => DynamicImage::ImageRgb8(image.into_rgb8()),
         (false, false) => DynamicImage::ImageLuma8(image.into_luma8()),
+    }
+}
+
+/// As [`decode`], from memory, the EXIF orientation applied.
+pub fn decode_bytes(bytes: &[u8]) -> Result<DynamicImage, PictureError> {
+    register_decoders();
+    if bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(b"\0\0\0\x0cJXL ") {
+        let data = without_compressed_boxes(bytes.to_vec());
+        let decoder = JxlDecoder::new(Cursor::new(data))?;
+        return Ok(eight_bits(DynamicImage::from_decoder(decoder)?));
+    }
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    reader.no_limits();
+    let mut decoder = reader.into_decoder()?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok(eight_bits(gray_heif(bytes, image)))
+}
+
+/// Whether the image can be sent as it is: in `format`, upright and no wider than `max_width`.
+pub fn fits(bytes: &[u8], format: ImageFormat, max_width: u32) -> bool {
+    let wanted = match format {
+        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
+        ImageFormat::Png => image::ImageFormat::Png,
+        ImageFormat::Webp => image::ImageFormat::WebP,
+    };
+    let Ok(reader) = ImageReader::new(Cursor::new(bytes)).with_guessed_format() else {
+        return false;
+    };
+    if reader.format() != Some(wanted) {
+        return false;
+    }
+    reader.into_decoder().is_ok_and(|mut decoder| {
+        decoder.dimensions().0 <= max_width
+            && decoder
+                .orientation()
+                .is_ok_and(|orientation| orientation == Orientation::NoTransforms)
     })
 }
 

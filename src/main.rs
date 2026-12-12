@@ -34,6 +34,7 @@ mod persons;
 mod pictures;
 mod popup;
 mod posters;
+mod prepare;
 mod ranks;
 mod reader;
 mod recent;

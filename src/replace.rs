@@ -15,7 +15,7 @@ use crate::app::App;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::{background, compute};
 use crate::upload_trash::server_folder_name;
-use crate::{PopupData, PopupKind, archives, notices, storage};
+use crate::{PopupData, PopupKind, archives, notices, prepare, storage};
 
 /// One folder per version of a chapter: a file changed on the server since is downloaded again.
 fn folder_of(root: &Path, server: &str, chapter: &ChapterDto) -> PathBuf {
@@ -109,6 +109,7 @@ async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: NewChapterDto) -> Re
         .await
         .map_err(|error| failed(error.to_string()))?
         .map_err(|error| failed(error.to_string()))?;
+    let archive = prepare::chapter(&api, archive).await?;
     api.replace_chapter(&chapter, &archive).await?;
     if let Err(error) = fs::remove_dir_all(&folder) {
         tracing::warn!(%error, "could not delete the folder of the replaced chapter");

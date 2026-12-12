@@ -40,6 +40,9 @@ msgstr "La page n'existe pas"
 msgid "Chapter already exists"
 msgstr "Le chapitre existe déjà"
 
+msgid "Invalid chapter data"
+msgstr "Données de chapitre invalides"
+
 msgid "A replacement of this chapter is already being processed, try again once it is done"
 msgstr "Un remplacement de ce chapitre est déjà en cours, réessayez une fois qu'il est terminé"
 

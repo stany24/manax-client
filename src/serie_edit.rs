@@ -20,6 +20,7 @@ use crate::app::App;
 use crate::browse::full_name;
 use crate::images::{decode_to_cover, decode_to_width};
 use crate::popup::{self, Form, Popup};
+use crate::prepare;
 use crate::runtime::{background, compute};
 use crate::{
     AgeOption, AppWindow, InverseRow, Pick, PickGroup, PopupData, PopupKind, SerieEditData, TitleRow, VolumeEditRow,
@@ -877,6 +878,11 @@ fn replace_image(app: &Rc<App>, picture: Picture) {
             let name = file.file_name();
             let result = background(async move {
                 let bytes = file.read().await;
+                let kind = match picture {
+                    Picture::Poster => prepare::Kind::Poster,
+                    Picture::Banner => prepare::Kind::Banner,
+                };
+                let bytes = prepare::image(&api, bytes, kind).await?;
                 match picture {
                     Picture::Poster => api.replace_serie_poster(serie_id, &bytes, &name).await,
                     Picture::Banner => api.replace_serie_banner(serie_id, &bytes, &name).await,

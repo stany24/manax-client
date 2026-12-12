@@ -23,6 +23,7 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
 use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
+use crate::prepare;
 
 const MAX_SERIE_UPDATE_ATTEMPTS: u32 = 4;
 const MAX_DOWNLOAD_ATTEMPTS: u32 = 4;
@@ -586,7 +587,11 @@ impl Migrator {
                 return Err(fail("PosterFailed", serie.title(), "Unexpected"));
             }
         };
-        match self.api.upload_serie_poster(id, &poster, "poster.jpg").await {
+        let sent = match prepare::image(&self.api, poster, prepare::Kind::Poster).await {
+            Ok(poster) => self.api.upload_serie_poster(id, &poster, "poster.jpg").await,
+            Err(error) => Err(error),
+        };
+        match sent {
             Err(error) if error.code() != Some(ErrorCode::PosterAlreadyExists) => {
                 Err(api_fail("PosterFailed", serie.title(), &error))
             }
@@ -859,10 +864,10 @@ async fn migrate_chapter(api: &ManaxApi, komga: &Komga, chapter: &ChapterUpload,
         creation: chapter.book.created,
         last_modification: chapter.book.last_modified,
     };
-    let result = if chapter.replace {
-        api.replace_chapter(&dto, &data).await
-    } else {
-        api.upload_chapter(&dto, &data).await
+    let result = match prepare::chapter(api, data).await {
+        Ok(data) if chapter.replace => api.replace_chapter(&dto, &data).await,
+        Ok(data) => api.upload_chapter(&dto, &data).await,
+        Err(error) => Err(error),
     };
     match result {
         Ok(()) => true,
