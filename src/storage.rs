@@ -11,7 +11,24 @@ pub const DATA_FOLDER_VARIABLE: &str = "MANAX_CLIENT_DATA_DIR";
 pub fn data_folder() -> PathBuf {
     match std::env::var_os(DATA_FOLDER_VARIABLE) {
         Some(folder) if !folder.is_empty() => PathBuf::from(folder),
-        _ => dirs::config_dir().unwrap_or_default().join("manax-client"),
+        _ => config_folder().unwrap_or_default().join("manax-client"),
+    }
+}
+
+/// The user's configuration folder, as `dirs::config_dir` finds it, but without the password database lookup when
+/// `HOME` is unset.
+fn config_folder() -> Option<PathBuf> {
+    let absolute = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if cfg!(windows) {
+        absolute("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        absolute("HOME").map(|home| home.join("Library/Application Support"))
+    } else {
+        absolute("XDG_CONFIG_HOME").or_else(|| absolute("HOME").map(|home| home.join(".config")))
     }
 }
 
