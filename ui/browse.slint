@@ -1,10 +1,10 @@
 import { BrowseData } from "browse-data.slint";
-import { FilterPanel } from "filter.slint";
+import { FilterBar } from "filter.slint";
 import { RecentView } from "recent.slint";
 import { SeriesView } from "series.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
-import { SerieRow } from "types.slint";
+import { CardMetrics, SerieRow } from "types.slint";
 
 component Tab inherits Rectangle {
     in property <string> text;
@@ -94,10 +94,8 @@ export component BrowseView inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             property <bool> library: BrowseData.selected != 0;
-            property <bool> wide: self.width >= 900px;
             // No filter for a library without series.
             property <bool> filtered: self.library && root.status == "";
-            property <length> panel-height: min(panel.natural-height, self.height - 40px);
 
             RecentView {
                 visible: !body.library;
@@ -108,9 +106,10 @@ export component BrowseView inherits Rectangle {
 
             grid := SeriesView {
                 visible: body.library;
-                x: 0px;
-                y: body.filtered && !body.wide ? body.panel-height + 24px : 0px;
-                width: body.filtered && body.wide ? body.width - 352px : body.width;
+                // The grid pads its cards by their spacing: the first one lines up with the page's content.
+                x: Theme.page-padding - CardMetrics.spacing;
+                y: body.filtered ? bar.height : 0px;
+                width: body.width - 2 * self.x;
                 height: body.height - self.y;
                 rows: root.rows;
                 status: root.status;
@@ -125,13 +124,11 @@ export component BrowseView inherits Rectangle {
                 }
             }
 
-            panel := FilterPanel {
+            bar := FilterBar {
                 visible: body.filtered;
-                wide: body.wide;
-                x: body.wide ? body.width - 336px : 16px;
-                y: 8px;
-                width: body.wide ? 320px : body.width - 32px;
-                height: body.wide ? body.height - 16px : body.panel-height;
+                y: 0px;
+                width: body.width;
+                height: self.preferred-height;
             }
         }
     }

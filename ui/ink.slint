@@ -80,3 +80,122 @@ export component InkButton inherits Rectangle {
         }
     }
 }
+
+/// A one-line text field, with an `icon` in front of it when given.
+export component InkField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <image> icon;
+    callback edited(string);
+    callback accepted(string);
+
+    height: Theme.control-height;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.colors.accent : Theme.colors.field-border;
+    background: Theme.colors.field;
+    forward-focus: input;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                width: 14px;
+                height: 14px;
+                source: root.icon;
+                colorize: Theme.colors.muted;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: input.text == "" ? root.placeholder : "";
+                color: Theme.colors.muted;
+                font-size: Theme.font-size;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: none;
+            }
+
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                single-line: true;
+                color: Theme.colors.foreground;
+                selection-background-color: Theme.colors.accent-fill;
+                selection-foreground-color: Theme.colors.on-accent;
+                font-size: Theme.font-size;
+                vertical-alignment: center;
+                accessible-label: root.placeholder;
+                edited => {
+                    root.edited(self.text);
+                }
+                accepted => {
+                    root.accepted(self.text);
+                }
+            }
+        }
+    }
+}
+
+/// A rounded toggle of a filter. `state`: 0 off, 1 included (or chosen), 2 excluded.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <int> state;
+    callback clicked();
+
+    height: Theme.control-height;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: self.state == 1 && !focus.has-focus ? 0px : 1px;
+    border-color: focus.has-focus ? Theme.colors.accent : self.state == 2 ? Theme.colors.muted : Theme.colors.field-border;
+    background: self.state == 1 ? Theme.colors.accent-soft : touch.has-hover ? Theme.colors.control : transparent;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.state != 0;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: (root.state == 2 ? "− " : "") + root.text;
+            color: root.state == 1 ? Theme.colors.accent-soft-text : root.state == 2 ? Theme.colors.muted : Theme.colors.secondary;
+            font-size: Theme.font-size;
+            font-weight: root.state == 1 ? 500 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

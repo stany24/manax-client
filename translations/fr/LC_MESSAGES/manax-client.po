@@ -1881,3 +1881,6 @@ msgstr "Ch. {} · p. {}"
 
 msgid "Ch. {}"
 msgstr "Ch. {}"
+
+msgid "Sort: {}"
+msgstr "Tri : {}"

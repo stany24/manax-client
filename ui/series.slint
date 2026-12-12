@@ -11,7 +11,7 @@ component SerieCardView inherits Rectangle {
     height: CardMetrics.height;
 
     VerticalLayout {
-        spacing: 4px;
+        spacing: 6px;
         Rectangle {
             height: CardMetrics.poster-height;
             background: Theme.colors.control;
@@ -25,20 +25,23 @@ component SerieCardView inherits Rectangle {
             }
         }
 
-        Text {
-            text: root.card.title;
-            overflow: elide;
-            color: Theme.colors.foreground;
-            font-family: Theme.body-font;
-            font-size: Theme.font-size;
-            font-weight: 500;
-        }
+        VerticalLayout {
+            spacing: 1px;
+            Text {
+                text: root.card.title;
+                overflow: elide;
+                color: Theme.colors.foreground;
+                font-family: Theme.body-font;
+                font-size: Theme.font-size;
+                font-weight: 500;
+            }
 
-        Text {
-            text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
-            color: Theme.colors.muted;
-            font-family: Theme.body-font;
-            font-size: Theme.font-size-small;
+            Text {
+                text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
+                color: Theme.colors.muted;
+                font-family: Theme.body-font;
+                font-size: Theme.font-size-small;
+            }
         }
     }
 
