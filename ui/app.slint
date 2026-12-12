@@ -1,4 +1,5 @@
 import { LoginView } from "login.slint";
+import { OnboardingData, OnboardingView } from "onboarding.slint";
 import { BrowseView } from "browse.slint";
 import { BrowseData } from "browse-data.slint";
 import { SerieData, SerieView } from "serie.slint";
@@ -75,6 +76,7 @@ import {
 
 export {
     Texts,
+    OnboardingData,
     MigrationData,
     MigrationLibraryRow,
     MigrationUserRow,
@@ -178,7 +180,10 @@ export component AppWindow inherits Window {
     in-out property <bool> remember;
     in property <string> login-error;
     in property <bool> login-busy;
+    in-out property <bool> claiming;
+    in-out property <string> password-confirmation;
     callback login();
+    callback claim();
     callback select-language(string);
     callback sign-out();
     callback sign-out-everywhere();
@@ -214,7 +219,8 @@ export component AppWindow inherits Window {
     out property <length> reader-view-height: reader.view-height;
 
     // The reader takes the whole window, as in C#.
-    property <bool> sidebar-visible: root.screen != Screen.login && root.screen != Screen.reader;
+    property <bool> sidebar-visible: root.screen != Screen.login && root.screen != Screen.onboarding
+        && root.screen != Screen.reader;
 
     changed screen => {
         if self.screen == Screen.reader {
@@ -248,6 +254,8 @@ export component AppWindow inherits Window {
         Rectangle {
             horizontal-stretch: 1;
 
+            if root.screen == Screen.onboarding: OnboardingView { }
+
             LoginView {
                 visible: root.screen == Screen.login;
                 address <=> root.address;
@@ -256,8 +264,13 @@ export component AppWindow inherits Window {
                 remember <=> root.remember;
                 error: root.login-error;
                 busy: root.login-busy;
+                claiming <=> root.claiming;
+                confirmation <=> root.password-confirmation;
                 login => {
                     root.login();
+                }
+                claim => {
+                    root.claim();
                 }
                 select-language(code) => {
                     root.select-language(code);

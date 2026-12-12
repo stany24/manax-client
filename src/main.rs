@@ -29,6 +29,7 @@ mod migrator;
 mod models;
 mod navigation;
 mod notices;
+mod onboarding;
 mod person;
 mod persons;
 mod pictures;

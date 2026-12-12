@@ -1,0 +1,71 @@
+import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
+import { Texts } from "texts.slint";
+
+/// The first steps of the owner of a server without save points, driven by `src/onboarding.rs`.
+export global OnboardingData {
+    in-out property <string> path;
+    // A key of `Texts`.
+    in property <string> error;
+    in property <bool> busy;
+    callback create-save-point();
+    callback skip();
+}
+
+export component OnboardingView inherits Rectangle {
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            VerticalBox {
+                width: 480px;
+                Text {
+                    text: @tr("Create your first save point");
+                    font-size: 24px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: @tr("A save point is a folder on the server where series are stored. No series can be added without one.");
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: @tr("Enter the absolute path of an existing folder, as the server sees it (inside the container with Docker).");
+                    wrap: word-wrap;
+                }
+
+                LineEdit {
+                    placeholder-text: @tr("Folder path on the server");
+                    text <=> OnboardingData.path;
+                    accepted => {
+                        OnboardingData.create-save-point();
+                    }
+                }
+
+                Button {
+                    text: @tr("Create save point");
+                    enabled: !OnboardingData.busy && OnboardingData.path != "";
+                    primary: true;
+                    clicked => {
+                        OnboardingData.create-save-point();
+                    }
+                }
+
+                Button {
+                    text: @tr("Skip for now");
+                    enabled: !OnboardingData.busy;
+                    clicked => {
+                        OnboardingData.skip();
+                    }
+                }
+
+                if OnboardingData.error != "": Text {
+                    text: Texts.text(OnboardingData.error);
+                    color: #e5484d;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

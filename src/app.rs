@@ -13,6 +13,7 @@ use crate::login_store::{self, LoginValues};
 use crate::migration;
 use crate::navigation::Page;
 use crate::notices::{self, Notices};
+use crate::onboarding;
 use crate::popup::Popup;
 use crate::runtime::background;
 use crate::store::{self, Store};
@@ -72,6 +73,7 @@ impl App {
         upload::attach(&app, window);
         server_settings::attach(&app, window);
         migration::attach(&app, window);
+        onboarding::attach(&app, window);
         notices::attach(&app, window);
         app
     }
@@ -127,6 +129,7 @@ impl App {
         self.store.clear();
         notices::clear(self);
         migration::reset(self);
+        onboarding::clear(self);
         let window = self.window();
         window.set_sidebar_access(Default::default());
         window.set_login_error(reason.into());
@@ -143,7 +146,13 @@ pub fn wire(app: &Rc<App>, window: &AppWindow) {
     let weak = Rc::downgrade(app);
     window.on_login(move || {
         if let Some(app) = weak.upgrade() {
-            login(&app);
+            login(&app, false);
+        }
+    });
+    let weak = Rc::downgrade(app);
+    window.on_claim(move || {
+        if let Some(app) = weak.upgrade() {
+            login(&app, true);
         }
     });
     let weak = Rc::downgrade(app);
@@ -248,10 +257,14 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, re
     }
     *app.api.borrow_mut() = Some(api.clone());
     *app.user.borrow_mut() = Some(user);
-    app.window().set_password(Default::default());
+    let window = app.window();
+    window.set_password(Default::default());
+    window.set_password_confirmation(Default::default());
+    window.set_claiming(false);
     sidebar::load_permissions(app);
     store::listen(app, &api);
     app.open_page(Page::Browse(BrowsePage::new(app)));
+    onboarding::check(app);
 }
 
 /// Saves each refresh token the server hands out, which replaces the remembered one, and forgets the remembered
@@ -287,7 +300,8 @@ fn remember_session(api: &ManaxApi) {
     });
 }
 
-fn login(app: &Rc<App>) {
+/// Signs in, or with `claim` makes the owner of a new server.
+fn login(app: &Rc<App>, claim: bool) {
     let window = app.window();
     if window.get_login_busy() {
         return;
@@ -310,7 +324,13 @@ fn login(app: &Rc<App>) {
         let result = background({
             let api = api.clone();
             let username = username.clone();
-            async move { api.login(&username, &password).await }
+            async move {
+                if claim {
+                    api.claim(&username, &password).await
+                } else {
+                    api.login(&username, &password).await
+                }
+            }
         })
         .await;
         let window = app.window();

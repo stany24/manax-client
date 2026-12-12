@@ -1844,3 +1844,36 @@ msgstr "Vous n'avez pas encore de catégories."
 
 msgid "{} series"
 msgstr "{} séries"
+
+msgid "Confirm the password"
+msgstr "Confirmer le mot de passe"
+
+msgid "You will own this server. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Vous serez propriétaire de ce serveur. Mot de passe : au moins 14 caractères, dont une majuscule, une minuscule et un chiffre ou un symbole."
+
+msgid "Claim the server"
+msgstr "Revendiquer le serveur"
+
+msgid "Back to sign-in"
+msgstr "Retour à la connexion"
+
+msgid "New server? Claim it"
+msgstr "Nouveau serveur ? Revendiquez-le"
+
+msgid "Create your first save point"
+msgstr "Créez votre premier point de sauvegarde"
+
+msgid "A save point is a folder on the server where series are stored. No series can be added without one."
+msgstr "Un point de sauvegarde est un dossier du serveur où les séries sont stockées. Aucune série ne peut être ajoutée sans lui."
+
+msgid "Enter the absolute path of an existing folder, as the server sees it (inside the container with Docker)."
+msgstr "Saisissez le chemin absolu d'un dossier existant, tel que le serveur le voit (dans le conteneur avec Docker)."
+
+msgid "Folder path on the server"
+msgstr "Chemin du dossier sur le serveur"
+
+msgid "Create save point"
+msgstr "Créer le point de sauvegarde"
+
+msgid "Skip for now"
+msgstr "Plus tard"

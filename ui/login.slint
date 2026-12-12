@@ -9,7 +9,24 @@ export component LoginView inherits Rectangle {
     // A key of `Texts`.
     in property <string> error;
     in property <bool> busy;
+    // The form makes the owner of a new server instead of signing in.
+    in-out property <bool> claiming;
+    in-out property <string> confirmation;
     callback login();
+    callback claim();
+    property <bool> mismatch: root.confirmation != "" && root.password != root.confirmation;
+    property <bool> can-claim: root.username != "" && root.password != "" && root.password == root.confirmation;
+
+    function submit() {
+        if root.busy {
+            return;
+        }
+        if !root.claiming {
+            root.login();
+        } else if root.can-claim {
+            root.claim();
+        }
+    }
     // A language code of `Languages`.
     callback select-language(string);
 
@@ -40,8 +57,27 @@ export component LoginView inherits Rectangle {
                     input-type: InputType.password;
                     text <=> root.password;
                     accepted => {
-                        root.login();
+                        root.submit();
                     }
+                }
+
+                if root.claiming: LineEdit {
+                    placeholder-text: @tr("Confirm the password");
+                    input-type: InputType.password;
+                    text <=> root.confirmation;
+                    accepted => {
+                        root.submit();
+                    }
+                }
+
+                if root.claiming: Text {
+                    text: @tr("You will own this server. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
+                    wrap: word-wrap;
+                }
+
+                if root.claiming && root.mismatch: Text {
+                    text: @tr("The passwords do not match.");
+                    color: #e5484d;
                 }
 
                 CheckBox {
@@ -50,11 +86,20 @@ export component LoginView inherits Rectangle {
                 }
 
                 Button {
-                    text: root.busy ? @tr("Signing in…") : @tr("Sign in");
-                    enabled: !root.busy;
+                    text: root.busy ? @tr("Signing in…") : root.claiming ? @tr("Claim the server") : @tr("Sign in");
+                    enabled: !root.busy && (!root.claiming || root.can-claim);
                     primary: true;
                     clicked => {
-                        root.login();
+                        root.submit();
+                    }
+                }
+
+                Button {
+                    text: root.claiming ? @tr("Back to sign-in") : @tr("New server? Claim it");
+                    enabled: !root.busy;
+                    clicked => {
+                        root.claiming = !root.claiming;
+                        root.confirmation = "";
                     }
                 }
 
