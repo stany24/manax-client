@@ -29,10 +29,15 @@ export global PersonsData {
 export component PersonsView inherits Rectangle {
     property <bool> wide: self.width >= 900px;
     property <length> card-width: 150px;
+    // The least space between two cards.
     property <length> card-spacing: 14px;
+    // The list draws its scrollbar over its content.
+    property <length> scrollbar-width: 14px;
     property <length> roles-width: 320px;
     property <length> body-height: self.height - 56px;
-    out property <int> columns: max(1, floor((people.visible-width + self.card-spacing) / (self.card-width + self.card-spacing)));
+    out property <int> columns: max(1, floor((people.visible-width - self.scrollbar-width + self.card-spacing) / (self.card-width + self.card-spacing)));
+    // What is left of the width goes between the cards, so a full row takes all of it.
+    property <length> row-spacing: self.columns > 1 ? (people.visible-width - self.scrollbar-width - self.columns * self.card-width) / (self.columns - 1) : self.card-spacing;
 
     changed columns => {
         PersonsData.columns-changed(self.columns);
@@ -70,8 +75,9 @@ export component PersonsView inherits Rectangle {
             content-y <=> PersonsData.content-y;
             for row in PersonsData.rows: HorizontalLayout {
                 height: 252px;
+                padding-right: root.scrollbar-width;
                 padding-bottom: Theme.spacing-large;
-                spacing: root.card-spacing;
+                spacing: root.row-spacing;
                 alignment: start;
                 for person in row.cards: Rectangle {
                     width: root.card-width;

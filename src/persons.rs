@@ -249,24 +249,18 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     let mut state = page.state.borrow_mut();
     patch(&state.roles, roles, |role| role.id);
 
-    let Some(mut persons) = store.persons() else {
+    let Some(persons) = store.persons() else {
         data.set_count(0);
         data.set_status(state.error.as_deref().unwrap_or("Loading").into());
         return;
     };
-    // As in C#, by last name then first name.
-    persons.sort_by(|a, b| {
-        collate::compare(&a.last_name, &b.last_name)
-            .then_with(|| collate::compare(&a.first_name, &b.first_name))
-            .then(a.id.cmp(&b.id))
-    });
     data.set_count(persons.len() as i32);
     data.set_status(if persons.is_empty() {
         "NoPersons".into()
     } else {
         Default::default()
     });
-    let cards = persons
+    let mut cards: Vec<PersonCard> = persons
         .iter()
         .map(|person| PersonCard {
             id: person.id as i32,
@@ -274,6 +268,8 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
             poster: state.posters.get(&person.id).cloned().flatten().unwrap_or_default(),
         })
         .collect();
+    // By the name shown, unlike C# (last name then first name).
+    cards.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     state.show(cards);
 
     let missing: Vec<i64> = persons
