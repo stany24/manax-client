@@ -34,7 +34,7 @@ export global BrowseData {
     in property <[RecentCard]> recent;
     in property <[ContinueCard]> continuing;
     in property <[RecentCard]> updated;
-    // The posters that fit in a row of the recent tab, set by it; it shows as many rows of new chapters and added series.
+    // The posters that fit in a row of the recent tab, set by it; it shows a row of new chapters and one of added series.
     in-out property <int> recent-columns: 1;
     callback recent-columns-changed();
     callback continue-reading(int);

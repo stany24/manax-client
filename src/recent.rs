@@ -22,8 +22,6 @@ use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
 use crate::{AppWindow, BrowseData, ContinueCard, RecentCard};
 
-/// The rows of new chapters and of added series, each as wide as the page.
-const RECENT_ROWS: usize = 2;
 const CONTINUE_COUNT: u32 = 30;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
 /// The poster of a recently added serie, in logical pixels, at its widest; the other cards show it smaller.
@@ -219,9 +217,9 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     }
     let store = app.store();
     let series = store.series().unwrap_or_default();
-    // Full rows only.
+    // One full row of each.
     let columns = app.window().global::<BrowseData>().get_recent_columns().max(1) as usize;
-    let count = RECENT_ROWS * columns;
+    let count = columns;
     let added = newest(series.clone(), count);
     // By the date of their latest chapter; `Chapters` renders again.
     let mut updated = Vec::new();
