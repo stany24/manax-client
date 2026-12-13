@@ -1,4 +1,4 @@
-//! The users page, as C# `UsersPage`: every user with its role, created, edited, deleted, their password reset and
+//! The users page: every user with its role, created, edited, deleted, their password reset and
 //! their permissions set from there.
 
 use std::cell::RefCell;
@@ -82,7 +82,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
     });
 
-    // As in C#: what was changed is saved first.
+    // What was changed is saved first.
     let weak = Rc::downgrade(app);
     popup_data.on_edit_permissions(move || {
         if let Some(app) = weak.upgrade() {
@@ -212,7 +212,7 @@ fn reset_password(app: &Rc<App>) {
     });
 }
 
-/// The columns of the permission editor, as C# sorts them: read, write, delete, others.
+/// The columns of the permission editor: read, write, delete, others.
 fn column(permission: Permission) -> usize {
     let name = format!("{permission:?}");
     let starts = |prefix| name.starts_with(prefix);
@@ -310,7 +310,7 @@ fn render(app: &Rc<App>, page: &Rc<UsersPage>) {
     let users = store.users().filter(|_| store.can(Permission::ReadUsers));
     let status = match users {
         Some(mut users) => {
-            // Descending, as in C#.
+            // Descending.
             users.sort_by(|a, b| collate::compare(&b.username, &a.username).then(a.id.cmp(&b.id)));
             let rows = users
                 .iter()
@@ -361,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn permissions_are_sorted_as_in_csharp() {
+    fn permissions_are_sorted_in_columns() {
         assert_eq!(column(Permission::ReadUsers), 0);
         assert_eq!(column(Permission::UploadChapter), 1);
         assert_eq!(column(Permission::SetMyRank), 1);

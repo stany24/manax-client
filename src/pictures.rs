@@ -1,4 +1,4 @@
-//! Reading and writing the images the auto cleanup converts, as ImageMagick does for the C# client: orientation and
+//! Reading and writing the images the auto cleanup converts, as ImageMagick does: orientation and
 //! profiles are dropped, and the quality of a source bounds the quality it is written with.
 
 use std::fmt;
@@ -68,7 +68,7 @@ fn is_jxl(path: &Path) -> io::Result<bool> {
     Ok(start.starts_with(&[0xFF, 0x0A]) || start == b"\0\0\0\x0cJXL \r\n\x87\n")
 }
 
-/// A container without its Brotli compressed metadata boxes (`brob`), as C# `JxlContainer`: the converted image
+/// A container without its Brotli compressed metadata boxes (`brob`): the converted image
 /// drops metadata anyway. A bare codestream, or a container that cannot be parsed, is returned as it is.
 fn without_compressed_boxes(data: Vec<u8>) -> Vec<u8> {
     if !data.starts_with(b"\0\0\0\x0cJXL ") {

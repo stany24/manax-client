@@ -37,7 +37,7 @@ pub fn extract_in_place(file: &Path) -> Result<(), ExtractError> {
     })
 }
 
-/// A file already there is not replaced, and an entry leading out of the folder is refused, as C#'s `ZipFile`.
+/// A file already there is not replaced, and an entry leading out of the folder is refused.
 fn extract_zip(file: &Path, destination: &Path) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut archive = ZipArchive::new(File::open(file)?)?;
     for index in 0..archive.len() {

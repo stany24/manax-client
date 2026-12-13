@@ -1,4 +1,4 @@
-//! The popup over the window, as C#'s confirm and cancel popups: the edit forms and delete confirmations. One at a
+//! The popup over the window: the edit forms and delete confirmations. One at a
 //! time; it stays open, with the error, when the server refuses.
 
 use std::future::Future;
@@ -343,7 +343,7 @@ pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
     });
 }
 
-/// Offers the age ratings in the popup, as C#: with the feature on, to those who may read them. `select_first` picks
+/// Offers the age ratings in the popup: with the feature on, to those who may read them. `select_first` picks
 /// the lowest when none is chosen. Returns whether they are offered.
 pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -> bool {
     if !app.store().feature(FeatureType::AgeRating) || !app.store().can(Permission::ReadAgeRatings) {

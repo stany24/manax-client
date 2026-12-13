@@ -1,5 +1,5 @@
-//! The notices over the window, as C#'s notifications: outcomes that close by themselves, and the progress of each
-//! save point deletion, which stays and follows the push channel until the deletion ends (C# `ServerEventListener`).
+//! The notices over the window: outcomes that close by themselves, and the progress of each save point deletion,
+//! which stays and follows the push channel until the deletion ends.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

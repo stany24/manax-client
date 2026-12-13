@@ -1,4 +1,4 @@
-//! Fetching: what is in each source folder moves to the processing folder, as C# `Source.Fetch`.
+//! Fetching: what is in each source folder moves to the processing folder.
 
 use std::io;
 use std::path::{Path, PathBuf};

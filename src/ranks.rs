@@ -1,4 +1,4 @@
-//! The ranks page, as C# `RankPageViewModel`: every rank by its level, highest first, created, edited and deleted from
+//! The ranks page: every rank by its level, highest first, created, edited and deleted from
 //! there. Deleting offers to move the series ranked this way to the neighbouring rank, only where there is one. The
 //! rank of the user on a serie page is picked with [`choose`].
 
@@ -15,7 +15,7 @@ use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
 use crate::{AppWindow, PopupData, PopupKind, RankRow, RanksData, notices};
 
-/// The level of a new rank, as C#.
+/// The level of a new rank.
 const NEW_LEVEL: i32 = 10;
 
 pub struct RanksPage {
@@ -129,7 +129,7 @@ fn neighbours<'a>(ranks: &'a [Rc<RankDto>], rank: &RankDto) -> (Option<&'a RankD
     (above, below)
 }
 
-/// Lets the user pick the rank of a serie, as C# `ChooseRank`: the ranks from the best, the current one chosen.
+/// Lets the user pick the rank of a serie: the ranks from the best, the current one chosen.
 pub fn choose(app: &Rc<App>, serie_id: i64, current: Option<i64>) {
     let Some(mut ranks) = app.store().ranks() else { return };
     ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));

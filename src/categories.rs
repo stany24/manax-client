@@ -1,5 +1,4 @@
-//! The categories of the signed-in user, which C# only has in ManaxWeb (`CategoriesView`, `CategoryView`,
-//! `SerieCategories`): the page lists them in their order, with the series of the one selected, and creates, renames,
+//! The categories of the signed-in user: the page lists them in their order, with the series of the one selected, and creates, renames,
 //! deletes and reorders them; [`edit_serie`] is the popup of the serie page that puts the serie in or out of them. The
 //! server pushes no event for them, so the page loads them when opened and after each change of its own.
 

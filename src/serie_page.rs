@@ -1,4 +1,4 @@
-//! The page of one serie, as C# `SeriePage`: its details, then the tabs (chapters under their volume headers,
+//! The page of one serie: its details, then the tabs (chapters under their volume headers,
 //! persons, related and similar series). Everything is rows of one virtualized list, built from the store and patched
 //! in place when it changes.
 
@@ -302,7 +302,7 @@ fn load_my_rank(app: &Rc<App>, page: &Rc<SeriePage>) {
                     .map(|rank| rank.rank_id);
                 render(&app, &page);
             }
-            // As C#: without it the serie shows no rank.
+            // Without it the serie shows no rank.
             Err(error) => {
                 app.failed(&error);
             }

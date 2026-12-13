@@ -1,4 +1,4 @@
-//! The auto cleanup of the processing folder, as C# `AutoCleanupTabViewModel`: series are taken out of their source
+//! The auto cleanup of the processing folder: series are taken out of their source
 //! folders, archives extracted, images converted to the server's settings, short ones merged, and what is not wanted
 //! removed. All of it is blocking.
 
@@ -402,7 +402,7 @@ fn files_under(folder: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// The case is ignored, as C# on Windows.
+/// The case is ignored.
 fn has_extension(file: &Path, extensions: &[&str]) -> bool {
     file.extension()
         .is_some_and(|extension| extensions.iter().any(|wanted| extension.eq_ignore_ascii_case(wanted)))
@@ -432,7 +432,7 @@ fn in_parallel<T: Sync>(items: &[T], work: impl Fn(&T) + Sync) {
     });
 }
 
-/// C# `NaturalSortComparer`: runs of digits compare as numbers.
+/// Natural order: runs of digits compare as numbers.
 pub fn natural_compare(a: &OsStr, b: &OsStr) -> Ordering {
     fn parts(text: &str) -> Vec<&str> {
         let mut parts = Vec::new();

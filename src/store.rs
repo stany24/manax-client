@@ -1,4 +1,4 @@
-//! The data of the server the client keeps, one cache per domain, like the C# sources: series, the chapters of each
+//! The data of the server the client keeps, one cache per domain: series, the chapters of each
 //! serie, the reads and volumes of each serie, the optional features, and the catalogs (libraries, tags, persons and
 //! person roles). Each is loaded
 //! lazily, once, and then follows the push channel's events; the pages subscribe and patch their own view models on

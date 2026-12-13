@@ -1,4 +1,4 @@
-//! The image editor (C# `ImageEditorTabViewModel` and `ImageEditorCanvas`): crop, row removal and pencil on the images
+//! The image editor: crop, row removal and pencil on the images
 //! picked in the manual cleanup. The page is shown as one image, sent again after each change.
 
 use std::collections::HashSet;

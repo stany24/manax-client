@@ -1,4 +1,4 @@
-//! The auto upload tab (C# `AutoUploadTabViewModel` and `AutoUploader`): the chapter folders of the processing folder
+//! The auto upload tab: the chapter folders of the processing folder
 //! are compressed, then each serie folder is uploaded to the serie it is linked to, asking for the missing links.
 
 use std::collections::HashMap;

@@ -12,7 +12,7 @@ export global FolderData {
     in property <[NamedFolder]> folders;
     // A key of `Texts`.
     in property <string> error;
-    // False when the server cannot list its folders (the C# one): the path is typed.
+    // False when the server cannot list its folders: the path is typed.
     in property <bool> available: true;
     // An empty path for the root.
     callback browse(string);

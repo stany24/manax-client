@@ -6,7 +6,7 @@ use std::path::PathBuf;
 pub const DATA_FOLDER_VARIABLE: &str = "MANAX_CLIENT_DATA_DIR";
 
 /// The client's own folder in the user's configuration folder (`~/.config/manax-client`, `%APPDATA%\manax-client`,
-/// `~/Library/Application Support/manax-client`), apart from the C# client's `ManaxClient`. Relative to the working
+/// `~/Library/Application Support/manax-client`). Relative to the working
 /// folder when the system names none.
 pub fn data_folder() -> PathBuf {
     match std::env::var_os(DATA_FOLDER_VARIABLE) {

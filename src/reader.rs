@@ -1,7 +1,7 @@
 //! The continuous reader. A chapter is laid out from its page sizes before any image loads, so nothing moves while
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
 //! the width they are shown at, and released once far from the screen. A chapter opens at the page it was left at,
-//! and how far the reader got is saved once they moved (C# `ReadingSession`).
+//! and how far the reader got is saved once they moved.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -70,7 +70,7 @@ impl Shared {
     }
 }
 
-/// The reader of one serie's chapters; Previous and Next change the chapter in place, as in C#.
+/// The reader of one serie's chapters; Previous and Next change the chapter in place.
 pub struct ReaderPage {
     serie_id: i64,
     serie_title: String,

@@ -1,4 +1,4 @@
-//! The sidebar: history arrows and the C# entries, each shown when the user's permissions open its page.
+//! The sidebar: history arrows and the page entries, each shown when the user's permissions open its page.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -39,7 +39,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let weak = Rc::downgrade(app);
     window.on_open_section(move |section| {
         let Some(app) = weak.upgrade() else { return };
-        // As in C#, an entry opens a new page each time, even the one already shown.
+        // An entry opens a new page each time, even the one already shown.
         let page = match section {
             Section::None => return,
             Section::Home => Page::Browse(BrowsePage::new(&app)),
@@ -104,7 +104,7 @@ pub fn refresh(app: &Rc<App>) {
         .set_sidebar_access(access(&store.permissions(), |feature| store.feature(feature)));
 }
 
-/// As C#, the issues and ranks entries also hang on server features, which count as off until they are read.
+/// The issues and ranks entries also hang on server features, which count as off until they are read.
 pub fn access(permissions: &[Permission], enabled: impl Fn(FeatureType) -> bool) -> SidebarAccess {
     let has = |permission| permissions.contains(&permission);
     SidebarAccess {

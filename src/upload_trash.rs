@@ -1,5 +1,4 @@
-//! The uploaded chapters, kept until the server has made them chapters: a 200 only means the upload was queued. As C#
-//! `UploadTrash`, laid out as server/serie id/number/serie folder/file, so a chapter is found from what the server
+//! The uploaded chapters, kept until the server tells they are chapters. Laid out as server/serie id/number/serie folder/file, so a chapter is found from what the server
 //! tells of it and goes back to the folder it was uploaded from if the server fails to process it.
 
 use std::collections::HashSet;

@@ -1,4 +1,4 @@
-//! Reporting an issue of a chapter or a serie, as C# `CreateChapterIssueViewModel`: one problem is picked among the
+//! Reporting an issue of a chapter or a serie: one problem is picked among the
 //! ones the server offers. The server refuses the same problem twice from one user.
 
 use std::cell::RefCell;

@@ -1,4 +1,4 @@
-//! Names compared as the C# client does (`CurrentCultureIgnoreCase`): by the Unicode collation, ignoring case but
+//! Names compared by the Unicode collation, ignoring case but
 //! not accents.
 
 use std::cmp::Ordering;

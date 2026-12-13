@@ -342,7 +342,7 @@ fn connect(app: &Rc<App>, reason: &'static str) {
         window.set_login_busy(false);
         match result {
             Ok(claimable) => {
-                // The C# server does not tell; signing in claims it anyway.
+                // A server that does not tell: signing in claims it anyway.
                 window.set_claiming(claimable.unwrap_or(false));
                 window.set_server_connected(true);
                 window.set_login_error(reason.into());
