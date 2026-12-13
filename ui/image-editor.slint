@@ -9,16 +9,10 @@ export struct EditorEntry {
     modified: bool,
 }
 
-// A horizontal strip of the image, in image pixels.
-export struct EditorTile {
-    source: image,
-    y: int,
-    height: int,
-}
-
 export global EditorData {
     in property <[EditorEntry]> entries;
-    in property <[EditorTile]> tiles;
+    // The image being edited.
+    in property <image> page;
     in property <int> selected;
     in property <string> name;
     in property <bool> loading;
@@ -31,6 +25,7 @@ export global EditorData {
     in property <bool> can-redo;
     in property <bool> modified;
     in property <bool> confirm-back;
+    in property <bool> saving;
     in property <bool> crop-tool;
     in property <bool> has-crop;
     in property <int> crop-x;
@@ -162,23 +157,14 @@ component Canvas inherits Rectangle {
         EditorData.resized(self.width, self.height);
     }
 
-    for tile in EditorData.tiles: Image {
-        x: EditorData.origin-x;
-        y: EditorData.origin-y + tile.y * EditorData.zoom * 1px;
-        width: EditorData.image-width * EditorData.zoom * 1px;
-        height: tile.height * EditorData.zoom * 1px;
-        source: tile.source;
-        image-fit: fill;
-        image-rendering: EditorData.zoom >= 1 ? ImageRendering.pixelated : ImageRendering.smooth;
-    }
-
-    if EditorData.image-width > 0: Rectangle {
+    Image {
         x: EditorData.origin-x;
         y: EditorData.origin-y;
         width: EditorData.image-width * EditorData.zoom * 1px;
         height: EditorData.image-height * EditorData.zoom * 1px;
-        border-width: 1px;
-        border-color: Theme.colors.muted;
+        source: EditorData.page;
+        image-fit: fill;
+        image-rendering: EditorData.zoom >= 1 ? ImageRendering.pixelated : ImageRendering.smooth;
     }
 
     // What the crop leaves out.
@@ -590,7 +576,7 @@ export component ImageEditorTab inherits FocusScope {
 
                 InkButton {
                     text: @tr("Save");
-                    enabled: EditorData.modified;
+                    enabled: EditorData.modified && !EditorData.saving;
                     clicked => {
                         EditorData.save();
                         root.focus();
@@ -598,7 +584,8 @@ export component ImageEditorTab inherits FocusScope {
                 }
 
                 InkButton {
-                    text: @tr("Save all");
+                    text: EditorData.saving ? @tr("Saving…") : @tr("Save all");
+                    enabled: !EditorData.saving;
                     clicked => {
                         EditorData.save-all();
                         root.focus();
@@ -607,6 +594,7 @@ export component ImageEditorTab inherits FocusScope {
 
                 InkButton {
                     text: @tr("Back");
+                    enabled: !EditorData.saving;
                     clicked => {
                         EditorData.back();
                     }

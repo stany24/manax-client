@@ -1244,6 +1244,9 @@ msgstr "Position"
 msgid "Save all"
 msgstr "Tout enregistrer"
 
+msgid "Saving…"
+msgstr "Enregistrement…"
+
 msgid "Undo"
 msgstr "Annuler l'action"
 

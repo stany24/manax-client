@@ -1,5 +1,5 @@
 //! The image editor (C# `ImageEditorTabViewModel` and `ImageEditorCanvas`): crop, row removal and pencil on the images
-//! picked in the manual cleanup. The page is shown as horizontal strips, so a stroke only sends the touched ones.
+//! picked in the manual cleanup. The page is shown as one image, sent again after each change.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -13,9 +13,8 @@ use crate::navigation::Page;
 use crate::runtime::compute;
 use crate::upload::UploadPage;
 use crate::upload_settings::{self, BrushShape, Button, Pencil, Shortcut, key_name};
-use crate::{EditorData, EditorEntry, EditorTile, UploadTab, chapters, manual, notices};
+use crate::{EditorData, EditorEntry, UploadTab, chapters, manual, notices};
 
-const TILE_HEIGHT: u32 = 512;
 const MIN_ZOOM: f32 = 0.02;
 const MAX_ZOOM: f32 = 32.0;
 /// How far from an edge of the crop it can be grabbed.
@@ -155,7 +154,7 @@ struct Entry {
 pub struct Editor {
     entries: Vec<Entry>,
     rows: Rc<VecModel<EditorEntry>>,
-    tiles: Rc<VecModel<EditorTile>>,
+    page: slint::Image,
     selected: usize,
     crop_tool: bool,
     crop: Option<Area>,
@@ -168,6 +167,8 @@ pub struct Editor {
     last_pixel: Option<(i32, i32)>,
     pencil: Pencil,
     saved: HashSet<PathBuf>,
+    /// A save is running.
+    saving: bool,
     confirm_back: bool,
 }
 
@@ -191,47 +192,29 @@ impl Editor {
         }
     }
 
-    /// The strip of the image starting at `top`.
-    fn tile(image: &EditableImage, top: u32) -> EditorTile {
-        let height = TILE_HEIGHT.min(image.height() - top);
-        let row = image.width() as usize * 4;
-        let pixels = &image.pixels()[top as usize * row..(top + height) as usize * row];
-        let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(pixels, image.width(), height);
-        EditorTile {
-            source: slint::Image::from_rgba8(buffer),
-            y: top as i32,
-            height: height as i32,
-        }
+    /// Sends the pixels of the image to the view again.
+    fn refresh(&mut self) {
+        self.page = self.image().map_or_else(slint::Image::default, |image| {
+            let buffer =
+                SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(image.pixels(), image.width(), image.height());
+            slint::Image::from_rgba8(buffer)
+        });
     }
 
-    /// Sends the whole image again; the view is fitted when the size changed.
+    /// Sends another image; the view is fitted when the size changed.
     fn rebuild(&mut self) {
-        let Some(image) = self.image() else {
-            self.tiles.set_vec(Vec::new());
-            return;
-        };
-        let tiles: Vec<EditorTile> = (0..image.height())
-            .step_by(TILE_HEIGHT as usize)
-            .map(|top| Self::tile(image, top))
-            .collect();
-        self.tiles.set_vec(tiles);
-        self.fit_pending = true;
-    }
-
-    fn update(&self, area: Area) {
-        let Some(image) = self.image() else { return };
-        for index in area.y / TILE_HEIGHT..=(area.y + area.height.max(1) - 1) / TILE_HEIGHT {
-            if (index as usize) < self.tiles.row_count() {
-                self.tiles
-                    .set_row_data(index as usize, Self::tile(image, index * TILE_HEIGHT));
-            }
-        }
+        self.refresh();
+        self.fit_pending |= self.image().is_some();
     }
 
     fn draw(&mut self, from: (i32, i32), to: (i32, i32)) {
         let (tip, color) = (self.tip(), self.pencil.color);
-        if let Some(area) = self.image_mut().and_then(|image| image.draw_line(from, to, tip, color)) {
-            self.update(area);
+        if self
+            .image_mut()
+            .and_then(|image| image.draw_line(from, to, tip, color))
+            .is_some()
+        {
+            self.refresh();
         }
     }
 
@@ -454,7 +437,7 @@ impl Editor {
         }
     }
 
-    /// Writes everything the view shows but the strips and the thumbnails.
+    /// Writes everything the view shows but the thumbnails.
     fn bind(&mut self, data: &EditorData) {
         if self.fit_pending
             && self.size.0 > 0.0
@@ -465,6 +448,7 @@ impl Editor {
         }
         let image = self.image();
         data.set_selected(self.selected as i32);
+        data.set_page(self.page.clone());
         data.set_name(
             self.entries
                 .get(self.selected)
@@ -482,6 +466,7 @@ impl Editor {
         data.set_can_redo(image.is_some_and(EditableImage::can_redo));
         data.set_modified(image.is_some_and(EditableImage::modified));
         data.set_confirm_back(self.confirm_back);
+        data.set_saving(self.saving);
 
         data.set_crop_tool(self.crop_tool);
         let crop = self.crop.filter(|_| self.crop_tool);
@@ -558,15 +543,23 @@ impl Editor {
         }
     }
 
-    fn save(&mut self, app: &Rc<App>, index: usize) -> bool {
-        let entry = &mut self.entries[index];
-        let Some(image) = entry.image.as_mut().filter(|image| image.modified()) else {
-            return true;
-        };
-        match image.save() {
-            Ok(()) => {
-                self.saved.insert(entry.path.clone());
-                self.mark(index);
+    fn unsaved(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.image.as_ref().is_some_and(EditableImage::modified))
+    }
+
+    /// False when the image could not be written.
+    fn finish_save(&mut self, app: &Rc<App>, path: PathBuf, outcome: Result<u64, SaveError>) -> bool {
+        match outcome {
+            Ok(version) => {
+                if let Some(index) = self.entries.iter().position(|entry| entry.path == path) {
+                    if let Some(image) = self.entries[index].image.as_mut() {
+                        image.saved(version);
+                    }
+                    self.mark(index);
+                }
+                self.saved.insert(path);
                 true
             }
             Err(SaveError::Format) => {
@@ -580,15 +573,54 @@ impl Editor {
             }
         }
     }
+}
 
-    /// False when one of them could not be saved.
-    fn save_all(&mut self, app: &Rc<App>) -> bool {
-        let mut all = true;
-        for index in 0..self.entries.len() {
-            all &= self.save(app, index);
+/// Writes the image shown, or all the modified ones, off the UI thread; nothing while a save runs. With `leaving`, goes
+/// back to the manual cleanup once nothing is left unsaved.
+fn save(app: &Rc<App>, page: &Rc<UploadPage>, all: bool, leaving: bool) {
+    let mut pending = None;
+    with(app, page, |editor| {
+        if editor.saving {
+            return;
         }
-        all
-    }
+        let range = if all {
+            0..editor.entries.len()
+        } else {
+            editor.selected..editor.selected + 1
+        };
+        let images = editor.entries.get(range).unwrap_or_default().iter();
+        pending = Some(
+            images
+                .filter_map(|entry| entry.image.as_ref())
+                .filter(|image| image.modified())
+                .map(EditableImage::pending_save)
+                .collect::<Vec<_>>(),
+        );
+        editor.saving = true;
+    });
+    let Some(pending) = pending else { return };
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        let written = compute(move || {
+            pending
+                .into_iter()
+                .map(|save| (save.path.clone(), save.write()))
+                .collect::<Vec<_>>()
+        })
+        .await;
+        let mut stay = false;
+        with(&app, &page, |editor| {
+            editor.saving = false;
+            for (path, outcome) in written {
+                stay |= !editor.finish_save(&app, path, outcome);
+            }
+            stay |= editor.unsaved();
+        });
+        let shown = matches!(current(&app), Some(shown) if Rc::ptr_eq(&shown, &page));
+        if leaving && !stay && shown && page.tab() == UploadTab::ImageEditor {
+            leave(&app, &page);
+        }
+    });
 }
 
 fn current(app: &Rc<App>) -> Option<Rc<UploadPage>> {
@@ -615,7 +647,6 @@ pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     let data = window.global::<EditorData>();
     if let Some(editor) = page.editor.borrow().as_ref() {
         data.set_entries(ModelRc::from(editor.rows.clone()));
-        data.set_tiles(ModelRc::from(editor.tiles.clone()));
     }
     with(app, page, |_| {});
 }
@@ -642,7 +673,7 @@ pub fn open(app: &Rc<App>, page: &Rc<UploadPage>, images: Vec<PathBuf>) {
             })
             .collect(),
         rows: Rc::new(VecModel::from(rows)),
-        tiles: Rc::default(),
+        page: slint::Image::default(),
         selected: 0,
         crop_tool: false,
         crop: None,
@@ -659,6 +690,7 @@ pub fn open(app: &Rc<App>, page: &Rc<UploadPage>, images: Vec<PathBuf>) {
         last_pixel: None,
         pencil: upload_settings::load(&upload_settings::file()).pencil,
         saved: HashSet::new(),
+        saving: false,
         confirm_back: false,
     }));
     for (index, path) in images.into_iter().enumerate() {
@@ -887,20 +919,10 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
             editor.rebuild();
         }
     }));
-    on!(on_save, |app, page| with(&app, &page, |editor| {
-        editor.save(&app, editor.selected);
-    }));
-    on!(on_save_all, |app, page| with(&app, &page, |editor| {
-        editor.save_all(&app);
-    }));
+    on!(on_save, |app, page| save(&app, &page, false, false));
+    on!(on_save_all, |app, page| save(&app, &page, true, false));
     on!(on_back, |app, page| {
-        let unsaved = page.editor.borrow().as_ref().is_some_and(|editor| {
-            editor
-                .entries
-                .iter()
-                .any(|entry| entry.image.as_ref().is_some_and(EditableImage::modified))
-        });
-        if unsaved {
+        if page.editor.borrow().as_ref().is_some_and(Editor::unsaved) {
             with(&app, &page, |editor| editor.confirm_back = true);
         } else {
             leave(&app, &page);
@@ -908,15 +930,11 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
     });
     // 0 save, 1 discard, else stay.
     on!(on_answer_back, |app, page, answer| {
-        let mut stay = answer != 0 && answer != 1;
-        with(&app, &page, |editor| {
-            editor.confirm_back = false;
-            if answer == 0 {
-                stay = !editor.save_all(&app);
-            }
-        });
-        if !stay {
-            leave(&app, &page);
+        with(&app, &page, |editor| editor.confirm_back = false);
+        match answer {
+            0 => save(&app, &page, true, true),
+            1 => leave(&app, &page),
+            _ => {}
         }
     });
 

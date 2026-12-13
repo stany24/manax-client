@@ -56,10 +56,56 @@ pub struct EditableImage {
     gray: bool,
     quality: u32,
     modified: bool,
+    /// Grows with each change of the pixels.
+    version: u64,
     /// A stroke has started and not painted yet.
     edit_pending: bool,
     undo: VecDeque<Snapshot>,
     redo: Vec<Snapshot>,
+}
+
+pub struct PendingSave {
+    pub path: PathBuf,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+    format: Option<ImageFormat>,
+    alpha: bool,
+    gray: bool,
+    quality: u32,
+    version: u64,
+}
+
+impl PendingSave {
+    /// Written next to the file first, so a failed write leaves the original untouched. Returns the version written.
+    pub fn write(self) -> Result<u64, SaveError> {
+        let format = self.format.ok_or(SaveError::Format)?;
+        // A gray image stays gray unless colour was painted on it.
+        let gray = self.gray
+            && self
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p[0] == p[1] && p[1] == p[2]);
+        let image = RgbaImage::from_raw(self.width, self.height, self.pixels)
+            .map(DynamicImage::ImageRgba8)
+            .ok_or(SaveError::Format)?;
+        let image = match (self.alpha, gray) {
+            (true, _) => image,
+            (false, false) => DynamicImage::ImageRgb8(image.into_rgb8()),
+            (false, true) => DynamicImage::ImageLuma8(image.into_luma8()),
+        };
+        let bytes = pictures::encode(&image, format, self.quality).map_err(SaveError::Write)?;
+        let written = temporary(&self.path);
+        fs::write(&written, bytes)
+            .and_then(|()| fs::rename(&written, &self.path))
+            .map_err(|error| {
+                let _ = fs::remove_file(&written);
+                SaveError::Write(error.into())
+            })?;
+        Ok(self.version)
+    }
 }
 
 /// Told by the content, not by the name.
@@ -92,6 +138,7 @@ impl EditableImage {
             gray,
             quality: pictures::source_quality(path)?,
             modified: false,
+            version: 0,
             edit_pending: false,
             undo: VecDeque::new(),
             redo: Vec::new(),
@@ -132,34 +179,31 @@ impl EditableImage {
         Some([self.pixels[index], self.pixels[index + 1], self.pixels[index + 2]])
     }
 
-    /// Written next to the file first, so a failed write leaves the original untouched.
+    /// A copy of what a save writes, to be encoded off the UI thread.
+    pub fn pending_save(&self) -> PendingSave {
+        PendingSave {
+            path: self.path.clone(),
+            width: self.width,
+            height: self.height,
+            pixels: self.pixels.clone(),
+            format: self.format,
+            alpha: self.alpha,
+            gray: self.gray,
+            quality: self.quality,
+            version: self.version,
+        }
+    }
+
+    /// The pixels of `version` are on disk: the image stays modified if it changed since.
+    pub fn saved(&mut self, version: u64) {
+        self.modified = self.version != version;
+    }
+
+    /// Saves on the spot, for the tests.
+    #[cfg(test)]
     pub fn save(&mut self) -> Result<(), SaveError> {
-        let format = self.format.ok_or(SaveError::Format)?;
-        let image = RgbaImage::from_raw(self.width, self.height, self.pixels.clone())
-            .map(DynamicImage::ImageRgba8)
-            .ok_or(SaveError::Format)?;
-        // A gray image stays gray unless colour was painted on it.
-        let gray = self.gray
-            && self
-                .pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|p| p[0] == p[1] && p[1] == p[2]);
-        let image = match (self.alpha, gray) {
-            (true, _) => image,
-            (false, false) => DynamicImage::ImageRgb8(image.into_rgb8()),
-            (false, true) => DynamicImage::ImageLuma8(image.into_luma8()),
-        };
-        let bytes = pictures::encode(&image, format, self.quality).map_err(SaveError::Write)?;
-        let written = temporary(&self.path);
-        fs::write(&written, bytes)
-            .and_then(|()| fs::rename(&written, &self.path))
-            .map_err(|error| {
-                let _ = fs::remove_file(&written);
-                SaveError::Write(error.into())
-            })?;
-        self.modified = false;
+        let version = self.pending_save().write()?;
+        self.saved(version);
         Ok(())
     }
 
@@ -201,6 +245,7 @@ impl EditableImage {
             return None;
         }
         self.modified = true;
+        self.version += 1;
         let reach = (tip.width as i64 / 2 + 1, tip.height as i64 / 2 + 1);
         let left = (i64::from(from.0.min(to.0)) - reach.0).max(0);
         let top = (i64::from(from.1.min(to.1)) - reach.1).max(0);
@@ -314,6 +359,7 @@ impl EditableImage {
     /// Gives back what it replaces.
     fn restore(&mut self, snapshot: Snapshot) -> Snapshot {
         self.modified = true;
+        self.version += 1;
         Snapshot {
             width: std::mem::replace(&mut self.width, snapshot.width),
             height: std::mem::replace(&mut self.height, snapshot.height),
