@@ -22,15 +22,14 @@ use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
 use crate::serie_page::tag_chips;
 use crate::store::Change;
-use crate::{AppWindow, BrowseData, ContinueCard, FeaturedCard, RecentCard};
+use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, RecentCard};
 
 const CONTINUE_COUNT: u32 = 30;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
 /// The series added last that take turns at the top.
 const FEATURED_COUNT: usize = 10;
-/// The poster of a featured serie, in logical pixels, at its widest; the other cards show it smaller.
+/// The poster of a featured serie, in logical pixels, at its widest; a serie preview can be wider.
 const POSTER_WIDTH: f32 = 200.0;
-const POSTER_HEIGHT: f32 = 300.0;
 
 #[derive(Default)]
 pub struct Recent {
@@ -49,6 +48,8 @@ struct RecentState {
     version: u64,
     /// By serie; `None` while loading and when there is none.
     posters: HashMap<i64, Option<slint::Image>>,
+    /// The width the posters are decoded at, in logical pixels.
+    poster_width: f32,
     /// Of the featured series, as `posters`.
     banners: HashMap<i64, Option<slint::Image>>,
     timer: Rc<Timer>,
@@ -256,7 +257,13 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     };
     let updated_unread: Vec<usize> = updated.iter().map(|(serie, ..)| unread_of(serie.id)).collect();
 
+    let width = poster_width(app);
     let mut state = recent.state.borrow_mut();
+    // The previews were made wider or narrower.
+    if state.poster_width != width {
+        state.posters.clear();
+        state.poster_width = width;
+    }
     let continuing: Vec<(Rc<SerieDto>, &ContinueReadingDto)> = state
         .items
         .iter()
@@ -353,6 +360,11 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     }
 }
 
+/// Wide enough for the featured poster and for a serie preview.
+fn poster_width(app: &App) -> f32 {
+    POSTER_WIDTH.max(app.window().global::<CardMetrics>().get_max_width())
+}
+
 #[derive(Clone, Copy)]
 enum Picture {
     Poster(i64),
@@ -364,8 +376,8 @@ fn load_image(app: &Rc<App>, recent: Weak<Recent>, picture: Picture) {
     let Some(api) = app.api() else { return };
     let window = app.window();
     let scale = window.window().scale_factor();
-    let width = (POSTER_WIDTH * scale).round() as u32;
-    let height = (POSTER_HEIGHT * scale).round() as u32;
+    let width = (poster_width(app) * scale).round() as u32;
+    let height = width * 3 / 2;
     // Already in physical pixels.
     let banner_width = window.window().size().width;
     let app = app.clone();

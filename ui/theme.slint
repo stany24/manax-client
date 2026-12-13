@@ -108,6 +108,10 @@ export global Theme {
     out property <color> shadow: #00000080;
     /// Behind a popup.
     out property <color> scrim: #000000a0;
+    // Behind a title written over the bottom of a cover, and the colours of that text, whatever the cover.
+    out property <brush> caption-shade: @linear-gradient(180deg, #00000000 0%, #000000b0 40%, #000000e6 100%);
+    out property <color> caption-title: #ffffff;
+    out property <color> caption-detail: #d0d0d0;
     // Drawn over the images of the editor, to be seen on any of them in both schemes.
     out property <color> image-frame-light: #ffffff;
     out property <color> image-frame-dark: #000000;

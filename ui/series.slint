@@ -3,49 +3,111 @@ import { CardMetrics, SerieCard, SerieRow } from "types.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
 
-component SerieCardView inherits Rectangle {
+/// The title of a preview, and its chapter count if the user wants it.
+component Caption inherits VerticalLayout {
     in property <SerieCard> card;
+    in property <color> title-color;
+    in property <color> detail-color;
+    // Instead of the chapter count, when not empty.
+    in property <string> detail;
+
+    spacing: 1px;
+    alignment: start;
+
+    if CardMetrics.show-chapter-count: Text {
+        text: root.card.title;
+        overflow: elide;
+        color: root.title-color;
+        font-family: Theme.body-font;
+        font-size: Theme.font-size;
+        font-weight: 500;
+    }
+
+    // Without the count, the title has its two rows.
+    if !CardMetrics.show-chapter-count: Text {
+        text: root.card.title;
+        max-height: Theme.font-size * 2.6;
+        wrap: word-wrap;
+        overflow: elide;
+        color: root.title-color;
+        font-family: Theme.body-font;
+        font-size: Theme.font-size;
+        font-weight: 500;
+    }
+
+    if CardMetrics.show-chapter-count: Text {
+        text: root.detail != "" ? root.detail : @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
+        color: root.detail-color;
+        font-family: Theme.body-font;
+        font-size: Theme.font-size-small;
+    }
+}
+
+export component SerieCardView inherits Rectangle {
+    in property <SerieCard> card;
+    // Not on the sample of the settings.
+    in property <bool> clickable: true;
+    in property <string> detail;
+    // A badge on the cover; none at 0.
+    in property <int> unread;
     callback clicked();
 
-    width: CardMetrics.width;
-    height: CardMetrics.height;
+    art := Rectangle {
+        y: 0px;
+        height: root.width * 1.5;
+        background: Theme.colors.control;
+        border-radius: Theme.radius;
+        clip: true;
 
-    VerticalLayout {
-        spacing: 6px;
-        Rectangle {
-            height: CardMetrics.poster-height;
-            background: Theme.colors.control;
-            border-radius: Theme.radius;
-            clip: true;
-            Image {
-                width: parent.width;
-                height: parent.height;
-                source: root.card.poster;
-                image-fit: cover;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.card.poster;
+            image-fit: cover;
+        }
+
+        if root.unread > 0: Rectangle {
+            x: parent.width - self.width - 8px;
+            y: 8px;
+            width: max(badge.preferred-width + 12px, self.height);
+            height: 18px;
+            border-radius: 4px;
+            background: Theme.colors.accent-fill;
+
+            badge := Text {
+                text: root.unread;
+                color: Theme.colors.on-accent;
+                font-family: Theme.body-font;
+                font-size: 11px;
+                font-weight: 600;
             }
         }
 
-        VerticalLayout {
-            spacing: 1px;
-            Text {
-                text: root.card.title;
-                overflow: elide;
-                color: Theme.colors.foreground;
-                font-family: Theme.body-font;
-                font-size: Theme.font-size;
-                font-weight: 500;
-            }
-
-            Text {
-                text: @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
-                color: Theme.colors.muted;
-                font-family: Theme.body-font;
-                font-size: Theme.font-size-small;
+        if CardMetrics.title-over-cover: Rectangle {
+            y: parent.height - self.height;
+            height: over.preferred-height;
+            background: Theme.caption-shade;
+            over := Caption {
+                padding: 8px;
+                padding-top: 24px;
+                card: root.card;
+                detail: root.detail;
+                title-color: Theme.caption-title;
+                detail-color: Theme.caption-detail;
             }
         }
     }
 
-    TouchArea {
+    if !CardMetrics.title-over-cover: Caption {
+        y: art.height + 6px;
+        height: root.height - self.y;
+        card: root.card;
+        detail: root.detail;
+        title-color: Theme.colors.foreground;
+        detail-color: Theme.colors.muted;
+    }
+
+    if root.clickable: TouchArea {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
@@ -58,8 +120,14 @@ export component SeriesView inherits Rectangle {
     in property <[SerieRow]> rows;
     // A key of `Texts`.
     in property <string> status;
-    out property <int> columns: max(1, floor((list.visible-width - CardMetrics.spacing) / (CardMetrics.width + CardMetrics.spacing)));
-    out property <length> row-height: CardMetrics.height + CardMetrics.spacing;
+    // Left empty at the right of the cards; the list draws its scrollbar there, over its content.
+    in property <length> right-padding: 14px;
+    property <length> cards-width: list.visible-width - CardMetrics.spacing - self.right-padding;
+    out property <int> columns: CardMetrics.columns(self.cards-width);
+    property <length> card-width: CardMetrics.column-width(self.cards-width);
+    property <length> column-spacing: CardMetrics.column-gap(self.cards-width);
+    property <length> card-height: CardMetrics.height(self.card-width);
+    out property <length> row-height: self.card-height + CardMetrics.spacing;
     in-out property <length> content-y <=> list.content-y;
     callback open-serie(int);
     callback columns-changed(int);
@@ -67,6 +135,10 @@ export component SeriesView inherits Rectangle {
 
     changed columns => {
         root.columns-changed(self.columns);
+    }
+    // The rows on screen are not the same ones.
+    changed row-height => {
+        root.viewport-changed(-list.content-y, list.visible-height);
     }
 
     VerticalLayout {
@@ -90,11 +162,14 @@ export component SeriesView inherits Rectangle {
             for row in root.rows: HorizontalLayout {
                 height: root.row-height;
                 padding-left: CardMetrics.spacing;
+                padding-right: root.right-padding;
                 padding-top: CardMetrics.spacing;
-                spacing: CardMetrics.spacing;
+                spacing: root.column-spacing;
                 alignment: start;
                 for card in row.cards: SerieCardView {
                     card: card;
+                    width: root.card-width;
+                    height: root.card-height;
                     clicked => {
                         root.open-serie(card.id);
                     }

@@ -93,6 +93,8 @@ pub struct SeriesState {
     height: f32,
     posters: HashMap<i64, Poster>,
     tick: u64,
+    /// The width the posters were decoded at, in physical pixels.
+    poster_width: u32,
 }
 
 impl Default for SeriesState {
@@ -111,6 +113,7 @@ impl Default for SeriesState {
             height: 0.0,
             posters: HashMap::new(),
             tick: 0,
+            poster_width: 0,
         }
     }
 }
@@ -189,6 +192,17 @@ impl SeriesState {
             if column < cards.row_count() {
                 cards.set_row_data(column, self.card(position));
             }
+        }
+    }
+
+    /// Forgets every poster, to load them again at another size.
+    fn drop_posters(&mut self) {
+        let posters = std::mem::take(&mut self.posters);
+        for (id, poster) in posters {
+            if let Poster::Loading(cancel) = poster {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            self.refresh_card(id);
         }
     }
 
@@ -381,10 +395,15 @@ fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let window = app.window();
     let scale = window.window().scale_factor();
     let metrics = window.global::<CardMetrics>();
-    let card_width = (metrics.get_width() * scale).round() as u32;
-    let card_height = (metrics.get_poster_height() * scale).round() as u32;
+    // Decoded at the widest a card gets.
+    let card_width = (metrics.get_max_width() * scale).round() as u32;
+    let card_height = card_width * 3 / 2;
 
     let mut state = page.state.borrow_mut();
+    if state.poster_width != card_width {
+        state.drop_posters();
+        state.poster_width = card_width;
+    }
     let wanted = state.wanted(window.get_series_row_height());
     state.tick += 1;
     let tick = state.tick;

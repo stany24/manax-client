@@ -2,9 +2,10 @@ import { ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { ColorPicker } from "color-picker.slint";
 import { AutoCleanupCard, ManualCleanupCard, SerieLinksCard, ShortcutsCard, UploadFoldersCard } from "upload.slint";
-import { Section, Sections } from "types.slint";
-import { Columns, InkButton, InkCard, InkError, InkField, InkText, PageHeader } from "ink.slint";
+import { CardMetrics, Section, Sections } from "types.slint";
+import { Columns, InkButton, InkCard, InkCheckBox, InkError, InkField, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
+import { SerieCardView } from "series.slint";
 
 /// The password form of the signed-in user.
 export global AccountData {
@@ -118,6 +119,68 @@ export component SettingsView inherits Rectangle {
                                         Theme.accent-typed(text);
                                         // What was not a colour goes back to the accent.
                                         self.text = Theme.accent-hex;
+                                    }
+                                }
+                            }
+                        }
+
+                        InkCard {
+                            title: @tr("Series previews");
+                            // The settings, and at their right a sample of what they give.
+                            HorizontalLayout {
+                                spacing: Theme.spacing-large;
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    horizontal-stretch: 1;
+
+                                    InkText {
+                                        text: @tr("Width");
+                                    }
+
+                                    InkSpinBox {
+                                        label: @tr("Width");
+                                        minimum: 100;
+                                        maximum: 260;
+                                        value: CardMetrics.preferred-width / 1px;
+                                        edited(width) => {
+                                            CardMetrics.width-chosen(width);
+                                        }
+                                    }
+
+                                    InkMuted {
+                                        text: @tr("Grids adjust it by up to 10% to fill their width.");
+                                        wrap: word-wrap;
+                                    }
+
+                                    InkCheckBox {
+                                        text: @tr("Show the chapter count");
+                                        checked <=> CardMetrics.show-chapter-count;
+                                        toggled => {
+                                            CardMetrics.display-chosen();
+                                        }
+                                    }
+
+                                    InkCheckBox {
+                                        text: @tr("Write the title over the cover");
+                                        checked <=> CardMetrics.title-over-cover;
+                                        toggled => {
+                                            CardMetrics.display-chosen();
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: start;
+                                    SerieCardView {
+                                        width: CardMetrics.preferred-width;
+                                        height: CardMetrics.height(self.width);
+                                        clickable: false;
+                                        card: {
+                                            title: @tr("A series with a rather long title"),
+                                            chapter-count: 12,
+                                            poster: @image-url("icon.svg"),
+                                        };
                                     }
                                 }
                             }

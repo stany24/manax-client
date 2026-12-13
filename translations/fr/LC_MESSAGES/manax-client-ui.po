@@ -1929,3 +1929,21 @@ msgstr "Couleur d’accent"
 
 msgid "Hex code"
 msgstr "Code hexadécimal"
+
+msgid "Series previews"
+msgstr "Aperçus des séries"
+
+msgid "Width"
+msgstr "Largeur"
+
+msgid "Grids adjust it by up to 10% to fill their width."
+msgstr "Les grilles l’ajustent de 10 % au plus pour remplir leur largeur."
+
+msgid "Show the chapter count"
+msgstr "Afficher le nombre de chapitres"
+
+msgid "Write the title over the cover"
+msgstr "Écrire le titre sur la couverture"
+
+msgid "A series with a rather long title"
+msgstr "Une série au titre plutôt long"

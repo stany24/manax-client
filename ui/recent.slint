@@ -2,7 +2,8 @@ import { ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { Theme } from "theme.slint";
 import { InkButton } from "ink.slint";
-import { ContinueCard, FeaturedCard, RecentCard, TagChip } from "types.slint";
+import { CardMetrics, ContinueCard, FeaturedCard, TagChip } from "types.slint";
+import { SerieCardView } from "series.slint";
 import { Poster } from "widgets.slint";
 
 component Heading inherits Text {
@@ -10,60 +11,6 @@ component Heading inherits Text {
     font-family: Theme.heading-font;
     font-size: Theme.font-size-section;
     font-weight: 700;
-}
-
-component AddedCard inherits VerticalLayout {
-    in property <RecentCard> card;
-    callback clicked();
-
-    spacing: 6px;
-    Rectangle {
-        height: self.width * 1.5;
-
-        Poster {
-            source: root.card.poster;
-        }
-
-        if root.card.unread > 0: Rectangle {
-            x: parent.width - self.width - 8px;
-            y: 8px;
-            width: max(badge.preferred-width + 12px, self.height);
-            height: 18px;
-            border-radius: 4px;
-            background: Theme.colors.accent-fill;
-
-            badge := Text {
-                text: root.card.unread;
-                color: Theme.colors.on-accent;
-                font-size: 11px;
-                font-weight: 600;
-            }
-        }
-
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                root.clicked();
-            }
-        }
-    }
-
-    VerticalLayout {
-        spacing: 1px;
-        Text {
-            text: root.card.title;
-            color: Theme.colors.foreground;
-            font-size: Theme.font-size;
-            font-weight: 500;
-            overflow: elide;
-        }
-
-        Text {
-            text: root.card.chapter > 0 ? @tr("Ch. {}", root.card.chapter) : @tr("{n} chapter" | "{n} chapters" % root.card.chapter-count);
-            color: Theme.colors.muted;
-            font-size: Theme.font-size-small;
-        }
-    }
 }
 
 component ReadingCard inherits Rectangle {
@@ -335,9 +282,9 @@ export component RecentView inherits ScrollView {
 
     property <length> gap: 14px;
     property <length> inner-width: max(0px, self.visible-width - 2 * Theme.page-padding);
-    // As many columns of at least the smallest width as fit, the cards of each filling the row.
-    property <int> added-columns: max(1, floor((self.inner-width + self.gap) / (120px + self.gap)));
-    property <length> added-width: (self.inner-width - (self.added-columns - 1) * self.gap) / self.added-columns;
+    // The series previews of the settings.
+    property <int> added-columns: CardMetrics.columns(self.inner-width);
+    property <length> added-width: CardMetrics.column-width(self.inner-width);
     property <int> reading-columns: max(1, floor((self.inner-width + self.gap) / (230px + self.gap)));
     property <length> reading-width: (self.inner-width - (self.reading-columns - 1) * self.gap) / self.reading-columns;
 
@@ -391,11 +338,19 @@ export component RecentView inherits ScrollView {
                 }
 
                 FlexboxLayout {
-                    spacing-horizontal: root.gap;
+                    spacing-horizontal: CardMetrics.column-gap(root.inner-width);
                     spacing-vertical: 18px;
-                    for card in BrowseData.updated: AddedCard {
+                    for card in BrowseData.updated: SerieCardView {
                         width: root.added-width;
-                        card: card;
+                        height: CardMetrics.height(self.width);
+                        card: {
+                            id: card.id,
+                            title: card.title,
+                            chapter-count: card.chapter-count,
+                            poster: card.poster,
+                        };
+                        detail: card.chapter > 0 ? @tr("Ch. {}", card.chapter) : "";
+                        unread: card.unread;
                         clicked => {
                             root.open-serie(card.id);
                         }

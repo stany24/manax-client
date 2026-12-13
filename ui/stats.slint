@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
-import { Section, Sections, StatRow, StatSerie } from "types.slint";
-import { InkCard, InkMuted, InkRow, InkText, PageHeader } from "ink.slint";
+import { CardMetrics, Section, Sections, StatRow, StatSerie } from "types.slint";
+import { SerieCardView } from "series.slint";
+import { InkCard, InkMuted, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
@@ -161,6 +162,9 @@ export component UserStatsView inherits Rectangle {
 }
 
 export component ServerStatsView inherits Rectangle {
+    // What a card of the page leaves to the series previews, short of a pixel so rounding never wraps a row.
+    property <length> previews-width: max(0px, scroll.visible-width - 2 * Theme.page-padding - 33px);
+
     VerticalLayout {
         PageHeader {
             title: Sections.label(Section.server-stats);
@@ -228,19 +232,20 @@ export component ServerStatsView inherits Rectangle {
                 }
                 if StatsData.status == "" && StatsData.never-read.length > 0: InkCard {
                     title: @tr("Never read");
-                    VerticalLayout {
-                        for serie in StatsData.never-read: InkRow {
-                            height: 46px;
-                            clickable: true;
-                            label: serie.title;
+                    FlexboxLayout {
+                        spacing-horizontal: CardMetrics.column-gap(root.previews-width);
+                        spacing-vertical: 18px;
+                        for serie in StatsData.never-read: SerieCardView {
+                            width: CardMetrics.column-width(root.previews-width);
+                            height: CardMetrics.height(self.width);
+                            card: {
+                                id: serie.id,
+                                title: serie.title,
+                                chapter-count: serie.chapter-count,
+                                poster: serie.poster,
+                            };
                             clicked => {
                                 StatsData.open-serie(serie.id);
-                            }
-
-                            InkText {
-                                text: serie.title;
-                                overflow: elide;
-                                vertical-alignment: center;
                             }
                         }
                     }

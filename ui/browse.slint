@@ -109,7 +109,9 @@ export component BrowseView inherits Rectangle {
                 // The grid pads its cards by their spacing: the first one lines up with the page's content.
                 x: Theme.page-padding - CardMetrics.spacing;
                 y: body.filtered ? bar.height : 0px;
-                width: body.width - 2 * self.x;
+                width: body.width - self.x;
+                // The last card lines up with the page's content too.
+                right-padding: Theme.page-padding;
                 height: body.height - self.y;
                 rows: root.rows;
                 status: root.status;

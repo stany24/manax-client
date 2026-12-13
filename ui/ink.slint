@@ -468,6 +468,7 @@ export component InkCheckBox inherits Rectangle {
             text: root.text;
             color: root.enabled ? Theme.colors.foreground : Theme.colors.muted;
             vertical-alignment: center;
+            wrap: word-wrap;
             overflow: elide;
             accessible-role: none;
         }

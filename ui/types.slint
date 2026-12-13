@@ -228,10 +228,40 @@ export struct PageSlot {
 }
 
 export global CardMetrics {
-    out property <length> width: 130px;
-    out property <length> poster-height: 195px;
-    out property <length> height: 234px;
+    // The width of a serie preview the user picked; grids draw theirs within 10 % of it, to keep the cards close.
+    in-out property <length> preferred-width: 130px;
+    out property <length> min-width: self.preferred-width * 0.9;
+    out property <length> max-width: self.preferred-width * 1.1;
     out property <length> spacing: 14px;
+    // What the user picked to see on a preview: the chapter count, and the texts over the cover instead of below.
+    in-out property <bool> show-chapter-count: true;
+    in-out property <bool> title-over-cover;
+    // The height the texts take under a cover.
+    out property <length> caption-height: self.title-over-cover ? 0px : 39px;
+    // A cover of 2 by 3, then the texts under it.
+    public pure function height(width: length) -> length {
+        return width * 1.5 + self.caption-height;
+    }
+    // Previews filling a row of `available` width: as many as fit at an allowed width, close to the preferred one.
+    public pure function columns(available: length) -> int {
+        // The most and the fewest that fit; no count has an allowed width when the fewest is above the most.
+        let most = floor((available + self.spacing) / (self.min-width + self.spacing));
+        let fewest = max(1, ceil((available + self.spacing) / (self.max-width + self.spacing)));
+        let preferred = round((available + self.spacing) / (self.preferred-width + self.spacing));
+        return max(1, fewest <= most ? clamp(preferred, fewest, most) : most);
+    }
+    // They share the width, `spacing` apart, as far as their allowed width lets them; else the gaps grow.
+    public pure function column-width(available: length) -> length {
+        let columns = self.columns(available);
+        return clamp((available - (columns - 1) * self.spacing) / columns, self.min-width, self.max-width);
+    }
+    public pure function column-gap(available: length) -> length {
+        let columns = self.columns(available);
+        return columns > 1 ? (available - columns * self.column-width(available)) / (columns - 1) : self.spacing;
+    }
+    callback display-chosen();
+    // By the user, in logical pixels.
+    callback width-chosen(int);
 }
 
 export global Sections {
@@ -396,6 +426,8 @@ export struct StatRow {
 export struct StatSerie {
     id: int,
     title: string,
+    chapter-count: int,
+    poster: image,
 }
 
 export struct NamedFolder {

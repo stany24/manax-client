@@ -2,16 +2,19 @@
 //! Loaded when the page is made. The days of the reads are in UTC: the client has no time zone database.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
 use crate::models::patch;
+use crate::posters::{self, Owner};
 use crate::runtime::background;
-use crate::{AppWindow, StatRow, StatSerie, StatsData};
+use crate::{AppWindow, CardMetrics, StatRow, StatSerie, StatsData};
 
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
@@ -43,6 +46,10 @@ pub struct ServerStatsPage {
     state: RefCell<Loaded<ServerStatsDto>>,
     libraries: Rc<VecModel<StatRow>>,
     never_read: Rc<VecModel<StatSerie>>,
+    /// Of the never read series; `None` while loading and when there is none.
+    posters: RefCell<HashMap<i64, Option<slint::Image>>>,
+    /// Set when the page closes, for the posters still queued.
+    canceled: RefCell<Arc<AtomicBool>>,
 }
 
 impl UserStatsPage {
@@ -73,9 +80,15 @@ impl ServerStatsPage {
             state: RefCell::default(),
             libraries: Rc::default(),
             never_read: Rc::default(),
+            posters: RefCell::default(),
+            canceled: RefCell::default(),
         });
         app.store().ensure_series(app);
         app.store().subscribe(&page, |app, page, change| {
+            if let crate::store::Change::Poster(id) = change {
+                page.posters.borrow_mut().remove(id);
+                render_server(page, app);
+            }
             if matches!(
                 change,
                 crate::store::Change::SeriesLoaded
@@ -124,6 +137,7 @@ pub fn user_closed(page: &Rc<UserStatsPage>) {
 
 pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
     page.state.borrow_mut().shown = true;
+    page.canceled.take();
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_libraries(ModelRc::from(page.libraries.clone()));
@@ -133,6 +147,10 @@ pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
 
 pub fn server_closed(page: &Rc<ServerStatsPage>) {
     page.state.borrow_mut().shown = false;
+    // Posters are released; the response cache gives them back.
+    page.canceled.borrow().store(true, Ordering::Relaxed);
+    page.posters.borrow_mut().clear();
+    page.never_read.set_vec(Vec::new());
 }
 
 fn status<T>(loaded: &Loaded<T>) -> &str {
@@ -222,14 +240,49 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
         .filter_map(|id| app.store().serie(*id))
         .collect();
     never.sort_by(|a, b| crate::collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));
-    let never = never
+    let mut posters = page.posters.borrow_mut();
+    let rows = never
         .iter()
         .map(|serie| StatSerie {
             id: serie.id as i32,
             title: serie.title.as_str().into(),
+            chapter_count: serie.chapter_count,
+            poster: posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
         })
         .collect();
-    patch(&page.never_read, never, |row| row.id);
+    patch(&page.never_read, rows, |row| row.id);
+
+    // At the widest a preview gets.
+    let width = window.global::<CardMetrics>().get_max_width();
+    for serie in never {
+        let id = serie.id;
+        if posters.contains_key(&id) {
+            continue;
+        }
+        posters.insert(id, None);
+        let page_ref = Rc::downgrade(page);
+        let canceled = page.canceled.borrow().clone();
+        posters::fetch(app, Owner::Serie(id), (width, width * 1.5), canceled, move |image| {
+            if let Some(page) = page_ref.upgrade() {
+                set_poster(&page, id, image);
+            }
+        });
+    }
+}
+
+fn set_poster(page: &ServerStatsPage, id: i64, image: slint::Image) {
+    // Closed or changed meanwhile.
+    let mut posters = page.posters.borrow_mut();
+    let Some(slot) = posters.get_mut(&id) else { return };
+    *slot = Some(image.clone());
+    let model = &page.never_read;
+    let found = (0..model.row_count()).find(|&row| model.row_data(row).is_some_and(|serie| i64::from(serie.id) == id));
+    if let Some(row) = found
+        && let Some(mut serie) = model.row_data(row)
+    {
+        serie.poster = image;
+        model.set_row_data(row, serie);
+    }
 }
 
 /// `12.3 GB`, as C#'s `{0:F1} GB`.

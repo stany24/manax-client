@@ -245,6 +245,7 @@ fn render(app: &Rc<App>, page: &Rc<CategoriesPage>) {
         .map(|serie| StatSerie {
             id: serie.id as i32,
             title: serie.title.as_str().into(),
+            ..StatSerie::default()
         })
         .collect();
     patch(&state.series, series, |row| row.id);

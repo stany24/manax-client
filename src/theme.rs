@@ -9,10 +9,13 @@ use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::editor::parse_color;
-use crate::{AppWindow, Theme, ThemeColors, ThemeMode, storage};
+use crate::{AppWindow, CardMetrics, Theme, ThemeColors, ThemeMode, storage};
 
 /// The least contrast between a text and what is behind it (WCAG AA, normal text).
 const READABLE: f64 = 4.5;
+
+/// The widths a serie preview can be given, in logical pixels.
+const PREVIEW_WIDTHS: (u16, u16) = (100, 260);
 
 /// The accents the settings offer, the first by default; any other colour can be typed.
 pub const ACCENTS: [[u8; 3]; 8] = [
@@ -40,6 +43,12 @@ pub struct Appearance {
     pub mode: Mode,
     /// Red, green and blue.
     pub accent: [u8; 3],
+    /// Of a serie preview, in logical pixels.
+    pub preview_width: u16,
+    /// Whether a serie preview shows the number of chapters.
+    pub preview_chapter_count: bool,
+    /// Whether the title of a serie preview is written over its cover rather than below.
+    pub preview_title_over_cover: bool,
 }
 
 impl Default for Appearance {
@@ -47,6 +56,9 @@ impl Default for Appearance {
         Self {
             mode: Mode::System,
             accent: ACCENTS[0],
+            preview_width: 130,
+            preview_chapter_count: true,
+            preview_title_over_cover: false,
         }
     }
 }
@@ -233,6 +245,15 @@ pub fn apply(window: &AppWindow, appearance: &Appearance) {
         Mode::Light => ThemeMode::Light,
     });
     set_accent(&theme, appearance.accent);
+    set_preview_width(window, appearance.preview_width);
+    let cards = window.global::<CardMetrics>();
+    cards.set_show_chapter_count(appearance.preview_chapter_count);
+    cards.set_title_over_cover(appearance.preview_title_over_cover);
+}
+
+fn set_preview_width(window: &AppWindow, width: u16) {
+    let width = width.clamp(PREVIEW_WIDTHS.0, PREVIEW_WIDTHS.1);
+    window.global::<CardMetrics>().set_preferred_width(f32::from(width));
 }
 
 fn set_accent(theme: &Theme, accent: [u8; 3]) {
@@ -243,7 +264,8 @@ fn set_accent(theme: &Theme, accent: [u8; 3]) {
     theme.set_light_colors(scheme(false, accent));
 }
 
-/// Applies the saved appearance, and saves the mode and the accent each time the user picks one.
+/// Applies the saved appearance, and saves the mode, the accent and the serie preview choices each time the user makes
+/// one.
 pub fn attach(window: &AppWindow) {
     let file = file();
     apply(window, &load(&file));
@@ -272,6 +294,23 @@ pub fn attach(window: &AppWindow) {
             save_accent(&accent_file, accent);
         }
     });
+    let (weak, width_file) = (window.as_weak(), file.clone());
+    window.global::<CardMetrics>().on_width_chosen(move |width| {
+        let Some(window) = weak.upgrade() else { return };
+        let width = width.clamp(PREVIEW_WIDTHS.0.into(), PREVIEW_WIDTHS.1.into()) as u16;
+        set_preview_width(&window, width);
+        save_preview_width(&width_file, width);
+    });
+    let (weak, display_file) = (window.as_weak(), file.clone());
+    window.global::<CardMetrics>().on_display_chosen(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let cards = window.global::<CardMetrics>();
+        save_preview_display(
+            &display_file,
+            cards.get_show_chapter_count(),
+            cards.get_title_over_cover(),
+        );
+    });
     theme.on_mode_chosen(move |mode| {
         let mode = match mode {
             ThemeMode::System => Mode::System,
@@ -288,6 +327,27 @@ fn save_mode(file: &Path, mode: Mode) {
 
 fn save_accent(file: &Path, accent: [u8; 3]) {
     save(file, &Appearance { accent, ..load(file) });
+}
+
+fn save_preview_width(file: &Path, preview_width: u16) {
+    save(
+        file,
+        &Appearance {
+            preview_width,
+            ..load(file)
+        },
+    );
+}
+
+fn save_preview_display(file: &Path, preview_chapter_count: bool, preview_title_over_cover: bool) {
+    save(
+        file,
+        &Appearance {
+            preview_chapter_count,
+            preview_title_over_cover,
+            ..load(file)
+        },
+    );
 }
 
 pub fn file() -> PathBuf {
@@ -425,6 +485,9 @@ mod tests {
         let appearance = Appearance {
             mode: Mode::Light,
             accent: [1, 2, 3],
+            preview_width: 200,
+            preview_chapter_count: false,
+            preview_title_over_cover: true,
         };
         save(&file, &appearance);
         assert_eq!(load(&file), appearance);
@@ -441,6 +504,9 @@ mod tests {
         let appearance = Appearance {
             mode: Mode::Light,
             accent: [1, 2, 3],
+            preview_width: 200,
+            preview_chapter_count: false,
+            preview_title_over_cover: true,
         };
         save(&file, &appearance);
 
@@ -461,6 +527,9 @@ mod tests {
         let appearance = Appearance {
             mode: Mode::System,
             accent: [1, 2, 3],
+            preview_width: 200,
+            preview_chapter_count: false,
+            preview_title_over_cover: true,
         };
         save(&file, &appearance);
 
