@@ -38,6 +38,7 @@ component Field inherits HorizontalLayout {
     in-out property <string> value;
     in property <string> placeholder;
     in property <bool> secret;
+    callback accepted();
 
     spacing: 12px;
     InkText {
@@ -52,6 +53,9 @@ component Field inherits HorizontalLayout {
         text <=> root.value;
         placeholder: root.placeholder;
         input-type: root.secret ? InputType.password : InputType.text;
+        accepted => {
+            root.accepted();
+        }
     }
 }
 
@@ -77,6 +81,14 @@ component SelectButtons inherits HorizontalLayout {
 }
 
 export component MigrationTab inherits VerticalLayout {
+    property <bool> can-connect: !MigrationData.connecting && !MigrationData.running;
+
+    function connect() {
+        if root.can-connect {
+            MigrationData.connect();
+        }
+    }
+
     pure function step-name(key: string) -> string {
         if key == "Libraries" { return @tr("Creating libraries"); }
         if key == "Users" { return @tr("Creating users"); }
@@ -123,26 +135,35 @@ export component MigrationTab inherits VerticalLayout {
             label: @tr("Komga URL");
             placeholder: "http://localhost:25600";
             value <=> MigrationData.host;
+            accepted => {
+                root.connect();
+            }
         }
 
         Field {
             label: @tr("Komga username");
             value <=> MigrationData.username;
+            accepted => {
+                root.connect();
+            }
         }
 
         Field {
             label: @tr("Komga password");
             secret: true;
             value <=> MigrationData.password;
+            accepted => {
+                root.connect();
+            }
         }
 
         HorizontalLayout {
             alignment: end;
             InkButton {
                 text: @tr("Connect");
-                enabled: !MigrationData.connecting && !MigrationData.running;
+                enabled: root.can-connect;
                 clicked => {
-                    MigrationData.connect();
+                    root.connect();
                 }
             }
         }
