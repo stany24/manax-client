@@ -382,9 +382,11 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
     for issue in store.automatic_chapter_issues().unwrap_or_default() {
         let chapter = chapter_of(issue.chapter_id);
         let type_id = format!("ac:{}", issue.problem as i32);
+        // One row per problem: a chapter can have several.
+        let key = format!("ac:{}:{}", issue.chapter_id, issue.problem as i32);
         issues.push(Issue {
             item: Item {
-                key: format!("ac:{}", issue.chapter_id),
+                key: key.clone(),
                 type_id,
                 automatic: true,
                 about_chapter: true,
@@ -392,7 +394,7 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 created_at: issue.created_at.timestamp_millis(),
             },
             row: IssueRow {
-                key: format!("ac:{}", issue.chapter_id).into(),
+                key: key.into(),
                 automatic: true,
                 problem_key: chapter_problem_key(issue.problem).into(),
                 subject_kind: if chapter.is_some() { 1 } else { 0 },
@@ -413,9 +415,11 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
 
     for issue in store.automatic_serie_issues().unwrap_or_default() {
         let serie = store.serie(issue.serie_id);
+        // One row per problem: a serie can have several.
+        let key = format!("as:{}:{}", issue.serie_id, issue.problem as i32);
         issues.push(Issue {
             item: Item {
-                key: format!("as:{}", issue.serie_id),
+                key: key.clone(),
                 type_id: format!("as:{}", issue.problem as i32),
                 automatic: true,
                 about_chapter: false,
@@ -423,7 +427,7 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 created_at: issue.created_at.timestamp_millis(),
             },
             row: IssueRow {
-                key: format!("as:{}", issue.serie_id).into(),
+                key: key.into(),
                 automatic: true,
                 problem_key: serie_problem_key(issue.problem).into(),
                 subject_kind: if serie.is_some() { 2 } else { 0 },
