@@ -19,49 +19,62 @@ component Panel inherits Rectangle {
     }
 }
 
-component SortOption inherits Rectangle {
-    in property <int> mode;
+/// A row of a panel, highlighted when chosen.
+component Option inherits Rectangle {
     in property <string> text;
-    property <bool> selected: BrowseData.sort == self.mode;
+    in property <bool> selected;
+    in property <bool> excluded;
+    callback clicked();
 
     height: 32px;
     border-radius: Theme.radius-small;
     background: self.selected ? Theme.colors.accent-soft : touch.has-hover ? Theme.colors.control : transparent;
     accessible-role: button;
     accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected || root.excluded;
     accessible-action-default => {
-        BrowseData.sort-by(root.mode);
+        root.clicked();
     }
 
     Text {
         x: Theme.spacing;
         width: parent.width - 2 * Theme.spacing;
-        text: root.text + (!root.selected ? "" : BrowseData.descending ? "  ↓" : "  ↑");
-        color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.foreground;
+        text: root.text;
+        color: root.selected ? Theme.colors.accent-soft-text : root.excluded ? Theme.colors.muted : Theme.colors.foreground;
         font-size: Theme.font-size;
         vertical-alignment: center;
+        accessible-role: none;
     }
 
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            BrowseData.sort-by(root.mode);
+            root.clicked();
         }
-    }
-}
-
-component StatusPill inherits Pill {
-    in property <int> status;
-
-    state: BrowseData.status-states[self.status];
-    clicked => {
-        BrowseData.cycle-status(self.status);
     }
 }
 
 /// The filter and order of a library, in one bar over its grid; it wraps on narrow windows.
 export component FilterBar inherits Rectangle {
     property <[string]> sorts: [@tr("Name"), @tr("Random"), @tr("Last updated"), @tr("Date added"), @tr("Chapter count")];
+    // In `Status` number order.
+    property <[string]> statuses: [@tr("Ongoing"), @tr("Completed"), @tr("Hiatus"), @tr("Cancelled")];
+
+    /// A status as the filter takes it: nothing when off, marked when excluded.
+    pure function chosen-status(index: int) -> string {
+        return BrowseData.status-states[index] == 0 ? "" : (BrowseData.status-states[index] == 2 ? "− " : "") + self.statuses[index];
+    }
+
+    /// The statuses filtered on, comma separated.
+    pure function chosen-statuses() -> string {
+        // No loop in Slint functions: one term per status.
+        return join(join(self.chosen-status(0), self.chosen-status(1)), join(self.chosen-status(2), self.chosen-status(3)));
+    }
+
+    pure function join(first: string, second: string) -> string {
+        return first == "" ? second : second == "" ? first : first + ", " + second;
+    }
 
     HorizontalLayout {
         padding-left: Theme.page-padding;
@@ -94,32 +107,41 @@ export component FilterBar inherits Rectangle {
                     width: 220px;
 
                     Panel {
-                        for name[index] in root.sorts: SortOption {
-                            mode: index;
-                            text: name;
+                        for name[index] in root.sorts: Option {
+                            text: name + (BrowseData.sort != index ? "" : BrowseData.descending ? "  ↓" : "  ↑");
+                            selected: BrowseData.sort == index;
+                            clicked => {
+                                BrowseData.sort-by(index);
+                            }
                         }
                     }
                 }
             }
 
-            StatusPill {
-                status: 0;
-                text: @tr("Ongoing");
-            }
+            InkButton {
+                text: @tr("Status: {}", root.chosen-statuses() == "" ? @tr("All") : root.chosen-statuses()) + "  ▾";
+                clicked => {
+                    status-popup.show();
+                }
 
-            StatusPill {
-                status: 1;
-                text: @tr("Completed");
-            }
+                status-popup := PopupWindow {
+                    x: 0px;
+                    y: parent.height + 4px;
+                    width: 220px;
+                    // Stays open: several statuses can be chosen.
+                    close-policy: close-on-click-outside;
 
-            StatusPill {
-                status: 2;
-                text: @tr("Hiatus");
-            }
-
-            StatusPill {
-                status: 3;
-                text: @tr("Cancelled");
+                    Panel {
+                        for name[index] in root.statuses: Option {
+                            text: (BrowseData.status-states[index] == 2 ? "− " : "") + name;
+                            selected: BrowseData.status-states[index] == 1;
+                            excluded: BrowseData.status-states[index] == 2;
+                            clicked => {
+                                BrowseData.cycle-status(index);
+                            }
+                        }
+                    }
+                }
             }
 
             Pill {

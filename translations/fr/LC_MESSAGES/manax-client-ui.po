@@ -1886,6 +1886,12 @@ msgstr "Ch. {}"
 msgid "Sort: {}"
 msgstr "Tri : {}"
 
+msgid "Status: {}"
+msgstr "Statut : {}"
+
+msgid "All"
+msgstr "Tous"
+
 msgid "Continue · Ch. {}"
 msgstr "Continuer · Ch. {}"
 
