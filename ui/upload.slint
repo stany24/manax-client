@@ -2,7 +2,7 @@ import { ListView, ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { ManualCleanupTab } from "manual-cleanup.slint";
 import { ImageEditorTab } from "image-editor.slint";
-import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkSpinBox, InkText, PageHeader } from "ink.slint";
+import { InkButton, InkCard, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 
 export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor, auto-upload }
@@ -349,8 +349,8 @@ export component UploadView inherits Rectangle {
     }
 }
 
-component ShortcutPicker inherits VerticalLayout {
-    in property <string> label;
+component ShortcutPicker inherits InkRow {
+    in property <string> name;
     in property <int> index;
     property <bool> capturing;
     property <ShortcutRow> shortcut: UploadSettingsData.shortcuts[root.index];
@@ -360,63 +360,66 @@ component ShortcutPicker inherits VerticalLayout {
         capture.clear-focus();
     }
 
-    spacing: 4px;
+    min-height: 45px;
     InkText {
-        text: root.label;
+        text: root.name;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
     }
 
-    HorizontalLayout {
-        spacing: 8px;
-        InkText {
-            text: root.shortcut.button != "" ? Texts.text(root.shortcut.button) : root.shortcut.key;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
+    if !root.capturing: InkText {
+        text: root.shortcut.button != "" ? Texts.text(root.shortcut.button) : root.shortcut.key;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
 
-        if !root.capturing: InkButton {
+    if !root.capturing: VerticalLayout {
+        alignment: center;
+        InkRowButton {
             text: @tr("Change");
             clicked => {
                 root.capturing = true;
                 capture.focus();
             }
         }
+    }
 
-        capture := FocusScope {
-            width: root.capturing ? 300px : 0px;
-            height: 32px;
-            key-pressed(event) => {
-                if !root.capturing {
-                    return reject;
-                }
-                if event.text == Key.Escape || UploadSettingsData.bind-key(root.index, event.text) {
-                    root.stop();
-                }
-                accept
+    capture := FocusScope {
+        width: root.capturing ? 300px : 0px;
+        height: 32px;
+        key-pressed(event) => {
+            if !root.capturing {
+                return reject;
             }
-            focus-changed-event => {
-                if !self.has-focus {
-                    root.capturing = false;
-                }
+            if event.text == Key.Escape || UploadSettingsData.bind-key(root.index, event.text) {
+                root.stop();
+            }
+            accept
+        }
+        focus-changed-event => {
+            if !self.has-focus {
+                root.capturing = false;
+            }
+        }
+
+        if root.capturing: Rectangle {
+            border-width: 1px;
+            border-color: Theme.colors.accent;
+            border-radius: Theme.radius-small;
+            background: Theme.colors.field;
+
+            InkText {
+                text: @tr("Press a key or click here (Escape cancels)");
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
 
-            if root.capturing: Rectangle {
-                border-width: 1px;
-                border-color: Theme.colors.accent;
-                border-radius: Theme.radius-small;
-                background: Theme.colors.field;
-
-                InkText {
-                    text: @tr("Press a key or click here (Escape cancels)");
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-
-                TouchArea {
-                    pointer-event(event) => {
-                        if event.kind == PointerEventKind.down {
-                            UploadSettingsData.bind-button(root.index, event.button == PointerEventButton.left ? 0 : event.button == PointerEventButton.right ? 1 : event.button == PointerEventButton.middle ? 2 : -1);
-                            root.stop();
-                        }
+            TouchArea {
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        UploadSettingsData.bind-button(root.index, event.button == PointerEventButton.left ? 0 : event.button == PointerEventButton.right ? 1 : event.button == PointerEventButton.middle ? 2 : -1);
+                        root.stop();
                     }
                 }
             }
@@ -451,33 +454,86 @@ component Number inherits VerticalLayout {
     }
 }
 
-export component UploadSettingsView inherits VerticalLayout {
-    spacing: 20px;
+component Label inherits InkText {
+    font-weight: 600;
+}
 
+/// A line of a list: a text, then its buttons.
+component Entry inherits InkRow {
+    in property <string> text;
+
+    min-height: 45px;
+    InkText {
+        text: root.text;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+
+    @children
+}
+
+/// The formats to delete, side by side on as many lines as needed.
+component Chips inherits Rectangle {
+    property <int> columns: max(1, floor((self.width + 8px) / 128px));
+
+    height: ceil(UploadSettingsData.formats.length / self.columns) * 40px - 8px;
+    for format[index] in UploadSettingsData.formats: Rectangle {
+        x: mod(index, root.columns) * 128px;
+        y: floor(index / root.columns) * 40px;
+        width: 120px;
+        height: 32px;
+        border-width: 1px;
+        border-color: Theme.colors.field-border;
+        border-radius: Theme.radius-small;
+        background: Theme.colors.field;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 4px;
+            InkText {
+                text: format;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                InkButton {
+                    icon: @image-url("icons/close.svg");
+                    side: 24px;
+                    label: @tr("Remove");
+                    clicked => {
+                        UploadSettingsData.remove-format(index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The cards of the upload settings, on the UI settings page.
+export component UploadFoldersCard inherits InkCard {
+    title: @tr("Upload folders");
     VerticalLayout {
         spacing: 8px;
-        InkText {
+        Label {
             text: @tr("Source folders");
-            font-weight: 600;
         }
 
         Description {
             text: @tr("Folders where the manga and chapter files are");
         }
 
-        for source[index] in UploadSettingsData.sources: HorizontalLayout {
-            spacing: 8px;
-            InkText {
+        VerticalLayout {
+            for source[index] in UploadSettingsData.sources: Entry {
                 text: source;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-            }
 
-            InkButton {
-                text: @tr("Remove");
-                clicked => {
-                    UploadSettingsData.remove-source(index);
+                InkRowButton {
+                    text: @tr("Remove");
+                    clicked => {
+                        UploadSettingsData.remove-source(index);
+                    }
                 }
             }
         }
@@ -492,9 +548,8 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 8px;
-        InkText {
+        Label {
             text: @tr("Processing folder");
-            font-weight: 600;
         }
 
         Description {
@@ -518,7 +573,10 @@ export component UploadSettingsView inherits VerticalLayout {
             }
         }
     }
+}
 
+export component AutoCleanupCard inherits InkCard {
+    title: @tr("Auto cleanup");
     Number {
         label: @tr("Small image height");
         description: @tr("Images shorter than this, in pixels, are merged with the one before by the auto cleanup.");
@@ -527,30 +585,15 @@ export component UploadSettingsView inherits VerticalLayout {
 
     VerticalLayout {
         spacing: 8px;
-        InkText {
+        Label {
             text: @tr("Formats to delete");
-            font-weight: 600;
         }
 
         Description {
             text: @tr("Files with these extensions are deleted during auto cleanup.");
         }
 
-        for format[index] in UploadSettingsData.formats: HorizontalLayout {
-            spacing: 8px;
-            InkText {
-                text: format;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-
-            InkButton {
-                text: @tr("Remove");
-                clicked => {
-                    UploadSettingsData.remove-format(index);
-                }
-            }
-        }
+        Chips { }
 
         HorizontalLayout {
             spacing: 8px;
@@ -572,12 +615,14 @@ export component UploadSettingsView inherits VerticalLayout {
             }
         }
     }
+}
 
+export component ManualCleanupCard inherits InkCard {
+    title: @tr("Manual cleanup");
     VerticalLayout {
         spacing: 4px;
-        InkText {
+        Label {
             text: @tr("Manual cleanup zoom");
-            font-weight: 600;
         }
 
         Description {
@@ -613,42 +658,6 @@ export component UploadSettingsView inherits VerticalLayout {
         }
     }
 
-    VerticalLayout {
-        spacing: 8px;
-        InkText {
-            text: @tr("Serie links");
-            font-weight: 600;
-        }
-
-        Description {
-            text: @tr("Which serie each folder of the processing folder is uploaded to.");
-        }
-
-        for link in UploadSettingsData.links: HorizontalLayout {
-            spacing: 8px;
-            InkText {
-                text: link.directory + " : " + link.title;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-            }
-
-            InkButton {
-                text: @tr("Change");
-                clicked => {
-                    UploadSettingsData.change-link(link.directory, link.serie-id);
-                }
-            }
-
-            InkButton {
-                text: @tr("Remove");
-                clicked => {
-                    UploadSettingsData.remove-link(link.directory);
-                }
-            }
-        }
-    }
-
     Number {
         label: @tr("Manual cleanup scroll speed");
         description: @tr("Distance, in pixels, the images of the manual cleanup move at each wheel step.");
@@ -663,21 +672,39 @@ export component UploadSettingsView inherits VerticalLayout {
             UploadSettingsData.save();
         }
     }
+}
 
+export component ShortcutsCard inherits InkCard {
+    title: @tr("Manual cleanup shortcuts");
+    description: @tr("The chapter shortcuts also move between the images of the editor.");
     VerticalLayout {
-        spacing: 8px;
-        InkText {
-            text: @tr("Manual cleanup shortcuts");
-            font-weight: 600;
-        }
-
-        Description {
-            text: @tr("The chapter shortcuts also move between the images of the editor.");
-        }
-
         for label[index] in [@tr("Merge with the next image"), @tr("Delete the image"), @tr("Delete up to the image"), @tr("Edit the image"), @tr("Next chapter"), @tr("Previous chapter"), @tr("Go to the top"), @tr("Go to the bottom")]: ShortcutPicker {
-            label: label;
+            name: label;
             index: index;
+        }
+    }
+}
+
+export component SerieLinksCard inherits InkCard {
+    title: @tr("Serie links");
+    description: @tr("Which serie each folder of the processing folder is uploaded to.");
+    VerticalLayout {
+        for link in UploadSettingsData.links: Entry {
+            text: link.directory + " : " + link.title;
+
+            InkRowButton {
+                text: @tr("Change");
+                clicked => {
+                    UploadSettingsData.change-link(link.directory, link.serie-id);
+                }
+            }
+
+            InkRowButton {
+                text: @tr("Remove");
+                clicked => {
+                    UploadSettingsData.remove-link(link.directory);
+                }
+            }
         }
     }
 }

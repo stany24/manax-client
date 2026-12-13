@@ -1130,6 +1130,9 @@ msgstr "Dossiers sources"
 msgid "The zoom the manual cleanup opens with: a number of images per row, or the width the images should be close to."
 msgstr "Zoom avec lequel la page de nettoyage manuel s'ouvre : un nombre d'images par ligne, ou la largeur dont les images doivent s'approcher."
 
+msgid "Upload folders"
+msgstr "Dossiers de téléversement"
+
 msgid "Upload"
 msgstr "Téléversement"
 

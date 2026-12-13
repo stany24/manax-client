@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
-import { AgeRatingRow, FeatureRow, NamedRow } from "types.slint";
-import { InkButton, InkCard, InkChoice, InkMuted, InkRow, InkRowButton, InkSpinBox, InkSwitch, InkTab, InkText, TabBar } from "ink.slint";
+import { AgeRatingRow, FeatureRow, NamedRow, Section, Sections } from "types.slint";
+import { Columns, InkButton, InkCard, InkChoice, InkMuted, InkRow, InkRowButton, InkSpinBox, InkSwitch, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 import { MigrationTab } from "migration.slint";
@@ -176,6 +176,10 @@ export component ServerSettingsView inherits Rectangle {
     }
 
     VerticalLayout {
+        PageHeader {
+            title: Sections.label(Section.server-settings);
+        }
+
         TabBar {
             InkTab {
                 text: @tr("General");
@@ -214,212 +218,236 @@ export component ServerSettingsView inherits Rectangle {
             content-height: content.preferred-height;
             content := VerticalLayout {
                 x: 0px;
-                width: min(720px + 2 * Theme.page-padding, scroll.visible-width);
+                width: columns.width + 2 * Theme.page-padding;
                 padding: Theme.page-padding;
                 padding-top: Theme.spacing-large;
                 alignment: start;
-                spacing: Theme.spacing-large;
 
-                if ServerSettingsData.tab == 0 && ServerSettingsData.show-features: InkCard {
-                    title: @tr("Features");
-                    for feature[index] in ServerSettingsData.features: HorizontalLayout {
-                        spacing: 12px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            spacing: 2px;
-                            InkText {
-                                text: root.feature-name(feature.key);
-                                font-weight: 600;
-                                wrap: word-wrap;
+                columns := Columns {
+                    available: scroll.visible-width - 2 * Theme.page-padding;
+                    has-second: ServerSettingsData.tab == 0 || (ServerSettingsData.tab == 1 && ServerSettingsData.loaded);
+                    first-height: first.preferred-height;
+                    second-height: second.preferred-height;
+
+                    first := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
+                        alignment: start;
+
+                        if ServerSettingsData.tab == 0 && ServerSettingsData.show-features: InkCard {
+                            title: @tr("Features");
+                            for feature[index] in ServerSettingsData.features: HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    InkText {
+                                        text: root.feature-name(feature.key);
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                    }
+
+                                    InkMuted {
+                                        text: root.feature-description(feature.key);
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    InkSwitch {
+                                        label: root.feature-name(feature.key);
+                                        checked: feature.on;
+                                        enabled: ServerSettingsData.can-write-features;
+                                        toggled => {
+                                            ServerSettingsData.features[index].on = self.checked;
+                                        }
+                                    }
+                                }
                             }
-
-                            InkMuted {
-                                text: root.feature-description(feature.key);
-                                wrap: word-wrap;
-                            }
-                        }
-
-                        VerticalLayout {
-                            alignment: center;
-                            InkSwitch {
-                                label: root.feature-name(feature.key);
-                                checked: feature.on;
-                                enabled: ServerSettingsData.can-write-features;
-                                toggled => {
-                                    ServerSettingsData.features[index].on = self.checked;
+                            if ServerSettingsData.can-write-features: Apply {
+                                clicked => {
+                                    ServerSettingsData.apply-features();
                                 }
                             }
                         }
-                    }
-                    if ServerSettingsData.can-write-features: Apply {
-                        clicked => {
-                            ServerSettingsData.apply-features();
-                        }
-                    }
-                }
 
-                if ServerSettingsData.tab == 0: InkCard {
-                    title: @tr("Libraries");
-                    action: ServerSettingsData.can-write-libraries ? @tr("Add library") : "";
-                    act => {
-                        ServerSettingsData.create-library();
-                    }
-                    if ServerSettingsData.libraries-status != "": Status {
-                        key: ServerSettingsData.libraries-status;
-                    }
-                    Rows {
-                        for library in ServerSettingsData.libraries: Row {
-                            text: library.name;
-                            can-edit: ServerSettingsData.can-write-libraries;
-                            can-delete: ServerSettingsData.can-delete-libraries;
-                            edit => {
-                                ServerSettingsData.edit-library(library.id);
+                        if ServerSettingsData.tab == 3 && ServerSettingsData.show-migration: MigrationTab { }
+
+                        if ServerSettingsData.tab != 0 && ServerSettingsData.tab != 3 && ServerSettingsData.status != "": Status {
+                            key: ServerSettingsData.status;
+                        }
+
+                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
+                            title: @tr("Posters");
+                            Formats {
+                                label: @tr("Image format");
+                                value <=> ServerSettingsData.poster-format;
                             }
-                            delete => {
-                                ServerSettingsData.delete-library(library.id);
+
+                            Number {
+                                label: @tr("Quality (1-100)");
+                                value <=> ServerSettingsData.poster-quality;
+                                minimum: 1;
+                                maximum: 100;
+                            }
+
+                            Number {
+                                label: @tr("Maximum width");
+                                value <=> ServerSettingsData.max-poster-width;
                             }
                         }
-                    }
-                }
 
-                if ServerSettingsData.tab == 0 && ServerSettingsData.show-age-ratings: InkCard {
-                    title: @tr("Age ratings");
-                    action: ServerSettingsData.can-write-age-ratings ? @tr("Add age rating") : "";
-                    act => {
-                        ServerSettingsData.create-age-rating();
-                    }
-                    if ServerSettingsData.age-ratings-status != "": Status {
-                        key: ServerSettingsData.age-ratings-status;
-                    }
-                    Rows {
-                        for rating in ServerSettingsData.age-ratings: Row {
-                            text: @tr("{} (from {})", rating.name, rating.value);
-                            can-edit: ServerSettingsData.can-write-age-ratings;
-                            can-delete: ServerSettingsData.can-delete-age-ratings;
-                            edit => {
-                                ServerSettingsData.edit-age-rating(rating.id);
+                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
+                            title: @tr("Banners");
+                            Formats {
+                                label: @tr("Image format");
+                                value <=> ServerSettingsData.banner-format;
                             }
-                            delete => {
-                                ServerSettingsData.delete-age-rating(rating.id);
+
+                            Number {
+                                label: @tr("Quality (1-100)");
+                                value <=> ServerSettingsData.banner-quality;
+                                minimum: 1;
+                                maximum: 100;
+                            }
+                        }
+
+                        if ServerSettingsData.tab == 2 && ServerSettingsData.loaded: InkCard {
+                            title: @tr("Issue detection");
+                            Number {
+                                label: @tr("Minimum poster width");
+                                value <=> ServerSettingsData.min-poster-width;
+                                minimum: 1;
+                            }
+
+                            Number {
+                                label: @tr("Minimum page width");
+                                value <=> ServerSettingsData.min-chapter-width;
+                                minimum: 1;
+                            }
+
+                            Number {
+                                label: @tr("Maximum description length");
+                                value <=> ServerSettingsData.max-description-length;
+                            }
+
+                            Number {
+                                label: @tr("Minimum description length");
+                                value <=> ServerSettingsData.min-description-length;
+                            }
+                        }
+
+                        if ServerSettingsData.tab == 2 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
+                            clicked => {
+                                ServerSettingsData.apply-issues();
                             }
                         }
                     }
-                }
 
-                if ServerSettingsData.tab == 0 && ServerSettingsData.show-save-points: InkCard {
-                    title: @tr("Save points");
-                    action: ServerSettingsData.can-write-save-points ? @tr("Add save point") : "";
-                    act => {
-                        ServerSettingsData.create-save-point();
-                    }
-                    if ServerSettingsData.save-points-status != "": Status {
-                        key: ServerSettingsData.save-points-status;
-                    }
-                    Rows {
-                        for save-point in ServerSettingsData.save-points: Row {
-                            text: save-point.name;
-                            can-delete: ServerSettingsData.can-write-save-points;
-                            delete => {
-                                ServerSettingsData.delete-save-point(save-point.id);
+                    second := VerticalLayout {
+                        x: columns.second-x;
+                        y: columns.second-y;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
+                        alignment: start;
+
+                        if ServerSettingsData.tab == 0: InkCard {
+                            title: @tr("Libraries");
+                            action: ServerSettingsData.can-write-libraries ? @tr("Add library") : "";
+                            act => {
+                                ServerSettingsData.create-library();
+                            }
+                            if ServerSettingsData.libraries-status != "": Status {
+                                key: ServerSettingsData.libraries-status;
+                            }
+                            Rows {
+                                for library in ServerSettingsData.libraries: Row {
+                                    text: library.name;
+                                    can-edit: ServerSettingsData.can-write-libraries;
+                                    can-delete: ServerSettingsData.can-delete-libraries;
+                                    edit => {
+                                        ServerSettingsData.edit-library(library.id);
+                                    }
+                                    delete => {
+                                        ServerSettingsData.delete-library(library.id);
+                                    }
+                                }
                             }
                         }
-                    }
-                }
 
-                if ServerSettingsData.tab == 3 && ServerSettingsData.show-migration: MigrationTab { }
+                        if ServerSettingsData.tab == 0 && ServerSettingsData.show-age-ratings: InkCard {
+                            title: @tr("Age ratings");
+                            action: ServerSettingsData.can-write-age-ratings ? @tr("Add age rating") : "";
+                            act => {
+                                ServerSettingsData.create-age-rating();
+                            }
+                            if ServerSettingsData.age-ratings-status != "": Status {
+                                key: ServerSettingsData.age-ratings-status;
+                            }
+                            Rows {
+                                for rating in ServerSettingsData.age-ratings: Row {
+                                    text: @tr("{} (from {})", rating.name, rating.value);
+                                    can-edit: ServerSettingsData.can-write-age-ratings;
+                                    can-delete: ServerSettingsData.can-delete-age-ratings;
+                                    edit => {
+                                        ServerSettingsData.edit-age-rating(rating.id);
+                                    }
+                                    delete => {
+                                        ServerSettingsData.delete-age-rating(rating.id);
+                                    }
+                                }
+                            }
+                        }
 
-                if ServerSettingsData.tab != 0 && ServerSettingsData.tab != 3 && ServerSettingsData.status != "": Status {
-                    key: ServerSettingsData.status;
-                }
+                        if ServerSettingsData.tab == 0 && ServerSettingsData.show-save-points: InkCard {
+                            title: @tr("Save points");
+                            action: ServerSettingsData.can-write-save-points ? @tr("Add save point") : "";
+                            act => {
+                                ServerSettingsData.create-save-point();
+                            }
+                            if ServerSettingsData.save-points-status != "": Status {
+                                key: ServerSettingsData.save-points-status;
+                            }
+                            Rows {
+                                for save-point in ServerSettingsData.save-points: Row {
+                                    text: save-point.name;
+                                    can-delete: ServerSettingsData.can-write-save-points;
+                                    delete => {
+                                        ServerSettingsData.delete-save-point(save-point.id);
+                                    }
+                                }
+                            }
+                        }
 
-                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
-                    title: @tr("Posters");
-                    Formats {
-                        label: @tr("Image format");
-                        value <=> ServerSettingsData.poster-format;
-                    }
+                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
+                            title: @tr("Chapters");
+                            Formats {
+                                label: @tr("Image format");
+                                value <=> ServerSettingsData.image-format;
+                            }
 
-                    Number {
-                        label: @tr("Quality (1-100)");
-                        value <=> ServerSettingsData.poster-quality;
-                        minimum: 1;
-                        maximum: 100;
-                    }
+                            Formats {
+                                label: @tr("Archive format");
+                                names: ["CBZ"];
+                                value <=> ServerSettingsData.archive-format;
+                            }
 
-                    Number {
-                        label: @tr("Maximum width");
-                        value <=> ServerSettingsData.max-poster-width;
-                    }
-                }
+                            Number {
+                                label: @tr("Maximum page width");
+                                value <=> ServerSettingsData.max-chapter-width;
+                            }
+                        }
 
-                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
-                    title: @tr("Banners");
-                    Formats {
-                        label: @tr("Image format");
-                        value <=> ServerSettingsData.banner-format;
-                    }
-
-                    Number {
-                        label: @tr("Quality (1-100)");
-                        value <=> ServerSettingsData.banner-quality;
-                        minimum: 1;
-                        maximum: 100;
-                    }
-                }
-
-                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
-                    title: @tr("Chapters");
-                    Formats {
-                        label: @tr("Image format");
-                        value <=> ServerSettingsData.image-format;
-                    }
-
-                    Formats {
-                        label: @tr("Archive format");
-                        names: ["CBZ"];
-                        value <=> ServerSettingsData.archive-format;
-                    }
-
-                    Number {
-                        label: @tr("Maximum page width");
-                        value <=> ServerSettingsData.max-chapter-width;
-                    }
-                }
-
-                if ServerSettingsData.tab == 1 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
-                    clicked => {
-                        ServerSettingsData.apply-storage();
-                    }
-                }
-
-                if ServerSettingsData.tab == 2 && ServerSettingsData.loaded: InkCard {
-                    title: @tr("Issue detection");
-                    Number {
-                        label: @tr("Minimum poster width");
-                        value <=> ServerSettingsData.min-poster-width;
-                        minimum: 1;
-                    }
-
-                    Number {
-                        label: @tr("Minimum page width");
-                        value <=> ServerSettingsData.min-chapter-width;
-                        minimum: 1;
-                    }
-
-                    Number {
-                        label: @tr("Maximum description length");
-                        value <=> ServerSettingsData.max-description-length;
-                    }
-
-                    Number {
-                        label: @tr("Minimum description length");
-                        value <=> ServerSettingsData.min-description-length;
-                    }
-                }
-
-                if ServerSettingsData.tab == 2 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
-                    clicked => {
-                        ServerSettingsData.apply-issues();
+                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
+                            clicked => {
+                                ServerSettingsData.apply-storage();
+                            }
+                        }
                     }
                 }
             }

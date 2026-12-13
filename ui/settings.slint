@@ -1,9 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { ColorPicker } from "color-picker.slint";
-import { UploadSettingsView } from "upload.slint";
+import { AutoCleanupCard, ManualCleanupCard, SerieLinksCard, ShortcutsCard, UploadFoldersCard } from "upload.slint";
 import { Section, Sections } from "types.slint";
-import { InkButton, InkCard, InkError, InkField, InkText, PageHeader } from "ink.slint";
+import { Columns, InkButton, InkCard, InkError, InkField, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 
 /// The password form of the signed-in user.
@@ -50,116 +50,134 @@ export component SettingsView inherits Rectangle {
             content-height: content.preferred-height;
             content := VerticalLayout {
                 x: 0px;
-                width: min(720px + 2 * Theme.page-padding, scroll.visible-width);
+                width: columns.width + 2 * Theme.page-padding;
                 padding: Theme.page-padding;
                 padding-top: Theme.spacing-large;
-                spacing: Theme.spacing-large;
                 alignment: start;
 
-                InkCard {
-                    title: @tr("Accent color");
-                    HorizontalLayout {
-                        alignment: start;
-                        VerticalLayout {
-                            width: 360px;
-                            spacing: 8px;
-                            ColorPicker {
-                                color: Theme.accent;
-                                picked(color) => {
-                                    Theme.accent-chosen(color, false);
-                                }
-                                done(color) => {
-                                    Theme.accent-chosen(color, true);
-                                }
-                            }
+                columns := Columns {
+                    available: scroll.visible-width - 2 * Theme.page-padding;
+                    has-second: root.upload;
+                    first-height: first.preferred-height;
+                    second-height: second.preferred-height;
 
-                            HorizontalLayout {
-                                alignment: space-between;
-                                for preset in Theme.accents: Rectangle {
-                                    width: 28px;
-                                    height: 28px;
-                                    border-radius: Theme.radius-small;
-                                    border-width: Theme.accent == preset ? 3px : 1px;
-                                    border-color: Theme.accent == preset ? Theme.colors.foreground : Theme.colors.field-border;
-                                    background: preset;
-                                    accessible-role: button;
-                                    accessible-label: @tr("Accent color");
-                                    accessible-action-default => {
-                                        Theme.accent-chosen(preset, true);
+                    first := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
+                        alignment: start;
+
+                        InkCard {
+                            title: @tr("Accent color");
+                            VerticalLayout {
+                                spacing: 8px;
+                                ColorPicker {
+                                    color: Theme.accent;
+                                    picked(color) => {
+                                        Theme.accent-chosen(color, false);
                                     }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
+                                    done(color) => {
+                                        Theme.accent-chosen(color, true);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    for preset in Theme.accents: Rectangle {
+                                        width: 28px;
+                                        height: 28px;
+                                        border-radius: Theme.radius-small;
+                                        border-width: Theme.accent == preset ? 3px : 1px;
+                                        border-color: Theme.accent == preset ? Theme.colors.foreground : Theme.colors.field-border;
+                                        background: preset;
+                                        accessible-role: button;
+                                        accessible-label: @tr("Accent color");
+                                        accessible-action-default => {
                                             Theme.accent-chosen(preset, true);
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                Theme.accent-chosen(preset, true);
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            InkField {
-                                // Typing breaks the binding of `text`: the accent is followed by hand.
-                                property <string> source: Theme.accent-hex;
-                                label: @tr("Hex code");
-                                text: Theme.accent-hex;
-                                changed source => {
-                                    self.text = self.source;
-                                }
-                                accepted(text) => {
-                                    Theme.accent-typed(text);
-                                    // What was not a colour goes back to the accent.
-                                    self.text = Theme.accent-hex;
+                                InkField {
+                                    // Typing breaks the binding of `text`: the accent is followed by hand.
+                                    property <string> source: Theme.accent-hex;
+                                    label: @tr("Hex code");
+                                    text: Theme.accent-hex;
+                                    changed source => {
+                                        self.text = self.source;
+                                    }
+                                    accepted(text) => {
+                                        Theme.accent-typed(text);
+                                        // What was not a colour goes back to the accent.
+                                        self.text = Theme.accent-hex;
+                                    }
                                 }
                             }
                         }
-                    }
-                }
 
-                InkCard {
-                    title: @tr("Change password");
-                    HorizontalLayout {
+                        InkCard {
+                            title: @tr("Change password");
+                            VerticalLayout {
+                                spacing: 8px;
+                                PasswordField {
+                                    label: @tr("Current password");
+                                    text <=> AccountData.current;
+                                }
+
+                                PasswordField {
+                                    label: @tr("New password");
+                                    text <=> AccountData.password;
+                                }
+
+                                PasswordField {
+                                    label: @tr("Confirm the new password");
+                                    text <=> AccountData.confirmation;
+                                }
+
+                                if root.mismatch: InkError {
+                                    text: @tr("The passwords do not match.");
+                                }
+                                if AccountData.status != "": InkText {
+                                    text: Texts.text(AccountData.status);
+                                    color: AccountData.failed ? Theme.colors.danger : Theme.colors.success;
+                                    wrap: word-wrap;
+                                }
+
+                                InkButton {
+                                    text: @tr("Change password");
+                                    primary: true;
+                                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
+                                    clicked => {
+                                        AccountData.change();
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.upload: UploadFoldersCard { }
+                        if root.upload: AutoCleanupCard { }
+                    }
+
+                    second := VerticalLayout {
+                        x: columns.second-x;
+                        y: columns.second-y;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
                         alignment: start;
-                        VerticalLayout {
-                            width: 360px;
-                            spacing: 8px;
-                            PasswordField {
-                                label: @tr("Current password");
-                                text <=> AccountData.current;
-                            }
 
-                            PasswordField {
-                                label: @tr("New password");
-                                text <=> AccountData.password;
-                            }
-
-                            PasswordField {
-                                label: @tr("Confirm the new password");
-                                text <=> AccountData.confirmation;
-                            }
-
-                            if root.mismatch: InkError {
-                                text: @tr("The passwords do not match.");
-                            }
-                            if AccountData.status != "": InkText {
-                                text: Texts.text(AccountData.status);
-                                color: AccountData.failed ? Theme.colors.danger : Theme.colors.success;
-                                wrap: word-wrap;
-                            }
-
-                            InkButton {
-                                text: @tr("Change password");
-                                primary: true;
-                                enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
-                                clicked => {
-                                    AccountData.change();
-                                }
-                            }
-                        }
+                        if root.upload: ManualCleanupCard { }
+                        if root.upload: ShortcutsCard { }
+                        if root.upload: SerieLinksCard { }
                     }
-                }
-
-                if root.upload: InkCard {
-                    title: @tr("Upload");
-                    UploadSettingsView { }
                 }
             }
         }

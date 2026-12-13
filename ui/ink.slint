@@ -1042,6 +1042,24 @@ export component PageHeader inherits Rectangle {
     }
 }
 
+/// The two columns of cards of a settings page, one under the other when there is no room for two. Its children are
+/// the columns, placed by these properties.
+export component Columns inherits Rectangle {
+    in property <length> available;
+    // Said by the page: the width cannot depend on a height.
+    in property <bool> has-second;
+    in property <length> first-height;
+    in property <length> second-height;
+    out property <bool> wide: self.has-second && self.available >= 1000px;
+    out property <length> column-width: self.wide ? (self.available - Theme.spacing-large) / 2 : self.available;
+    out property <length> second-x: self.wide ? self.column-width + Theme.spacing-large : 0px;
+    out property <length> second-y: self.wide || self.second-height == 0px ? 0px : self.first-height + Theme.spacing-large;
+
+    width: self.wide ? 2 * self.column-width + Theme.spacing-large : self.column-width;
+    height: max(self.first-height, self.second-y + self.second-height);
+    @children
+}
+
 /// A panel of the page, with its `title` and `description`.
 export component InkCard inherits Rectangle {
     in property <string> title;
