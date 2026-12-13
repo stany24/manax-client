@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 
 use crate::app::App;
@@ -81,8 +82,8 @@ pub fn load_permissions(app: &Rc<App>) {
 /// Shows the entries the user's permissions open, and tells the store.
 pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
     app.store().set_permissions(app, permissions);
+    refresh(app);
     let window = app.window();
-    window.set_sidebar_access(access(permissions));
     let name = app.username();
     window.set_account_initial(
         name.chars()
@@ -95,13 +96,22 @@ pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
     window.set_account_role(app.role() as i32);
 }
 
-/// The issues and ranks entries also hang on server features in C#; they count as enabled until features are read.
-pub fn access(permissions: &[Permission]) -> SidebarAccess {
+/// Shows the entries the permissions and features open, and loads the features if they are not yet.
+pub fn refresh(app: &Rc<App>) {
+    let store = app.store();
+    store.ensure_features(app);
+    app.window()
+        .set_sidebar_access(access(&store.permissions(), |feature| store.feature(feature)));
+}
+
+/// As C#, the issues and ranks entries also hang on server features, which count as off until they are read.
+pub fn access(permissions: &[Permission], enabled: impl Fn(FeatureType) -> bool) -> SidebarAccess {
     let has = |permission| permissions.contains(&permission);
     SidebarAccess {
-        issues: has(Permission::ReadAllIssues),
+        issues: has(Permission::ReadAllIssues)
+            && (enabled(FeatureType::AutomaticIssues) || enabled(FeatureType::ReportedIssues)),
         users: has(Permission::ReadUsers),
-        ranks: has(Permission::ReadRanks),
+        ranks: has(Permission::ReadRanks) && enabled(FeatureType::Ranks),
         categories: has(Permission::ReadMyCategories),
         tags: has(Permission::ReadTags),
         upload: has(Permission::UploadChapter),
@@ -113,28 +123,44 @@ pub fn access(permissions: &[Permission]) -> SidebarAccess {
 
 #[cfg(test)]
 mod tests {
+    use manax_library::dto::feature::FeatureType;
     use manax_library::dto::permission::Permission;
 
     use super::access;
 
     #[test]
     fn no_permission_shows_no_gated_entry() {
-        assert_eq!(access(&[]), Default::default());
+        assert_eq!(access(&[], |_| true), Default::default());
     }
 
     #[test]
     fn each_entry_follows_its_permission() {
-        let shown = access(&[
-            Permission::ReadUsers,
-            Permission::ReadServerStats,
-            Permission::WriteTags,
-        ]);
+        let shown = access(
+            &[
+                Permission::ReadUsers,
+                Permission::ReadServerStats,
+                Permission::WriteTags,
+            ],
+            |_| true,
+        );
         assert!(shown.users);
         assert!(shown.server_stats);
         assert!(!shown.tags, "writing tags is not reading them");
         assert!(!shown.issues);
 
-        assert!(access(Permission::ALL).issues);
-        assert!(access(Permission::ALL).server_settings);
+        assert!(access(Permission::ALL, |_| true).issues);
+        assert!(access(Permission::ALL, |_| true).server_settings);
+    }
+
+    #[test]
+    fn ranks_and_issues_also_need_their_features() {
+        let none = access(Permission::ALL, |_| false);
+        assert!(!none.ranks);
+        assert!(!none.issues);
+        assert!(none.users, "the other entries need no feature");
+
+        assert!(access(Permission::ALL, |feature| feature == FeatureType::Ranks).ranks);
+        assert!(access(Permission::ALL, |feature| feature == FeatureType::ReportedIssues).issues);
+        assert!(access(Permission::ALL, |feature| feature == FeatureType::AutomaticIssues).issues);
     }
 }

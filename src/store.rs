@@ -488,6 +488,10 @@ impl Store {
         self.permissions.borrow().contains(&permission)
     }
 
+    pub fn permissions(&self) -> Vec<Permission> {
+        self.permissions.borrow().clone()
+    }
+
     /// The visible libraries, once loaded.
     pub fn libraries(&self) -> Option<Vec<Rc<LibraryDto>>> {
         self.caches.borrow().libraries.values()
@@ -1122,6 +1126,13 @@ impl Store {
     fn dispatch(&self, app: &Rc<App>, changes: &[Change]) {
         if changes.is_empty() {
             return;
+        }
+        // The sidebar outlives the pages, so it is told directly rather than subscribed.
+        if changes
+            .iter()
+            .any(|change| matches!(change, Change::Features | Change::Resync))
+        {
+            crate::sidebar::refresh(app);
         }
         let mut subscribers = std::mem::take(&mut *self.subscribers.borrow_mut());
         subscribers.retain(|subscriber| changes.iter().all(|change| subscriber(app, change)));
