@@ -26,6 +26,7 @@ use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
 use crate::prepare;
 
 const MAX_SERIE_UPDATE_ATTEMPTS: u32 = 4;
+const MAX_CONCURRENT_SERIE_UPDATES: usize = 8;
 const MAX_DOWNLOAD_ATTEMPTS: u32 = 4;
 const MAX_SERIES_PER_REQUEST: usize = 1000;
 const MAX_CHAPTERS_PER_REQUEST: usize = 1000;
@@ -173,6 +174,13 @@ struct ChapterUpload {
     replace: bool,
 }
 
+/// What a Komga serie gives the serie it became.
+struct SerieWork {
+    komga_id: String,
+    title: String,
+    update: SerieUpdateDto,
+}
+
 /// The chapters read in Komga of a serie, by number.
 struct SerieReads {
     serie_title: String,
@@ -236,7 +244,7 @@ impl Migrator {
             .await
             .map_err(|error| komga_fail("SeriesLoadFailed", &error))?;
         self.complete(Step::FetchingSeries, series.len());
-        let books = self.fetch_books(&series).await?;
+        let books = self.fetch_books().await?;
 
         let roles = self.create_person_roles(&series).await?;
         self.create_persons(&series).await?;
@@ -248,20 +256,22 @@ impl Migrator {
         self.migrate_reads(&reads).await
     }
 
-    async fn fetch_books(&self, series: &[Serie]) -> Outcome<HashMap<String, Vec<Book>>> {
-        self.report(Step::FetchingChapters, 0, series.len());
-        let mut books = HashMap::new();
-        for (done, serie) in series.iter().enumerate() {
-            self.check()?;
-            self.report(Step::FetchingChapters, done, series.len());
-            let found = self
-                .komga
-                .books(&serie.id)
-                .await
-                .map_err(|error| komga_fail("ChaptersFetchFailed", &error))?;
-            books.insert(serie.id.clone(), found);
+    async fn fetch_books(&self) -> Outcome<HashMap<String, Vec<Book>>> {
+        self.report(Step::FetchingChapters, 0, 0);
+        let found = self
+            .komga
+            .books(&self.plan.libraries, |loaded, total| {
+                self.report(Step::FetchingChapters, loaded, total);
+            })
+            .await
+            .map_err(|error| komga_fail("ChaptersFetchFailed", &error))?;
+        self.check()?;
+        let total = found.len();
+        let mut books: HashMap<String, Vec<Book>> = HashMap::new();
+        for book in found {
+            books.entry(book.series_id.clone()).or_default().push(book);
         }
-        self.complete(Step::FetchingChapters, series.len());
+        self.complete(Step::FetchingChapters, total);
         Ok(books)
     }
 
@@ -504,12 +514,13 @@ impl Migrator {
         let tags = self.tag_map().await?;
         let mut existing = self.existing_series().await?;
 
+        // Created one after the other, so that Komga series sharing a title become one; then updated a few at a time,
+        // the Komga series of one serie in order, as Komga is slow to send each poster.
         let mut serie_map = HashMap::new();
-        for (done, serie) in series.iter().enumerate() {
+        let mut updates: Vec<(i64, Vec<SerieWork>)> = Vec::new();
+        for serie in series {
             self.check()?;
-            self.report(Step::Series, done, series.len());
             let title = serie.title();
-
             let id = if let Some(id) = existing.get(title) {
                 *id
             } else {
@@ -557,46 +568,45 @@ impl Migrator {
                 creation: created.clone().and_then(Iterator::min),
                 last_modification: created.and_then(Iterator::max),
             };
-            self.update_with_retry(id, &update)
-                .await
-                .map_err(|error| api_fail("SerieUpdateFailed", title, &error))?;
-            self.upload_poster(serie, id).await?;
+            let work = SerieWork {
+                komga_id: serie.id.clone(),
+                title: title.to_owned(),
+                update,
+            };
+            match updates.iter_mut().find(|(serie_id, _)| *serie_id == id) {
+                Some((_, works)) => works.push(work),
+                None => updates.push((id, vec![work])),
+            }
         }
+
+        let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_SERIE_UPDATES));
+        let mut tasks = JoinSet::new();
+        for (id, works) in updates {
+            let permits = permits.clone();
+            let api = self.api.clone();
+            let komga = self.komga.clone();
+            let cancelled = self.cancelled.clone();
+            tasks.spawn(async move {
+                let _permit = permits.acquire_owned().await.expect("the semaphore is never closed");
+                let mut done = 0;
+                for work in works {
+                    if cancelled.load(Ordering::Relaxed) {
+                        return Err(Failure::Cancelled);
+                    }
+                    update_serie(&api, &komga, id, &work).await?;
+                    done += 1;
+                }
+                Ok(done)
+            });
+        }
+        let mut done = 0;
+        while let Some(joined) = tasks.join_next().await {
+            done += joined.expect("a serie task panicked")?;
+            self.report(Step::Series, done, series.len());
+        }
+        self.check()?;
         self.complete(Step::Series, series.len());
         Ok(serie_map)
-    }
-
-    async fn update_with_retry(&self, id: i64, update: &SerieUpdateDto) -> Result<(), ApiError> {
-        let mut result = self.api.update_serie(id, update).await;
-        for attempt in 2..=MAX_SERIE_UPDATE_ATTEMPTS {
-            if result.is_ok() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt - 1))).await;
-            result = self.api.update_serie(id, update).await;
-        }
-        result
-    }
-
-    async fn upload_poster(&self, serie: &Serie, id: i64) -> Outcome<()> {
-        let poster = match self.komga.poster(&serie.id).await {
-            Ok(Some(poster)) if !poster.is_empty() => poster,
-            Ok(_) => return Ok(()),
-            Err(error) => {
-                tracing::warn!("poster download failed: {error}");
-                return Err(fail("PosterFailed", serie.title(), "Unexpected"));
-            }
-        };
-        let sent = match prepare::image(&self.api, poster, prepare::Kind::Poster).await {
-            Ok(poster) => self.api.upload_serie_poster(id, &poster, "poster.jpg").await,
-            Err(error) => Err(error),
-        };
-        match sent {
-            Err(error) if error.code() != Some(ErrorCode::PosterAlreadyExists) => {
-                Err(api_fail("PosterFailed", serie.title(), &error))
-            }
-            _ => Ok(()),
-        }
     }
 
     async fn upload_chapters(
@@ -846,6 +856,46 @@ impl Migrator {
             );
         }
         Ok(reads)
+    }
+}
+
+async fn update_serie(api: &ManaxApi, komga: &Komga, id: i64, work: &SerieWork) -> Outcome<()> {
+    update_with_retry(api, id, &work.update)
+        .await
+        .map_err(|error| api_fail("SerieUpdateFailed", work.title.as_str(), &error))?;
+    upload_poster(api, komga, id, work).await
+}
+
+async fn update_with_retry(api: &ManaxApi, id: i64, update: &SerieUpdateDto) -> Result<(), ApiError> {
+    let mut result = api.update_serie(id, update).await;
+    for attempt in 2..=MAX_SERIE_UPDATE_ATTEMPTS {
+        if result.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt - 1))).await;
+        result = api.update_serie(id, update).await;
+    }
+    result
+}
+
+async fn upload_poster(api: &ManaxApi, komga: &Komga, id: i64, work: &SerieWork) -> Outcome<()> {
+    let poster = match komga.poster(&work.komga_id).await {
+        Ok(Some(poster)) if !poster.is_empty() => poster,
+        Ok(_) => return Ok(()),
+        Err(error) => {
+            tracing::warn!("poster download failed: {error}");
+            return Err(fail("PosterFailed", work.title.as_str(), "Unexpected"));
+        }
+    };
+    let sent = match prepare::image(api, poster, prepare::Kind::Poster).await {
+        Ok(poster) => api.upload_serie_poster(id, &poster, "poster.jpg").await,
+        Err(error) => Err(error),
+    };
+    match sent {
+        Err(error) if error.code() != Some(ErrorCode::PosterAlreadyExists) => {
+            Err(api_fail("PosterFailed", work.title.as_str(), &error))
+        }
+        _ => Ok(()),
     }
 }
 

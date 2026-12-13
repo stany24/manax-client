@@ -8,6 +8,7 @@ use image::DynamicImage;
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::setting::{ImageFormat, SettingsDataDto};
+use rayon::prelude::*;
 use reqwest::StatusCode;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -127,13 +128,24 @@ pub(crate) fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<
     }
     pages.sort_by(|(_, a), (_, b)| cleanup::natural_compare(a.as_ref(), b.as_ref()));
 
-    let format = settings.image_format;
-    let mut target = ZipWriter::new(Cursor::new(Vec::new()));
-    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    for (number, (index, _)) in pages.into_iter().enumerate() {
+    // Read in order, then converted on every core: a page takes long to encode.
+    let mut pages_bytes = Vec::with_capacity(pages.len());
+    for (index, _) in pages {
         let mut bytes = Vec::new();
         source.by_index(index)?.read_to_end(&mut bytes)?;
-        let page = fit(&bytes, format, settings.image_quality, Some(settings.max_chapter_width))?.unwrap_or(bytes);
+        pages_bytes.push(bytes);
+    }
+    let format = settings.image_format;
+    let fitted: Vec<Vec<u8>> = pages_bytes
+        .into_par_iter()
+        .map(|bytes| {
+            Ok(fit(&bytes, format, settings.image_quality, Some(settings.max_chapter_width))?.unwrap_or(bytes))
+        })
+        .collect::<Result<_, Failure>>()?;
+
+    let mut target = ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (number, page) in fitted.into_iter().enumerate() {
         target.start_file(format!("{number}.{}", format.extension()), stored)?;
         target.write_all(&page)?;
     }

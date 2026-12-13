@@ -17,6 +17,7 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 struct Page<T> {
     content: Vec<T>,
     last: bool,
+    total_elements: usize,
 }
 
 impl<T> Default for Page<T> {
@@ -24,6 +25,7 @@ impl<T> Default for Page<T> {
         Self {
             content: Vec::new(),
             last: true,
+            total_elements: 0,
         }
     }
 }
@@ -138,6 +140,7 @@ struct BookMetadata {
 #[serde(default, rename_all = "camelCase")]
 pub struct Book {
     pub id: String,
+    pub series_id: String,
     pub number: i64,
     /// The file on disk.
     pub name: String,
@@ -158,6 +161,15 @@ impl Book {
             &self.metadata.title
         }
     }
+}
+
+/// The search body of what is in one of the libraries.
+fn in_libraries(libraries: &[Library]) -> serde_json::Value {
+    let conditions: Vec<_> = libraries
+        .iter()
+        .map(|library| json!({"libraryId": {"operator": "is", "value": library.id}}))
+        .collect();
+    json!({"condition": {"anyOf": conditions}})
 }
 
 /// Whether `host` is an http(s) address.
@@ -247,17 +259,18 @@ impl Komga {
         if libraries.is_empty() {
             return Ok(Vec::new());
         }
-        let conditions: Vec<_> = libraries
-            .iter()
-            .map(|library| json!({"libraryId": {"operator": "is", "value": library.id}}))
-            .collect();
-        self.all_pages("api/v1/series/list", &json!({"condition": {"anyOf": conditions}}))
+        self.all_pages("api/v1/series/list", &in_libraries(libraries), |_, _| ())
             .await
     }
 
-    pub async fn books(&self, serie_id: &str) -> Result<Vec<Book>, Error> {
-        let body = json!({"condition": {"seriesId": {"operator": "is", "value": serie_id}}});
-        self.all_pages("api/v1/books/list", &body).await
+    /// The books of the libraries, in a few requests rather than one a serie: Komga takes long to answer each.
+    /// `progress` gets how many are loaded and how many there are after each page.
+    pub async fn books(&self, libraries: &[Library], progress: impl FnMut(usize, usize)) -> Result<Vec<Book>, Error> {
+        if libraries.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.all_pages("api/v1/books/list", &in_libraries(libraries), progress)
+            .await
     }
 
     pub async fn book_file(&self, book_id: &str) -> Result<Vec<u8>, Error> {
@@ -278,7 +291,12 @@ impl Komga {
         Ok(Some(response.error_for_status()?.bytes().await?.to_vec()))
     }
 
-    async fn all_pages<T: DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<Vec<T>, Error> {
+    async fn all_pages<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+        mut progress: impl FnMut(usize, usize),
+    ) -> Result<Vec<T>, Error> {
         let mut items = Vec::new();
         for page in 0.. {
             let response = self
@@ -289,6 +307,7 @@ impl Komga {
                 .error_for_status()?;
             let result: Page<T> = response.json().await?;
             items.extend(result.content);
+            progress(items.len(), result.total_elements.max(items.len()));
             if result.last {
                 break;
             }
@@ -337,12 +356,13 @@ mod tests {
     #[test]
     fn a_book_reads_its_dates_with_and_without_an_offset() {
         let book: Book = serde_json::from_value(json!({
-            "id": "b1", "number": 3, "name": "file", "metadata": {"title": "Title"},
+            "id": "b1", "seriesId": "s1", "number": 3, "name": "file", "metadata": {"title": "Title"},
             "created": "2024-01-02T03:04:05", "lastModified": "2024-01-02T03:04:05Z",
             "readProgress": {"page": 4, "completed": false, "readDate": "2024-02-03T04:05:06.5Z"}
         }))
         .unwrap();
         assert_eq!(book.title(), "Title");
+        assert_eq!(book.series_id, "s1");
         assert_eq!(book.created, book.last_modified);
         assert_eq!(book.read_progress.unwrap().page, 4);
         let book: Book = serde_json::from_value(json!({"id": "b2", "created": null})).unwrap();
