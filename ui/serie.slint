@@ -138,30 +138,23 @@ component Hero inherits VerticalLayout {
             spacing: 10px;
             alignment: start;
             horizontal-stretch: 1;
-            HorizontalLayout {
-                spacing: 12px;
-                Text {
-                    text: SerieData.title;
-                    color: Theme.colors.foreground;
-                    font-family: Theme.heading-font;
-                    font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
-                    font-weight: 700;
-                    letter-spacing: -0.8px;
-                    wrap: word-wrap;
-                    horizontal-stretch: 0;
-                }
+            Text {
+                text: SerieData.title;
+                color: Theme.colors.foreground;
+                font-family: Theme.heading-font;
+                font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
+                font-weight: 700;
+                letter-spacing: -0.8px;
+                wrap: word-wrap;
+            }
 
+            if SerieData.other-titles.length > 0: FlexboxLayout {
+                spacing: 12px;
                 for other in SerieData.other-titles: Text {
                     text: other.name;
                     color: Theme.colors.muted;
                     font-size: Theme.font-size-large;
-                    vertical-alignment: center;
                     overflow: elide;
-                    horizontal-stretch: 0;
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
                 }
             }
 
