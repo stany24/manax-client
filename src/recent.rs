@@ -22,11 +22,9 @@ use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
 use crate::{AppWindow, BrowseData, ContinueCard, RecentCard};
 
-const RECENT_COUNT: usize = 14;
+/// The rows of new chapters and of added series, each as wide as the page.
+const RECENT_ROWS: usize = 2;
 const CONTINUE_COUNT: u32 = 30;
-/// The series whose chapters are loaded to find the latest ones, the last modified first. A new chapter moves that date,
-/// but so does an edit of the serie, hence more than are shown.
-const UPDATED_CANDIDATES: usize = 2 * RECENT_COUNT;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
 /// The poster of a recently added serie, in logical pixels, at its widest; the other cards show it smaller.
 const POSTER_WIDTH: f32 = 160.0;
@@ -65,6 +63,12 @@ impl Recent {
 
 /// `current` gives the recent tab on screen.
 pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option<Rc<Recent>>) {
+    let weak = Rc::downgrade(app);
+    window.global::<BrowseData>().on_recent_columns_changed(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(recent) = current(&app) else { return };
+        render(&app, &recent);
+    });
     let weak = Rc::downgrade(app);
     window.global::<BrowseData>().on_continue_reading(move |chapter_id| {
         let Some(app) = weak.upgrade() else { return };
@@ -183,16 +187,16 @@ fn refresh_later(app: &Rc<App>, recent: &Rc<Recent>) {
 }
 
 /// The series added last, newest first.
-fn newest(mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
+fn newest(mut series: Vec<Rc<SerieDto>>, count: usize) -> Vec<Rc<SerieDto>> {
     series.sort_by_key(|serie| Reverse((serie.creation, serie.id)));
-    series.truncate(RECENT_COUNT);
+    series.truncate(count);
     series
 }
 
-/// The series modified last, newest first.
-fn last_modified(mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
+/// The series modified last, newest first: twice `count`, since an edit of a serie moves that date as a new chapter does.
+fn last_modified(mut series: Vec<Rc<SerieDto>>, count: usize) -> Vec<Rc<SerieDto>> {
     series.sort_by_key(|serie| Reverse((serie.last_modification, serie.id)));
-    series.truncate(UPDATED_CANDIDATES);
+    series.truncate(2 * count);
     series
 }
 
@@ -215,11 +219,14 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     }
     let store = app.store();
     let series = store.series().unwrap_or_default();
-    let added = newest(series.clone());
+    // Full rows only.
+    let columns = app.window().global::<BrowseData>().get_recent_columns().max(1) as usize;
+    let count = RECENT_ROWS * columns;
+    let added = newest(series.clone(), count);
     // By the date of their latest chapter; `Chapters` renders again.
     let mut updated = Vec::new();
     if store.can(Permission::ReadChapters) {
-        for serie in last_modified(series) {
+        for serie in last_modified(series, count) {
             store.ensure_chapters(app, serie.id);
             let chapters = store.chapters(serie.id);
             if let Some(chapter) = chapters.as_deref().and_then(latest) {
@@ -228,7 +235,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         }
     }
     updated.sort_by_key(|(serie, date, _)| Reverse((*date, serie.id)));
-    updated.truncate(RECENT_COUNT);
+    updated.truncate(count);
     // The badges need the chapters and reads of each; `Chapters` and `ReadsLoaded` render again.
     let count_unread = store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters);
     let unread_of = |serie_id: i64| {

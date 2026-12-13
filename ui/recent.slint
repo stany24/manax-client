@@ -145,6 +145,14 @@ export component RecentView inherits ScrollView {
     property <int> reading-columns: max(1, floor((self.inner-width + self.gap) / (230px + self.gap)));
     property <length> reading-width: (self.inner-width - (self.reading-columns - 1) * self.gap) / self.reading-columns;
 
+    init => {
+        BrowseData.recent-columns = self.added-columns;
+    }
+    changed added-columns => {
+        BrowseData.recent-columns = self.added-columns;
+        BrowseData.recent-columns-changed();
+    }
+
     VerticalLayout {
         width: root.visible-width;
         padding-left: Theme.page-padding;
