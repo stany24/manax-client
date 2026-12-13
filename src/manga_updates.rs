@@ -1,4 +1,4 @@
-//! The public API of MangaUpdates, for the authors, as C# `MangaUpdatesClient`.
+//! The public API of MangaUpdates, for the authors.
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};

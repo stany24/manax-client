@@ -1,5 +1,5 @@
-//! The popup editing a serie, as C# `SerieUpdateViewModel`: the form, kept here for what it holds several of, saved as
-//! the serie, then its relations on the series at the other end (C# `SerieRelationMirror`), then its volumes.
+//! The popup editing a serie: the form, kept here for what it holds several of, saved as
+//! the serie, then its relations on the series at the other end, then its volumes.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -850,7 +850,7 @@ fn is_current(app: &App, edit: &Weak<Edit>) -> bool {
     app.window().global::<PopupData>().get_kind() == PopupKind::Serie && app.serie_edit.open.borrow().ptr_eq(edit)
 }
 
-/// Asks for a file and sends it at once, as C#.
+/// Asks for a file and sends it at once.
 fn replace_image(app: &Rc<App>, picture: Picture) {
     let Some(edit) = app.serie_edit.edit() else { return };
     let Some(api) = app.api() else { return };

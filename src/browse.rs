@@ -1,4 +1,4 @@
-//! The home page, as C# `BrowsePage`: the recent tab, then one tab per library with its filtered grid.
+//! The home page: the recent tab, then one tab per library with its filtered grid.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -306,7 +306,7 @@ fn show_persons(app: &Rc<App>, page: &Rc<BrowsePage>) {
     data.set_suggestions(ModelRc::from(Rc::new(VecModel::from(suggestions))));
 }
 
-/// As C# `Person.FullName`: "First 'Pseudonym' Last".
+/// "First 'Pseudonym' Last".
 pub fn full_name(person: &PersonDto) -> String {
     let (first, last, pseudonym) = (&person.first_name, &person.last_name, &person.pseudonym);
     if pseudonym.trim().is_empty() {
@@ -331,7 +331,7 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
         }
         Change::CatalogFailed(Domain::Libraries, key) => set_status(app, page, key.clone()),
         Change::Catalog(domain @ (Domain::Tags | Domain::Persons)) => {
-            // As in C#, a tag or person that is gone no longer filters.
+            // A tag or person that is gone no longer filters.
             let kept: Option<HashSet<i64>> = match domain {
                 Domain::Tags => app.store().tags().map(|tags| tags.iter().map(|tag| tag.id).collect()),
                 _ => app

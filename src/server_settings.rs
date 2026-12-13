@@ -1,5 +1,5 @@
-//! The server settings page, as C# `SettingsServerPage`: features, libraries, age ratings and save points, then the
-//! settings of `settings.json`, each tab applying its own. The age ratings have no C# screen.
+//! The server settings page: features, libraries, age ratings and save points, then the
+//! settings of `settings.json`, each tab applying its own.
 
 use std::cell::RefCell;
 use std::rc::Rc;

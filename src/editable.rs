@@ -1,4 +1,4 @@
-//! An image opened in the editor, as C# `EditableImage`: its pixels as RGBA bytes, edited in place and written back
+//! An image opened in the editor: its pixels as RGBA bytes, edited in place and written back
 //! over the file in its own format.
 
 use std::collections::VecDeque;
@@ -423,7 +423,7 @@ mod tests {
     const RED: [u8; 3] = [255, 0, 0];
 
     #[test]
-    fn stamps_have_the_shape_of_the_tip_as_in_csharp() {
+    fn stamps_have_the_shape_of_the_tip() {
         let folder = TestFolder::new();
         let mut image = open(&folder, 6, 5);
         let rectangle = Tip {

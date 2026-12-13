@@ -1,5 +1,4 @@
-//! The upload page (C# `UploadPageViewModel` and its tabs) and the upload settings
-//! of the UI settings page.
+//! The upload page and its tabs, and the upload settings of the UI settings page.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;

@@ -1,4 +1,4 @@
-//! The persons page, as C# `PersonsPage`: every person with their poster, and the person roles.
+//! The persons page: every person with their poster, and the person roles.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -268,7 +268,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
             poster: state.posters.get(&person.id).cloned().flatten().unwrap_or_default(),
         })
         .collect();
-    // By the name shown, unlike C# (last name then first name).
+    // By the name shown, not last name then first name.
     cards.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     state.show(cards);
 

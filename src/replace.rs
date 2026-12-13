@@ -1,4 +1,4 @@
-//! Replacing the file of a chapter, as C#'s issues page does: its pages are extracted to a folder, changed there by
+//! Replacing the file of a chapter: its pages are extracted to a folder, changed there by
 //! the user, then sent back. The folder stays until the server takes them, so a cancelled popup loses no change.
 
 use std::error::Error;

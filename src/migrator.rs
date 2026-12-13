@@ -1,4 +1,4 @@
-//! The Komga migration itself, as C# `KomgaMigrator`: libraries and users, then the persons, tags, series and
+//! The Komga migration itself: libraries and users, then the persons, tags, series and
 //! chapters with their Komga dates, then the reading progress of the Komga account in use. Runs on the tokio runtime and
 //! reports on a channel; the page that shows it is in [migration.rs](migration.rs).
 

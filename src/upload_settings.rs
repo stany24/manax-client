@@ -1,4 +1,4 @@
-//! The settings of the upload pipeline, `upload.json` in the data folder, as C# `UploadSettings`.
+//! The settings of the upload pipeline, `upload.json` in the data folder.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ pub enum Button {
     Middle,
 }
 
-/// What triggers an action of the manual cleanup, as C# `Shortcut`.
+/// What triggers an action of the manual cleanup.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Shortcut {

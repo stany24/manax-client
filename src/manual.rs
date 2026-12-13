@@ -1,4 +1,4 @@
-//! The manual cleanup tab of the upload page (C# `ManualCleanupTabViewModel`): the chapters of the processing folder,
+//! The manual cleanup tab of the upload page: the chapters of the processing folder,
 //! their images, what is done to them and the list of those to edit.
 
 use std::cell::{Cell, RefCell};
@@ -36,7 +36,7 @@ enum Command {
     MoveDown,
 }
 
-/// The actions on the image under the pointer come first, as in C#.
+/// The actions on the image under the pointer come first.
 fn command_of(settings: &UploadSettings, shortcut: &Shortcut, on_image: bool) -> Option<Command> {
     use Command::*;
     let commands = [

@@ -1,4 +1,4 @@
-//! The Komga server a migration reads from, as C# `KomgaConnection` and `KomgaModels`.
+//! The Komga server a migration reads from.
 
 use std::time::Duration;
 

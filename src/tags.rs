@@ -1,4 +1,4 @@
-//! The tags page, as C# `TagPage`: every tag with its color, created, edited and deleted from there.
+//! The tags page: every tag with its color, created, edited and deleted from there.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
 use crate::{AppWindow, PopupKind, TagRow, TagsData, collate};
 
-/// The color of a new tag, C#'s `Color.Blue`.
+/// The color of a new tag, blue.
 const NEW_COLOR: u32 = 0xff00_00ff;
 
 pub struct TagsPage {

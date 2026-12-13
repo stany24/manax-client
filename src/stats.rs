@@ -1,4 +1,4 @@
-//! The stats pages, as C# `UserStatsPageViewModel` and `ServerStatsPageViewModel`, with bars where C# draws charts.
+//! The stats pages, with bars for charts.
 //! Loaded when the page is made. The days of the reads are in UTC: the client has no time zone database.
 
 use std::cell::RefCell;
@@ -186,7 +186,7 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     patch(&page.reads, bars(&reads_per_day(stats)), |row| row.label.clone());
 }
 
-/// The reads of each day, oldest first, the day written `dd/MM` as in C#.
+/// The reads of each day, oldest first, the day written `dd/MM`.
 fn reads_per_day(stats: &UserStatsDto) -> Vec<(String, i64)> {
     let mut days = BTreeMap::new();
     for read in &stats.reads {
@@ -285,7 +285,7 @@ fn set_poster(page: &ServerStatsPage, id: i64, image: slint::Image) {
     }
 }
 
-/// `12.3 GB`, as C#'s `{0:F1} GB`.
+/// `12.3 GB`, one decimal.
 fn gigabytes(bytes: i64) -> String {
     format!("{:.1} GB", bytes as f64 / BYTES_PER_GB)
 }

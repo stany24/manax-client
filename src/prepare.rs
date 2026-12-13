@@ -63,7 +63,7 @@ pub async fn image(api: &ManaxApi, bytes: Vec<u8>, kind: Kind) -> Result<Vec<u8>
     .await
 }
 
-/// None from a server which does not let this user read them: the C# one, which converts by itself.
+/// None from a server which does not let this user read them: what is sent is then left as it is.
 async fn settings(api: &ManaxApi) -> Result<Option<SettingsDataDto>, ApiError> {
     match api.server_settings().await {
         Ok(settings) => Ok(Some(settings)),

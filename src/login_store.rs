@@ -1,4 +1,4 @@
-//! The remembered sign-in, `login.json` in the data folder: like the C# `LoginValues`, the server address and the
+//! The remembered sign-in, `login.json` in the data folder: the server address and the
 //! username always, and the refresh token only when the user asked to be remembered. Never the password: a session
 //! can be revoked on its own.
 //!

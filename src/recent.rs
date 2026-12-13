@@ -1,4 +1,4 @@
-//! The recent tab, C# `RecentSeriesPage`: the series added last, one at a time over their banner, then the ones the
+//! The recent tab: the series added last, one at a time over their banner, then the ones the
 //! user is reading and the ones that got a chapter last, with the number of their chapters left to read.
 
 use std::cell::RefCell;

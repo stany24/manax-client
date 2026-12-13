@@ -1,4 +1,4 @@
-//! The page of a person, as C# `PersonPage`: poster, description, and the series they worked on, filtered by role.
+//! The page of a person: poster, description, and the series they worked on, filtered by role.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -123,7 +123,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let popup = Popup::new(PopupKind::DeletePerson, move |api, _| async move {
             api.delete_person(id).await
         })
-        // As in C#, back from the page of a person deleted from it.
+        // Back from the page of a person deleted from it.
         .then(move |app| {
             if app.current_person().is_some_and(|page| page.person_id == id) {
                 app.go_back();
@@ -165,7 +165,7 @@ fn set_enriching(app: &Rc<App>, page: &Rc<PersonPage>, enriching: bool) {
     render(app, page);
 }
 
-/// C# `EnrichFromMangaUpdates`: applies the author of the same name, else asks which of those found it is.
+/// Fills from MangaUpdates: applies the author of the same name, else asks which of those found it is.
 fn enrich(app: &Rc<App>, page: &Rc<PersonPage>) {
     if page.state.borrow().enriching {
         return;

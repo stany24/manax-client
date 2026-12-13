@@ -1,4 +1,4 @@
-//! The issues page, as C# `IssuesPageViewModel`: what the server found (automatic) and what users reported, of
+//! The issues page: what the server found (automatic) and what users reported, of
 //! chapters and series, filtered by origin, scope, library and type of problem, newest or oldest first. Opening an
 //! issue replaces the file of its chapter or opens its serie; a reported one can be closed.
 
@@ -230,7 +230,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     });
 }
 
-/// Replaces the file of the chapter, as C#; a user who cannot, sees its serie.
+/// Replaces the file of the chapter; a user who cannot, sees its serie.
 fn open_chapter(app: &Rc<App>, chapter_id: i64) {
     let store = app.store();
     let Some(chapter) = store.issue_chapter(chapter_id) else {

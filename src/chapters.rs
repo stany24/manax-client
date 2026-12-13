@@ -1,5 +1,5 @@
-//! The chapter folders of the processing folder and what the manual cleanup does to their images, as C#
-//! `SerieFolder` and `ChapterFolder`. Removed files are kept aside until the page is dropped, to be undone.
+//! The chapter folders of the processing folder and what the manual cleanup does to their images.
+//! Removed files are kept aside until the page is dropped, to be undone.
 
 use std::fs;
 use std::io;
@@ -50,7 +50,7 @@ pub fn images(chapter: &Path) -> io::Result<Vec<PathBuf>> {
     sorted(chapter, false)
 }
 
-/// The real extension stays last, as C# `TemporaryFile`.
+/// The real extension stays last.
 pub fn temporary(file: &Path) -> PathBuf {
     let extension = file.extension().unwrap_or_default().to_string_lossy();
     file.with_extension(format!("part.{extension}"))

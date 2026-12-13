@@ -1,5 +1,5 @@
 //! The first steps of the owner: a server without save points cannot take a serie, so its owner is asked for one
-//! after claiming it or signing in, until one exists. Not in the C# client.
+//! after claiming it or signing in, until one exists.
 
 use std::rc::Rc;
 use std::sync::Arc;

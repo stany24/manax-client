@@ -1,5 +1,4 @@
-//! Chapters split in several folders of the processing folder ("12.1" and "12.2"), merged before an upload, as C#
-//! `AutoUploader` and `ChapterNumberParser`.
+//! Chapters split in several folders of the processing folder ("12.1" and "12.2"), merged before an upload.
 
 use std::fs;
 use std::io;

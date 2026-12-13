@@ -1,5 +1,4 @@
-//! The popup picking the serie of an upload folder (C# `SerieLinkPickViewModel`), which saves the link, and the links
-//! of the upload settings (C# `UploadSettingsViewModel`).
+//! The popup picking the serie of an upload folder, which saves the link, and the links of the upload settings.
 
 use std::cell::RefCell;
 use std::rc::Rc;

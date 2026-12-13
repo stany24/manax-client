@@ -1,4 +1,4 @@
-//! The filter and order of a library tab, applied to the cached series as the C# `SerieFilter` does.
+//! The filter and order of a library tab, applied to the cached series.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

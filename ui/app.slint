@@ -235,7 +235,7 @@ export component AppWindow inherits Window {
     out property <length> reader-view-width: reader.view-width;
     out property <length> reader-view-height: reader.view-height;
 
-    // The reader takes the whole window, as in C#.
+    // The reader takes the whole window.
     property <bool> sidebar-visible: root.screen != Screen.login && root.screen != Screen.onboarding
         && root.screen != Screen.reader;
 
