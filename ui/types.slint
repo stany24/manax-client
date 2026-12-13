@@ -154,6 +154,19 @@ export struct RecentCard {
     unread: int,
 }
 
+/// A serie added last, shown large at the top of the recent tab.
+export struct FeaturedCard {
+    id: int,
+    title: string,
+    description: string,
+    tags: [TagChip],
+    // Its persons' names, joined.
+    persons: string,
+    poster: image,
+    // Empty when it has none: the poster stands behind instead.
+    banner: image,
+}
+
 /// A serie being read, with the chapter to go on with.
 export struct ContinueCard {
     chapter-id: int,

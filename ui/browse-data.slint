@@ -1,4 +1,4 @@
-import { BrowseTab, ContinueCard, PersonOption, RecentCard, TagOption } from "types.slint";
+import { BrowseTab, ContinueCard, FeaturedCard, PersonOption, RecentCard, TagOption } from "types.slint";
 
 /// The browse page, set from Rust: its tabs, the filter of the library shown and the recent tab.
 export global BrowseData {
@@ -31,10 +31,12 @@ export global BrowseData {
     callback add-person(int);
     callback remove-person(int);
 
-    in property <[RecentCard]> recent;
+    // The series added last, one at a time.
+    in property <[FeaturedCard]> featured;
+    in-out property <int> featured-index;
     in property <[ContinueCard]> continuing;
     in property <[RecentCard]> updated;
-    // The posters that fit in a row of the recent tab, set by it; it shows a row of new chapters and one of added series.
+    // The posters that fit in a row of the recent tab, set by it; it shows a row of new chapters.
     in-out property <int> recent-columns: 1;
     callback recent-columns-changed();
     callback continue-reading(int);

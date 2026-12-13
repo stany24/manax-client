@@ -575,7 +575,7 @@ fn person_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<PersonChip> {
         .collect()
 }
 
-fn tag_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<TagChip> {
+pub fn tag_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<TagChip> {
     let mut tags = app.store().tags().unwrap_or_default();
     tags.retain(|tag| serie.tag_ids.contains(&tag.id));
     tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));

@@ -1,5 +1,5 @@
-//! The recent tab, C# `RecentSeriesPage`: the series the user is reading, the ones that got a chapter last and the ones
-//! added last, both with the number of their chapters left to read.
+//! The recent tab, C# `RecentSeriesPage`: the series added last, one at a time over their banner, then the ones the
+//! user is reading and the ones that got a chapter last, with the number of their chapters left to read.
 
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -14,19 +14,23 @@ use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::App;
-use crate::images::decode_to_cover;
+use crate::browse::full_name;
+use crate::images::{decode_to_cover, decode_to_width};
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
+use crate::serie_page::tag_chips;
 use crate::store::Change;
-use crate::{AppWindow, BrowseData, ContinueCard, RecentCard};
+use crate::{AppWindow, BrowseData, ContinueCard, FeaturedCard, RecentCard};
 
 const CONTINUE_COUNT: u32 = 30;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
-/// The poster of a recently added serie, in logical pixels, at its widest; the other cards show it smaller.
-const POSTER_WIDTH: f32 = 160.0;
-const POSTER_HEIGHT: f32 = 240.0;
+/// The series added last that take turns at the top.
+const FEATURED_COUNT: usize = 10;
+/// The poster of a featured serie, in logical pixels, at its widest; the other cards show it smaller.
+const POSTER_WIDTH: f32 = 200.0;
+const POSTER_HEIGHT: f32 = 300.0;
 
 #[derive(Default)]
 pub struct Recent {
@@ -36,7 +40,7 @@ pub struct Recent {
 #[derive(Default)]
 struct RecentState {
     shown: bool,
-    added: Rc<VecModel<RecentCard>>,
+    featured: Rc<VecModel<FeaturedCard>>,
     continuing: Rc<VecModel<ContinueCard>>,
     updated: Rc<VecModel<RecentCard>>,
     /// What the server last said the user is reading.
@@ -45,6 +49,8 @@ struct RecentState {
     version: u64,
     /// By serie; `None` while loading and when there is none.
     posters: HashMap<i64, Option<slint::Image>>,
+    /// Of the featured series, as `posters`.
+    banners: HashMap<i64, Option<slint::Image>>,
     timer: Rc<Timer>,
     /// The serie and chapter to open once the chapters of the serie are loaded.
     opening: Option<(i64, i64)>,
@@ -93,7 +99,7 @@ pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {
         state.shown = true;
         let window = app.window();
         let data = window.global::<BrowseData>();
-        data.set_recent(ModelRc::from(state.added.clone()));
+        data.set_featured(ModelRc::from(state.featured.clone()));
         data.set_continuing(ModelRc::from(state.continuing.clone()));
         data.set_updated(ModelRc::from(state.updated.clone()));
     }
@@ -109,6 +115,7 @@ pub fn closed(recent: &Rc<Recent>) {
     state.timer.stop();
     // Loads in flight are dropped with their entry.
     state.posters.retain(|_, poster| poster.is_some());
+    state.banners.retain(|_, banner| banner.is_some());
 }
 
 /// Opens the reader on the chapter asked for, once the serie's chapters are there.
@@ -220,7 +227,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     // One full row of each.
     let columns = app.window().global::<BrowseData>().get_recent_columns().max(1) as usize;
     let count = columns;
-    let added = newest(series.clone(), count);
+    let featured = newest(series.clone(), FEATURED_COUNT);
     // By the date of their latest chapter; `Chapters` renders again.
     let mut updated = Vec::new();
     if store.can(Permission::ReadChapters) {
@@ -247,7 +254,6 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
             _ => 0,
         }
     };
-    let added_unread: Vec<usize> = added.iter().map(|serie| unread_of(serie.id)).collect();
     let updated_unread: Vec<usize> = updated.iter().map(|(serie, ..)| unread_of(serie.id)).collect();
 
     let mut state = recent.state.borrow_mut();
@@ -256,7 +262,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         .iter()
         .filter_map(|item| Some((store.serie(item.chapter.serie_id)?, item)))
         .collect();
-    let wanted: HashSet<i64> = added
+    let wanted: HashSet<i64> = featured
         .iter()
         .map(|serie| serie.id)
         .chain(continuing.iter().map(|(serie, _)| serie.id))
@@ -271,10 +277,33 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         poster: poster(serie.id),
         unread: unread as i32,
     };
-    let added: Vec<RecentCard> = added
+    let persons: HashMap<i64, String> = store
+        .persons()
+        .unwrap_or_default()
         .iter()
-        .zip(added_unread)
-        .map(|(serie, unread)| card(serie, unread, 0))
+        .map(|person| (person.id, full_name(person)))
+        .collect();
+    let featured_cards: Vec<FeaturedCard> = featured
+        .iter()
+        .map(|serie| {
+            let mut names: Vec<&str> = Vec::new();
+            for credit in &serie.persons {
+                if let Some(name) = persons.get(&credit.person_id)
+                    && !names.contains(&name.as_str())
+                {
+                    names.push(name);
+                }
+            }
+            FeaturedCard {
+                id: serie.id as i32,
+                title: serie.title.as_str().into(),
+                description: serie.description.as_str().into(),
+                tags: ModelRc::new(VecModel::from(tag_chips(app, serie))),
+                persons: names.join(", ").into(),
+                poster: poster(serie.id),
+                banner: state.banners.get(&serie.id).cloned().flatten().unwrap_or_default(),
+            }
+        })
         .collect();
     let updated: Vec<RecentCard> = updated
         .iter()
@@ -296,7 +325,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
             }),
         })
         .collect();
-    patch(&state.added, added, |card| card.id);
+    patch(&state.featured, featured_cards, |card| card.id);
     patch(&state.updated, updated, |card| card.id);
     patch(&state.continuing, continuing, |card| card.serie_id);
 
@@ -307,28 +336,57 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     for &id in &missing {
         state.posters.insert(id, None);
     }
+    let missing_banners: Vec<i64> = featured
+        .iter()
+        .map(|serie| serie.id)
+        .filter(|id| !state.banners.contains_key(id))
+        .collect();
+    for &id in &missing_banners {
+        state.banners.insert(id, None);
+    }
     drop(state);
     for id in missing {
-        load_poster(app, Rc::downgrade(recent), id);
+        load_image(app, Rc::downgrade(recent), Picture::Poster(id));
+    }
+    for id in missing_banners {
+        load_image(app, Rc::downgrade(recent), Picture::Banner(id));
     }
 }
 
-fn load_poster(app: &Rc<App>, recent: Weak<Recent>, id: i64) {
+#[derive(Clone, Copy)]
+enum Picture {
+    Poster(i64),
+    Banner(i64),
+}
+
+/// Fetches a poster at the size of the featured one, or a banner as wide as the window.
+fn load_image(app: &Rc<App>, recent: Weak<Recent>, picture: Picture) {
     let Some(api) = app.api() else { return };
-    let scale = app.window().window().scale_factor();
+    let window = app.window();
+    let scale = window.window().scale_factor();
     let width = (POSTER_WIDTH * scale).round() as u32;
     let height = (POSTER_HEIGHT * scale).round() as u32;
+    // Already in physical pixels.
+    let banner_width = window.window().size().width;
     let app = app.clone();
     App::spawn(async move {
         let result = background(async move {
             let _permit = poster_permits().acquire_owned().await;
-            let Some(bytes) = api.serie_poster(id).await? else {
+            let (bytes, id) = match picture {
+                Picture::Poster(id) => (api.serie_poster(id).await?, id),
+                Picture::Banner(id) => (api.serie_banner(id).await?, id),
+            };
+            let Some(bytes) = bytes else {
                 return Ok(None);
             };
-            Ok(match compute(move || decode_to_cover(&bytes, width, height)).await {
+            let decoded = compute(move || match picture {
+                Picture::Poster(_) => decode_to_cover(&bytes, width, height),
+                Picture::Banner(_) => decode_to_width(&bytes, banner_width),
+            });
+            Ok(match decoded.await {
                 Ok(pixels) => Some(pixels),
                 Err(error) => {
-                    tracing::warn!(serie = id, error = error.0, "unreadable poster");
+                    tracing::warn!(serie = id, error = error.0, "unreadable image");
                     None
                 }
             })
@@ -337,11 +395,17 @@ fn load_poster(app: &Rc<App>, recent: Weak<Recent>, id: i64) {
         match result {
             Ok(Some(pixels)) => {
                 let Some(recent) = recent.upgrade() else { return };
-                match recent.state.borrow_mut().posters.get_mut(&id) {
-                    Some(poster) => *poster = Some(pixels.into_image()),
+                let mut state = recent.state.borrow_mut();
+                let slot = match picture {
+                    Picture::Poster(id) => state.posters.get_mut(&id),
+                    Picture::Banner(id) => state.banners.get_mut(&id),
+                };
+                match slot {
+                    Some(slot) => *slot = Some(pixels.into_image()),
                     // Closed or changed meanwhile.
                     None => return,
                 }
+                drop(state);
                 render(&app, &recent);
             }
             Ok(None) => {}
@@ -358,6 +422,10 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
         Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
         Change::Poster(id) => {
             recent.state.borrow_mut().posters.remove(id);
+            render(app, recent);
+        }
+        Change::Banner(id) => {
+            recent.state.borrow_mut().banners.remove(id);
             render(app, recent);
         }
         Change::Read(_) | Change::UnknownChapterRemoved => {
@@ -378,7 +446,10 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             }
         }
         Change::Resync => {
-            recent.state.borrow_mut().posters.clear();
+            let mut state = recent.state.borrow_mut();
+            state.posters.clear();
+            state.banners.clear();
+            drop(state);
             if recent.state.borrow().shown {
                 refresh(app, recent);
             }

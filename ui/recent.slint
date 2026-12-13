@@ -1,7 +1,8 @@
 import { ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { Theme } from "theme.slint";
-import { ContinueCard, RecentCard } from "types.slint";
+import { InkButton } from "ink.slint";
+import { ContinueCard, FeaturedCard, RecentCard, TagChip } from "types.slint";
 import { Poster } from "widgets.slint";
 
 component Heading inherits Text {
@@ -133,7 +134,202 @@ component ReadingCard inherits Rectangle {
     }
 }
 
-/// The series being read, then the ones that got a chapter last, then the ones added last.
+component TagPill inherits Rectangle {
+    in property <TagChip> tag;
+
+    height: 20px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-small;
+    background: Theme.colors.control;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 5px;
+        alignment: start;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.tag.color;
+        }
+
+        Text {
+            text: root.tag.name;
+            color: Theme.colors.foreground;
+            font-size: Theme.font-size-small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// The series added last, one at a time over its banner (else its poster), turning by itself.
+component Featured inherits Rectangle {
+    callback open-serie(int);
+
+    property <int> count: BrowseData.featured.length;
+    property <int> index: max(0, min(BrowseData.featured-index, self.count - 1));
+    property <FeaturedCard> card: BrowseData.featured[self.index];
+    property <bool> narrow: self.width <= 640px;
+    property <length> poster-width: self.narrow ? 120px : 200px;
+    property <length> heading-height: 28px;
+
+    height: 20px + self.heading-height + 14px + self.poster-width * 1.5 + 24px;
+    clip: true;
+    background: Theme.colors.surface;
+
+    function step(by: int) {
+        BrowseData.featured-index = Math.mod(root.index + by + root.count, root.count);
+        // A turn by hand waits a full period before the next.
+        timer.running = false;
+        timer.running = root.count > 1;
+    }
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.card.banner.width > 0 ? root.card.banner : root.card.poster;
+        image-fit: cover;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.colors.background.with-alpha(0.72) 0%, Theme.colors.background.with-alpha(0.9) 70%, Theme.colors.background 100%);
+    }
+
+    timer := Timer {
+        interval: 8s;
+        running: root.count > 1;
+        triggered => {
+            BrowseData.featured-index = Math.mod(root.index + 1, root.count);
+        }
+    }
+
+    VerticalLayout {
+        padding-left: Theme.page-padding;
+        padding-right: Theme.page-padding;
+        padding-top: 20px;
+        padding-bottom: 24px;
+        spacing: 14px;
+
+        Heading {
+            height: root.heading-height;
+            text: @tr("Newly added");
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            height: root.poster-width * 1.5;
+            spacing: root.narrow ? 14px : 24px;
+
+            Rectangle {
+                width: root.poster-width;
+                border-radius: Theme.radius-large;
+                background: Theme.colors.control;
+                drop-shadow-blur: 20px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: Theme.shadow;
+
+                Poster {
+                    border-radius: Theme.radius-large;
+                    source: root.card.poster;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.open-serie(root.card.id);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 10px;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: root.card.title;
+                    color: Theme.colors.foreground;
+                    font-family: Theme.heading-font;
+                    font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
+                    font-weight: 700;
+                    letter-spacing: -0.8px;
+                    wrap: word-wrap;
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.open-serie(root.card.id);
+                        }
+                    }
+                }
+
+                if root.card.tags.length > 0: FlexboxLayout {
+                    spacing: 6px;
+                    for tag in root.card.tags: TagPill {
+                        tag: tag;
+                    }
+                }
+
+                // What does not fit is cut, as the title may take more lines.
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+
+                    Text {
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.card.description;
+                        color: Theme.colors.secondary;
+                        font-size: Theme.font-size;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        vertical-alignment: top;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.card.persons;
+                        color: Theme.colors.foreground;
+                        font-size: Theme.font-size-large;
+                        font-italic: true;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    if root.count > 1: Text {
+                        text: @tr("No. {}", root.index + 1);
+                        color: Theme.colors.foreground;
+                        font-size: Theme.font-size-small;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    if root.count > 1: InkButton {
+                        icon: @image-url("icons/chevron-left.svg");
+                        label: "←";
+                        clicked => {
+                            root.step(-1);
+                        }
+                    }
+                    if root.count > 1: InkButton {
+                        icon: @image-url("icons/chevron-right.svg");
+                        label: "→";
+                        clicked => {
+                            root.step(1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The series added last, then the ones being read, then the ones that got a chapter last.
 export component RecentView inherits ScrollView {
     callback open-serie(int);
 
@@ -155,62 +351,54 @@ export component RecentView inherits ScrollView {
 
     VerticalLayout {
         width: root.visible-width;
-        padding-left: Theme.page-padding;
-        padding-right: Theme.page-padding;
-        padding-top: 20px;
-        padding-bottom: 20px;
-        spacing: 28px;
         alignment: start;
 
-        if BrowseData.continuing.length > 0: VerticalLayout {
-            spacing: 12px;
-            Heading {
-                text: @tr("Continue reading");
+        if BrowseData.featured.length > 0: Featured {
+            open-serie(id) => {
+                root.open-serie(id);
             }
+        }
 
-            FlexboxLayout {
-                spacing: root.gap;
-                for card in BrowseData.continuing: ReadingCard {
-                    width: root.reading-width;
-                    card: card;
-                    clicked => {
-                        BrowseData.continue-reading(card.chapter-id);
+        VerticalLayout {
+            padding-left: Theme.page-padding;
+            padding-right: Theme.page-padding;
+            padding-top: 20px;
+            padding-bottom: 20px;
+            spacing: 28px;
+            alignment: start;
+
+            if BrowseData.continuing.length > 0: VerticalLayout {
+                spacing: 12px;
+                Heading {
+                    text: @tr("Continue reading");
+                }
+
+                FlexboxLayout {
+                    spacing: root.gap;
+                    for card in BrowseData.continuing: ReadingCard {
+                        width: root.reading-width;
+                        card: card;
+                        clicked => {
+                            BrowseData.continue-reading(card.chapter-id);
+                        }
                     }
                 }
             }
-        }
-        if BrowseData.updated.length > 0: VerticalLayout {
-            spacing: 12px;
-            Heading {
-                text: @tr("New chapters");
-            }
-
-            FlexboxLayout {
-                spacing-horizontal: root.gap;
-                spacing-vertical: 18px;
-                for card in BrowseData.updated: AddedCard {
-                    width: root.added-width;
-                    card: card;
-                    clicked => {
-                        root.open-serie(card.id);
-                    }
+            if BrowseData.updated.length > 0: VerticalLayout {
+                spacing: 12px;
+                Heading {
+                    text: @tr("New chapters");
                 }
-            }
-        }
-        if BrowseData.recent.length > 0: VerticalLayout {
-            spacing: 12px;
-            Heading {
-                text: @tr("Newly added");
-            }
 
-            FlexboxLayout {
-                spacing-horizontal: root.gap;
-                spacing-vertical: 18px;
-                for card in BrowseData.recent: AddedCard {
-                    width: root.added-width;
-                    card: card;
-                    clicked => {
-                        root.open-serie(card.id);
+                FlexboxLayout {
+                    spacing-horizontal: root.gap;
+                    spacing-vertical: 18px;
+                    for card in BrowseData.updated: AddedCard {
+                        width: root.added-width;
+                        card: card;
+                        clicked => {
+                            root.open-serie(card.id);
+                        }
                     }
                 }
             }
