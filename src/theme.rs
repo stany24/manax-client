@@ -6,8 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, ModelRc, VecModel};
 
+use crate::editor::parse_color;
 use crate::{AppWindow, Theme, ThemeColors, ThemeMode, storage};
 
 /// The least contrast between a text and what is behind it (WCAG AA, normal text).
@@ -231,15 +232,47 @@ pub fn apply(window: &AppWindow, appearance: &Appearance) {
         Mode::Dark => ThemeMode::Dark,
         Mode::Light => ThemeMode::Light,
     });
-    theme.set_dark_colors(scheme(true, appearance.accent));
-    theme.set_light_colors(scheme(false, appearance.accent));
+    set_accent(&theme, appearance.accent);
 }
 
-/// Applies the saved appearance, and saves the mode each time the user picks one.
+fn set_accent(theme: &Theme, accent: [u8; 3]) {
+    let [red, green, blue] = accent;
+    theme.set_accent(slint::Color::from_rgb_u8(red, green, blue));
+    theme.set_accent_hex(format!("#{red:02X}{green:02X}{blue:02X}").into());
+    theme.set_dark_colors(scheme(true, accent));
+    theme.set_light_colors(scheme(false, accent));
+}
+
+/// Applies the saved appearance, and saves the mode and the accent each time the user picks one.
 pub fn attach(window: &AppWindow) {
     let file = file();
     apply(window, &load(&file));
-    window.global::<Theme>().on_mode_chosen(move |mode| {
+    let theme = window.global::<Theme>();
+    let accents: Vec<slint::Color> = ACCENTS
+        .iter()
+        .map(|&[red, green, blue]| slint::Color::from_rgb_u8(red, green, blue))
+        .collect();
+    theme.set_accents(ModelRc::new(VecModel::from(accents)));
+
+    let (weak, accent_file) = (window.as_weak(), file.clone());
+    theme.on_accent_chosen(move |color, keep| {
+        let Some(window) = weak.upgrade() else { return };
+        let accent = [color.red(), color.green(), color.blue()];
+        set_accent(&window.global::<Theme>(), accent);
+        if keep {
+            save_accent(&accent_file, accent);
+        }
+    });
+    let (weak, accent_file) = (window.as_weak(), file.clone());
+    theme.on_accent_typed(move |hex| {
+        let Some(window) = weak.upgrade() else { return };
+        // What is not a colour leaves the accent as it is.
+        if let Some(accent) = parse_color(&hex) {
+            set_accent(&window.global::<Theme>(), accent);
+            save_accent(&accent_file, accent);
+        }
+    });
+    theme.on_mode_chosen(move |mode| {
         let mode = match mode {
             ThemeMode::System => Mode::System,
             ThemeMode::Dark => Mode::Dark,
@@ -251,6 +284,10 @@ pub fn attach(window: &AppWindow) {
 
 fn save_mode(file: &Path, mode: Mode) {
     save(file, &Appearance { mode, ..load(file) });
+}
+
+fn save_accent(file: &Path, accent: [u8; 3]) {
+    save(file, &Appearance { accent, ..load(file) });
 }
 
 pub fn file() -> PathBuf {
@@ -290,7 +327,9 @@ pub fn save(file: &Path, appearance: &Appearance) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCENTS, Appearance, Base, DARK, LIGHT, Mode, READABLE, Rgb, accent_colors, load, save, save_mode};
+    use super::{
+        ACCENTS, Appearance, Base, DARK, LIGHT, Mode, READABLE, Rgb, accent_colors, load, save, save_accent, save_mode,
+    };
     use crate::storage::TestFolder;
 
     /// The presets, then hues all around at three lightnesses: pale, vivid and dark.
@@ -393,6 +432,26 @@ mod tests {
         std::fs::write(&file, r#"{"mode": "Dark"}"#).unwrap();
         assert_eq!(load(&file).mode, Mode::Dark);
         assert_eq!(load(&file).accent, ACCENTS[0]);
+    }
+
+    #[test]
+    fn saving_the_accent_keeps_the_mode() {
+        let folder = TestFolder::new();
+        let file = folder.path().join("appearance.json");
+        let appearance = Appearance {
+            mode: Mode::Light,
+            accent: [1, 2, 3],
+        };
+        save(&file, &appearance);
+
+        save_accent(&file, [4, 5, 6]);
+        assert_eq!(
+            load(&file),
+            Appearance {
+                accent: [4, 5, 6],
+                ..appearance
+            }
+        );
     }
 
     #[test]

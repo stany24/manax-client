@@ -59,6 +59,15 @@ export global Theme {
     /// The user picked a mode; Rust saves it.
     callback mode-chosen(ThemeMode);
 
+    /// The accent the user picked, before it is made readable for each scheme, and those offered.
+    in property <color> accent;
+    in property <[color]> accents;
+    /// The user picked an accent, saved if `save` (not while dragging); Rust works the schemes out again.
+    callback accent-chosen(color, bool);
+    /// The same, typed as six hex digits.
+    callback accent-typed(string);
+    in property <string> accent-hex;
+
     public function use-mode(mode: ThemeMode) {
         self.mode = mode;
         // Left alone for the system's: until assigned, the std widgets follow it.

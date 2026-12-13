@@ -770,7 +770,7 @@ fn button_of(button: i32) -> Option<Button> {
     }
 }
 
-fn parse_color(hex: &str) -> Option<[u8; 3]> {
+pub(crate) fn parse_color(hex: &str) -> Option<[u8; 3]> {
     let hex = hex.trim().trim_start_matches('#');
     if hex.len() != 6 || !hex.is_ascii() {
         return None;

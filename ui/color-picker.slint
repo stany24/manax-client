@@ -1,0 +1,119 @@
+// A colour picker: a square of saturation and value over a bar of hues. Its colours are data, so they are literals.
+import { Theme } from "theme.slint";
+
+/// The round mark on the chosen point, seen on any colour.
+component Knob inherits Rectangle {
+    in property <color> fill;
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    border-width: 2px;
+    border-color: Theme.image-frame-light;
+    background: root.fill;
+}
+
+export component ColorPicker inherits VerticalLayout {
+    in property <color> color;
+    /// While dragging; `done` once the button is released.
+    callback picked(color);
+    callback done(color);
+
+    // Kept apart from `color`: a grey or black has no hue of its own, and the knobs must not jump while dragged.
+    property <float> hue: root.color.to-hsv().hue;
+    property <float> saturation: root.color.to-hsv().saturation;
+    property <float> value: root.color.to-hsv().value;
+    property <color> chosen: hsv(root.hue, root.saturation, root.value);
+
+    function follow() {
+        if (root.color != root.chosen) {
+            root.hue = root.color.to-hsv().hue;
+            root.saturation = root.color.to-hsv().saturation;
+            root.value = root.color.to-hsv().value;
+        }
+    }
+    changed color => {
+        root.follow();
+    }
+    // Assigned on the first drag, the three no longer follow `color` by their bindings.
+    init => {
+        root.follow();
+    }
+
+    function choose(hue: float, saturation: float, value: float) {
+        root.hue = hue;
+        root.saturation = saturation;
+        root.value = value;
+        root.picked(root.chosen);
+    }
+
+    spacing: 8px;
+
+    Rectangle {
+        height: 160px;
+        border-radius: Theme.radius-small;
+        background: hsv(root.hue, 1, 1);
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%);
+        }
+
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: @linear-gradient(180deg, #00000000 0%, #000000 100%);
+        }
+
+        square := TouchArea {
+            mouse-cursor: crosshair;
+            function drag() {
+                root.choose(root.hue, clamp(self.mouse-x / self.width, 0, 1), 1 - clamp(self.mouse-y / self.height, 0, 1));
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    self.drag();
+                } else if (event.button == PointerEventButton.left && event.kind != PointerEventKind.move) {
+                    root.done(root.chosen);
+                }
+            }
+            moved => {
+                self.drag();
+            }
+        }
+
+        Knob {
+            x: root.saturation * parent.width - self.width / 2;
+            y: (1 - root.value) * parent.height - self.height / 2;
+            fill: root.chosen;
+        }
+    }
+
+    Rectangle {
+        height: 14px;
+        border-radius: 7px;
+        background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.67%, #ff00ff 83.33%, #ff0000 100%);
+
+        bar := TouchArea {
+            mouse-cursor: pointer;
+            function drag() {
+                // 360 is the same hue as 0, which would send the knob back to the start.
+                root.choose(clamp(self.mouse-x / self.width, 0, 0.999) * 360, root.saturation, root.value);
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    self.drag();
+                } else if (event.button == PointerEventButton.left && event.kind != PointerEventKind.move) {
+                    root.done(root.chosen);
+                }
+            }
+            moved => {
+                self.drag();
+            }
+        }
+
+        Knob {
+            x: root.hue / 360 * parent.width - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            fill: hsv(root.hue, 1, 1);
+        }
+    }
+}

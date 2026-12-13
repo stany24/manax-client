@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
+import { ColorPicker } from "color-picker.slint";
 import { UploadSettingsView } from "upload.slint";
 import { Section, Sections } from "types.slint";
 import { InkButton, InkCard, InkError, InkField, InkText, PageHeader } from "ink.slint";
@@ -54,6 +55,64 @@ export component SettingsView inherits Rectangle {
                 padding-top: Theme.spacing-large;
                 spacing: Theme.spacing-large;
                 alignment: start;
+
+                InkCard {
+                    title: @tr("Accent color");
+                    HorizontalLayout {
+                        alignment: start;
+                        VerticalLayout {
+                            width: 360px;
+                            spacing: 8px;
+                            ColorPicker {
+                                color: Theme.accent;
+                                picked(color) => {
+                                    Theme.accent-chosen(color, false);
+                                }
+                                done(color) => {
+                                    Theme.accent-chosen(color, true);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                for preset in Theme.accents: Rectangle {
+                                    width: 28px;
+                                    height: 28px;
+                                    border-radius: Theme.radius-small;
+                                    border-width: Theme.accent == preset ? 3px : 1px;
+                                    border-color: Theme.accent == preset ? Theme.colors.foreground : Theme.colors.field-border;
+                                    background: preset;
+                                    accessible-role: button;
+                                    accessible-label: @tr("Accent color");
+                                    accessible-action-default => {
+                                        Theme.accent-chosen(preset, true);
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            Theme.accent-chosen(preset, true);
+                                        }
+                                    }
+                                }
+                            }
+
+                            InkField {
+                                // Typing breaks the binding of `text`: the accent is followed by hand.
+                                property <string> source: Theme.accent-hex;
+                                label: @tr("Hex code");
+                                text: Theme.accent-hex;
+                                changed source => {
+                                    self.text = self.source;
+                                }
+                                accepted(text) => {
+                                    Theme.accent-typed(text);
+                                    // What was not a colour goes back to the accent.
+                                    self.text = Theme.accent-hex;
+                                }
+                            }
+                        }
+                    }
+                }
 
                 InkCard {
                     title: @tr("Change password");
