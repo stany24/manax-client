@@ -1950,3 +1950,9 @@ msgstr "Écrire le titre sur la couverture"
 
 msgid "A series with a rather long title"
 msgstr "Une série au titre plutôt long"
+
+msgid "Collapse {}"
+msgstr "Replier {}"
+
+msgid "Expand {}"
+msgstr "Déplier {}"

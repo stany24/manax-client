@@ -22,6 +22,13 @@ export global MigrationData {
     in property <[CreatedUserRow]> created-users;
     in-out property <int> max-uploads: 6;
     in-out property <bool> override-chapters;
+    // The open cards: closed by `src/migration.rs` once done with, and by the user's hand.
+    in-out property <bool> server-open: true;
+    in-out property <bool> libraries-open: true;
+    in-out property <bool> users-open: true;
+    in-out property <bool> migration-open: true;
+    in-out property <bool> progress-open: true;
+    in-out property <bool> created-open: true;
 
     callback connect();
     callback start();
@@ -131,39 +138,47 @@ export component MigrationTab inherits VerticalLayout {
     InkCard {
         title: @tr("Komga server");
         description: @tr("Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own.");
-        Field {
-            label: @tr("Komga URL");
-            placeholder: "http://localhost:25600";
-            value <=> MigrationData.host;
-            accepted => {
-                root.connect();
-            }
+        collapsible: true;
+        open: MigrationData.server-open;
+        toggle => {
+            MigrationData.server-open = !MigrationData.server-open;
         }
-
-        Field {
-            label: @tr("Komga username");
-            value <=> MigrationData.username;
-            accepted => {
-                root.connect();
-            }
-        }
-
-        Field {
-            label: @tr("Komga password");
-            secret: true;
-            value <=> MigrationData.password;
-            accepted => {
-                root.connect();
-            }
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            InkButton {
-                text: @tr("Connect");
-                enabled: root.can-connect;
-                clicked => {
+        if MigrationData.server-open: VerticalLayout {
+            spacing: Theme.spacing;
+            Field {
+                label: @tr("Komga URL");
+                placeholder: "http://localhost:25600";
+                value <=> MigrationData.host;
+                accepted => {
                     root.connect();
+                }
+            }
+
+            Field {
+                label: @tr("Komga username");
+                value <=> MigrationData.username;
+                accepted => {
+                    root.connect();
+                }
+            }
+
+            Field {
+                label: @tr("Komga password");
+                secret: true;
+                value <=> MigrationData.password;
+                accepted => {
+                    root.connect();
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                InkButton {
+                    text: @tr("Connect");
+                    enabled: root.can-connect;
+                    clicked => {
+                        root.connect();
+                    }
                 }
             }
         }
@@ -176,23 +191,31 @@ export component MigrationTab inherits VerticalLayout {
 
     if MigrationData.connected: InkCard {
         title: @tr("Libraries");
-        if MigrationData.libraries.length == 0: InkText {
-            text: Texts.text("NoKomgaLibraries");
+        collapsible: true;
+        open: MigrationData.libraries-open;
+        toggle => {
+            MigrationData.libraries-open = !MigrationData.libraries-open;
         }
-        if MigrationData.libraries.length > 0: SelectButtons {
-            all => {
-                MigrationData.select-libraries(true);
+        if MigrationData.libraries-open: VerticalLayout {
+            spacing: Theme.spacing;
+            if MigrationData.libraries.length == 0: InkText {
+                text: Texts.text("NoKomgaLibraries");
             }
-            none => {
-                MigrationData.select-libraries(false);
+            if MigrationData.libraries.length > 0: SelectButtons {
+                all => {
+                    MigrationData.select-libraries(true);
+                }
+                none => {
+                    MigrationData.select-libraries(false);
+                }
             }
-        }
-        for library[index] in MigrationData.libraries: InkCheckBox {
-            text: library.name;
-            checked: library.selected;
-            enabled: !MigrationData.running;
-            toggled => {
-                MigrationData.toggle-library(index, self.checked);
+            for library[index] in MigrationData.libraries: InkCheckBox {
+                text: library.name;
+                checked: library.selected;
+                enabled: !MigrationData.running;
+                toggled => {
+                    MigrationData.toggle-library(index, self.checked);
+                }
             }
         }
     }
@@ -200,37 +223,45 @@ export component MigrationTab inherits VerticalLayout {
     if MigrationData.connected: InkCard {
         title: @tr("Users");
         description: @tr("Selected users are created on Manax with their email as username and a generated password, unless they are mapped to an existing user.");
-        if MigrationData.users.length == 0: InkText {
-            text: Texts.text("NoKomgaUsers");
+        collapsible: true;
+        open: MigrationData.users-open;
+        toggle => {
+            MigrationData.users-open = !MigrationData.users-open;
         }
-        if MigrationData.users.length > 0: SelectButtons {
-            all => {
-                MigrationData.select-users(true);
+        if MigrationData.users-open: VerticalLayout {
+            spacing: Theme.spacing;
+            if MigrationData.users.length == 0: InkText {
+                text: Texts.text("NoKomgaUsers");
             }
-            none => {
-                MigrationData.select-users(false);
-            }
-        }
-        for user[index] in MigrationData.users: HorizontalLayout {
-            spacing: 12px;
-            InkCheckBox {
-                text: user.email;
-                checked: user.selected;
-                enabled: !MigrationData.running;
-                horizontal-stretch: 1;
-                toggled => {
-                    MigrationData.toggle-user(index, self.checked);
+            if MigrationData.users.length > 0: SelectButtons {
+                all => {
+                    MigrationData.select-users(true);
+                }
+                none => {
+                    MigrationData.select-users(false);
                 }
             }
+            for user[index] in MigrationData.users: HorizontalLayout {
+                spacing: 12px;
+                InkCheckBox {
+                    text: user.email;
+                    checked: user.selected;
+                    enabled: !MigrationData.running;
+                    horizontal-stretch: 1;
+                    toggled => {
+                        MigrationData.toggle-user(index, self.checked);
+                    }
+                }
 
-            InkComboBox {
-                width: 240px;
-                label: user.email;
-                model: MigrationData.user-targets;
-                current-index: user.target;
-                enabled: !MigrationData.running;
-                selected => {
-                    MigrationData.set-user-target(index, self.current-index);
+                InkComboBox {
+                    width: 240px;
+                    label: user.email;
+                    model: MigrationData.user-targets;
+                    current-index: user.target;
+                    enabled: !MigrationData.running;
+                    selected => {
+                        MigrationData.set-user-target(index, self.current-index);
+                    }
                 }
             }
         }
@@ -239,54 +270,62 @@ export component MigrationTab inherits VerticalLayout {
     if MigrationData.connected: InkCard {
         title: @tr("Migration");
         description: @tr("The migration keeps running when you leave this page.");
-        HorizontalLayout {
-            spacing: 12px;
-            InkText {
-                text: @tr("Concurrent uploads");
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-
-            InkSpinBox {
-                width: 160px;
-                label: @tr("Concurrent uploads");
-                minimum: 1;
-                maximum: 32;
-                value <=> MigrationData.max-uploads;
-                enabled: !MigrationData.running;
-            }
+        collapsible: true;
+        open: MigrationData.migration-open;
+        toggle => {
+            MigrationData.migration-open = !MigrationData.migration-open;
         }
+        if MigrationData.migration-open: VerticalLayout {
+            spacing: Theme.spacing;
+            HorizontalLayout {
+                spacing: 12px;
+                InkText {
+                    text: @tr("Concurrent uploads");
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
 
-        HorizontalLayout {
-            spacing: 12px;
-            InkText {
-                text: @tr("Override existing chapters");
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-
-            InkSwitch {
-                label: @tr("Override existing chapters");
-                checked <=> MigrationData.override-chapters;
-                enabled: !MigrationData.running;
-            }
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            if MigrationData.running: InkButton {
-                text: @tr("Cancel");
-                clicked => {
-                    MigrationData.cancel();
+                InkSpinBox {
+                    width: 160px;
+                    label: @tr("Concurrent uploads");
+                    minimum: 1;
+                    maximum: 32;
+                    value <=> MigrationData.max-uploads;
+                    enabled: !MigrationData.running;
                 }
             }
-            InkButton {
-                text: @tr("Start");
-                primary: true;
-                enabled: !MigrationData.running;
-                clicked => {
-                    MigrationData.start();
+
+            HorizontalLayout {
+                spacing: 12px;
+                InkText {
+                    text: @tr("Override existing chapters");
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                InkSwitch {
+                    label: @tr("Override existing chapters");
+                    checked <=> MigrationData.override-chapters;
+                    enabled: !MigrationData.running;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if MigrationData.running: InkButton {
+                    text: @tr("Cancel");
+                    clicked => {
+                        MigrationData.cancel();
+                    }
+                }
+                InkButton {
+                    text: @tr("Start");
+                    primary: true;
+                    enabled: !MigrationData.running;
+                    clicked => {
+                        MigrationData.start();
+                    }
                 }
             }
         }
@@ -294,27 +333,35 @@ export component MigrationTab inherits VerticalLayout {
 
     if MigrationData.steps.length > 0: InkCard {
         title: @tr("Progress");
-        for step in MigrationData.steps: VerticalLayout {
-            spacing: 4px;
-            HorizontalLayout {
-                spacing: 12px;
-                InkText {
-                    text: step-name(step.key);
-                    color: step.state == 0 ? Theme.colors.muted : Theme.colors.foreground;
-                    horizontal-stretch: 1;
+        collapsible: true;
+        open: MigrationData.progress-open;
+        toggle => {
+            MigrationData.progress-open = !MigrationData.progress-open;
+        }
+        if MigrationData.progress-open: VerticalLayout {
+            spacing: Theme.spacing;
+            for step in MigrationData.steps: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    InkText {
+                        text: step-name(step.key);
+                        color: step.state == 0 ? Theme.colors.muted : Theme.colors.foreground;
+                        horizontal-stretch: 1;
+                    }
+
+                    InkText {
+                        text: step.state == 3 ? @tr("Failed") : step.state == 4 ? @tr("Canceled") : step.state == 2 ? @tr("Done") : step.state == 1 && step.total > 0 ? "\{step.current} / \{step.total}" : "";
+                    }
                 }
 
-                InkText {
-                    text: step.state == 3 ? @tr("Failed") : step.state == 4 ? @tr("Canceled") : step.state == 2 ? @tr("Done") : step.state == 1 && step.total > 0 ? "\{step.current} / \{step.total}" : "";
+                if step.state == 1 || (step.state == 2 && step.total > 0): InkProgress {
+                    indeterminate: step.state == 1 && step.total == 0;
+                    progress: step.state == 2 ? 1.0 : step.total > 0 ? step.current / step.total : 0.0;
                 }
-            }
-
-            if step.state == 1 || (step.state == 2 && step.total > 0): InkProgress {
-                indeterminate: step.state == 1 && step.total == 0;
-                progress: step.state == 2 ? 1.0 : step.total > 0 ? step.current / step.total : 0.0;
-            }
-            if step.state == 3: InkError {
-                text: error-text(step);
+                if step.state == 3: InkError {
+                    text: error-text(step);
+                }
             }
         }
     }
@@ -322,16 +369,24 @@ export component MigrationTab inherits VerticalLayout {
     if MigrationData.created-users.length > 0: InkCard {
         title: @tr("Created users");
         description: @tr("Give each user their password. They are only shown here until you sign out or close Manax.");
-        for user in MigrationData.created-users: HorizontalLayout {
-            spacing: 12px;
-            InkText {
-                text: user.username;
-                horizontal-stretch: 1;
-            }
+        collapsible: true;
+        open: MigrationData.created-open;
+        toggle => {
+            MigrationData.created-open = !MigrationData.created-open;
+        }
+        if MigrationData.created-open: VerticalLayout {
+            spacing: Theme.spacing;
+            for user in MigrationData.created-users: HorizontalLayout {
+                spacing: 12px;
+                InkText {
+                    text: user.username;
+                    horizontal-stretch: 1;
+                }
 
-            InkText {
-                text: user.password;
-                font-family: "monospace";
+                InkText {
+                    text: user.password;
+                    font-family: "monospace";
+                }
             }
         }
     }

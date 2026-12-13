@@ -154,6 +154,12 @@ pub fn reset(app: &Rc<App>) {
     data.set_connecting(false);
     data.set_connected(false);
     data.set_running(false);
+    data.set_server_open(true);
+    data.set_libraries_open(true);
+    data.set_users_open(true);
+    data.set_migration_open(true);
+    data.set_progress_open(true);
+    data.set_created_open(true);
 }
 
 /// What a connection loaded.
@@ -266,6 +272,10 @@ fn show_loaded(window: &AppWindow, state: &mut State, loaded: Loaded) {
         .collect();
     data.set_user_targets(ModelRc::from(Rc::new(VecModel::from(names))));
     data.set_connected(true);
+    data.set_server_open(false);
+    data.set_libraries_open(true);
+    data.set_users_open(true);
+    data.set_migration_open(true);
     state.komga = Some(loaded.komga);
     state.libraries = loaded.libraries;
     state.users = loaded.users;
@@ -308,6 +318,10 @@ fn start(app: &Rc<App>) {
 
     data.set_status(Default::default());
     data.set_running(true);
+    data.set_libraries_open(false);
+    data.set_users_open(false);
+    data.set_progress_open(true);
+    data.set_created_open(true);
     state.running = true;
     state.cancelled = Arc::new(AtomicBool::new(false));
     state.step_rows.set_vec(
@@ -388,6 +402,7 @@ fn finished(app: &Rc<App>, rows: &VecModel<MigrationStepRow>, result: Result<(),
     match result {
         Ok(()) => {
             tracing::info!("the Komga migration finished");
+            app.window().global::<MigrationData>().set_migration_open(false);
             notices::show(app, "MigrationFinished");
         }
         Err(Failure::Cancelled) => {

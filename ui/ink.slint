@@ -1067,7 +1067,12 @@ export component InkCard inherits Rectangle {
     in property <string> description;
     /// The button beside the title; none when empty.
     in property <string> action;
+    /// A chevron and the title open and close the card; `open` is the caller's, changed on `toggle`. The content stays
+    /// the caller's to hide.
+    in property <bool> collapsible;
+    in property <bool> open: true;
     callback act();
+    callback toggle();
 
     border-radius: Theme.radius-large;
     border-width: 1px;
@@ -1080,11 +1085,30 @@ export component InkCard inherits Rectangle {
 
         if root.title != "" || root.action != "": HorizontalLayout {
             spacing: Theme.spacing;
+            if root.collapsible: VerticalLayout {
+                alignment: center;
+                InkButton {
+                    icon: root.open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                    label: root.open ? @tr("Collapse {}", root.title) : @tr("Expand {}", root.title);
+                    clicked => {
+                        root.toggle();
+                    }
+                }
+            }
+
             InkHeading {
                 text: root.title;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 wrap: word-wrap;
+
+                TouchArea {
+                    enabled: root.collapsible;
+                    mouse-cursor: self.enabled ? pointer : default;
+                    clicked => {
+                        root.toggle();
+                    }
+                }
             }
 
             if root.action != "": InkButton {
@@ -1095,7 +1119,7 @@ export component InkCard inherits Rectangle {
             }
         }
 
-        if root.description != "": InkMuted {
+        if root.description != "" && (!root.collapsible || root.open): InkMuted {
             text: root.description;
             wrap: word-wrap;
         }
