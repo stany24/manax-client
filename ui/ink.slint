@@ -1109,6 +1109,8 @@ export component InkRow inherits Rectangle {
     /// Clicking the row does something.
     in property <bool> clickable;
     in property <bool> selected;
+    /// The line under the row.
+    in property <bool> separated: true;
     /// What the row is, read out when clickable.
     in property <string> label;
     callback clicked();
@@ -1116,7 +1118,7 @@ export component InkRow inherits Rectangle {
     background: root.selected ? Theme.colors.accent-soft : root.clickable && touch.has-hover ? Theme.colors.surface : transparent;
     border-radius: root.selected ? Theme.radius-small : 0px;
 
-    Rectangle {
+    if root.separated: Rectangle {
         y: parent.height - self.height;
         height: 1px;
         background: Theme.colors.border;

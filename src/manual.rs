@@ -2,6 +2,8 @@
 //! their images, what is done to them and the list of those to edit.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -59,6 +61,8 @@ fn command_of(settings: &UploadSettings, shortcut: &Shortcut, on_image: bool) ->
 struct Image {
     path: PathBuf,
     size: (u32, u32),
+    /// When the file changed last and its length, to tell whether its preview still holds.
+    stamp: Option<(SystemTime, u64)>,
 }
 
 pub struct ManualState {
@@ -208,12 +212,24 @@ fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
         let data = app.window();
         let data = data.global::<ManualData>();
         data.set_chapter(chapter.as_deref().map(chapters::name_of).unwrap_or_default().into());
+        let (serie, index) = chapter
+            .as_ref()
+            .and_then(|chapter| {
+                state.series.borrow().iter().enumerate().find_map(|(serie, folder)| {
+                    let index = folder.chapters.iter().position(|c| c == chapter)?;
+                    Some((serie as i32, index as i32))
+                })
+            })
+            .unwrap_or((-1, -1));
+        data.set_serie_index(serie);
+        data.set_chapter_index(index);
         data.set_scroll_y(state.scroll.get());
     }
     load_images(app, page);
 }
 
-/// Lists the images of the chapter shown, their previews coming as they are decoded.
+/// Lists the images of the chapter shown, their previews coming as they are decoded. Files that did not change keep
+/// the preview they had.
 fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
     let state = &page.manual;
     let generation = state.generation.get() + 1;
@@ -233,7 +249,10 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
                     .into_iter()
                     .map(|path| {
                         let size = pictures::dimensions(&path).unwrap_or((2, 3));
-                        Image { path, size }
+                        let stamp = fs::metadata(&path)
+                            .ok()
+                            .and_then(|file| Some((file.modified().ok()?, file.len())));
+                        Image { path, size, stamp }
                     })
                     .collect::<Vec<_>>()
             })
@@ -247,19 +266,34 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
             tracing::warn!(%error, "could not list a chapter");
             Vec::new()
         });
-        let paths: Vec<PathBuf> = images.iter().map(|image| image.path.clone()).collect();
-        state.rows.set_vec(
-            paths
-                .iter()
-                .map(|path| CleanupImage {
-                    name: chapters::name_of(path).into(),
+        let mut shown: HashMap<_, _> = state
+            .images
+            .borrow()
+            .iter()
+            .zip(state.rows.iter())
+            .filter(|(_, row)| row.source.size().width > 0)
+            .filter_map(|(image, row)| Some(((image.path.clone(), image.stamp?), row.source)))
+            .collect();
+        let mut missing = Vec::new();
+        let rows: Vec<CleanupImage> = images
+            .iter()
+            .enumerate()
+            .map(|(row, image)| {
+                let source = image.stamp.and_then(|stamp| shown.remove(&(image.path.clone(), stamp)));
+                if source.is_none() {
+                    missing.push((row, image.path.clone()));
+                }
+                CleanupImage {
+                    name: chapters::name_of(&image.path).into(),
+                    source: source.unwrap_or_default(),
                     ..Default::default()
-                })
-                .collect::<Vec<_>>(),
-        );
+                }
+            })
+            .collect();
         state.images.replace(images);
+        state.rows.set_vec(rows);
         layout(&app, &page);
-        for (row, path) in paths.into_iter().enumerate() {
+        for (row, path) in missing {
             let page = page.clone();
             App::spawn(async move {
                 let Ok(_permit) = page_permits().acquire_owned().await else {
@@ -281,20 +315,18 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
     });
 }
 
-/// Where each image goes: a grid of equal columns, each row as high as its highest image.
+/// Where each image goes: a grid of equal columns, each row as high as its highest image, the others centered in it.
 fn grid(sizes: &[(u32, u32)], columns: u32, width: f32) -> (Vec<(f32, f32, f32, f32)>, f32) {
     let columns = columns.max(1) as usize;
     let cell = ((width - SPACING * (columns - 1) as f32) / columns as f32).max(1.0);
     let mut places = Vec::with_capacity(sizes.len());
     let mut top = 0.0;
     for row in sizes.chunks(columns) {
-        let heights = row
-            .iter()
-            .map(|&(w, h)| cell * h as f32 / w.max(1) as f32 + NAME_HEIGHT);
-        let mut tallest: f32 = 0.0;
-        for (column, height) in heights.enumerate() {
-            places.push((column as f32 * (cell + SPACING), top, cell, height));
-            tallest = tallest.max(height);
+        let height = |&(w, h): &(u32, u32)| cell * h as f32 / w.max(1) as f32 + NAME_HEIGHT;
+        let tallest = row.iter().map(height).fold(0.0, f32::max);
+        for (column, tall) in row.iter().map(height).enumerate() {
+            let y = top + (tallest - tall) / 2.0;
+            places.push((column as f32 * (cell + SPACING), y, cell, tall));
         }
         top += tallest + SPACING;
     }
@@ -598,7 +630,7 @@ mod tests {
     #[test]
     fn the_grid_has_rows_as_high_as_their_highest_image() {
         let (places, height) = grid(&[(100, 200), (100, 100), (100, 100)], 2, 208.0);
-        assert_eq!(places[1], (108.0, 0.0, 100.0, 120.0));
+        assert_eq!(places[1], (108.0, 50.0, 100.0, 120.0));
         assert_eq!(places[2], (0.0, 228.0, 100.0, 120.0));
         assert_eq!(height, 348.0);
         assert_eq!(columns_for(1000.0, 300), 3);

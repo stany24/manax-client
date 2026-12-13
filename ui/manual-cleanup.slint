@@ -19,6 +19,9 @@ export struct CleanupImage {
 export global ManualData {
     in property <[CleanupSerie]> series;
     in property <string> chapter;
+    // Where the chapter shown is in `series`, -1 without one.
+    in property <int> serie-index: -1;
+    in property <int> chapter-index: -1;
     in property <[CleanupImage]> images;
     in property <[string]> to-edit;
     in property <length> content-height;
@@ -92,31 +95,71 @@ export component ManualCleanupTab inherits FocusScope {
                     text: @tr("Series folders");
                 }
 
-                ScrollView {
+                folders := ScrollView {
                     vertical-stretch: 1;
-                    VerticalLayout {
+
+                    // Scrolls to a row of the list, keeping room above it for the name of its serie.
+                    function follow(row-top: length, row-height: length) {
+                        if row-top + self.content-y < 48px {
+                            self.content-y = min(0px, 48px - row-top);
+                        } else if row-top + row-height + self.content-y > self.visible-height {
+                            self.content-y = min(0px, self.visible-height - row-top - row-height);
+                        }
+                    }
+
+                    list := VerticalLayout {
                         alignment: start;
-                        spacing: 12px;
                         for serie[serie-index] in ManualData.series: VerticalLayout {
+                            spacing: 2px;
+                            if serie-index > 0: VerticalLayout {
+                                padding-top: 10px;
+                                padding-bottom: 8px;
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.colors.border;
+                                }
+                            }
+
                             InkText {
                                 text: serie.name;
-                                font-weight: 600;
+                                color: Theme.colors.secondary;
+                                font-weight: 700;
                                 wrap: word-wrap;
                             }
 
-                            for chapter[chapter-index] in serie.chapters: InkRow {
-                                height: 36px;
+                            for chapter[chapter-index] in serie.chapters: row := InkRow {
+                                property <bool> current: serie-index == ManualData.serie-index && chapter-index == ManualData.chapter-index;
+
                                 clickable: true;
+                                selected: self.current;
+                                separated: false;
+                                border-radius: Theme.radius-small;
                                 label: serie.name + " " + chapter;
                                 clicked => {
                                     ManualData.select(serie-index, chapter-index);
                                     root.focus();
                                 }
 
-                                InkText {
-                                    text: chapter;
-                                    vertical-alignment: center;
-                                    overflow: elide;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    padding-left: 12px;
+                                    InkText {
+                                        text: chapter;
+                                        color: row.current ? Theme.colors.accent-soft-text : Theme.colors.foreground;
+                                        font-weight: row.current ? 600 : 400;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                // Once the row is laid out.
+                                if row.current: Rectangle {
+                                    Timer {
+                                        interval: 1ms;
+                                        triggered => {
+                                            self.running = false;
+                                            folders.follow(row.absolute-position.y - list.absolute-position.y, row.height);
+                                        }
+                                    }
                                 }
                             }
                         }
