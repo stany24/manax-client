@@ -124,6 +124,15 @@ component FetchTab inherits VerticalLayout {
                 UploadData.skip();
             }
         }
+
+        InkButton {
+            text: @tr("Fetch all");
+            primary: true;
+            enabled: !UploadData.busy;
+            clicked => {
+                UploadData.fetch();
+            }
+        }
     }
 
     Body {
@@ -153,15 +162,6 @@ component FetchTab inherits VerticalLayout {
 
     if UploadData.status != "": InkError {
         text: Texts.text(UploadData.status);
-    }
-
-    InkButton {
-        text: @tr("Fetch all");
-        primary: true;
-        enabled: !UploadData.busy;
-        clicked => {
-            UploadData.fetch();
-        }
     }
     }
 }
@@ -210,6 +210,15 @@ component AutoCleanupTab inherits VerticalLayout {
                 UploadData.skip();
             }
         }
+
+        InkButton {
+            text: UploadData.busy ? @tr("Processing…") : @tr("Start cleanup");
+            primary: true;
+            enabled: !UploadData.busy;
+            clicked => {
+                UploadData.clean();
+            }
+        }
     }
 
     Body {
@@ -224,15 +233,6 @@ component AutoCleanupTab inherits VerticalLayout {
         label: @tr("Image processing");
         done: UploadData.images-done;
         total: UploadData.images;
-    }
-
-    InkButton {
-        text: UploadData.busy ? @tr("Processing…") : @tr("Start cleanup");
-        primary: true;
-        enabled: !UploadData.busy;
-        clicked => {
-            UploadData.clean();
-        }
     }
 
     if UploadData.errors.length > 0: InkText {
