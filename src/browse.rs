@@ -1,4 +1,5 @@
-//! The home page: the recent tab, then one tab per library with its filtered grid.
+//! The home page: the recent tab, then one tab per library with its filtered grid. The categories page is the same
+//! page with one tab per category of the user and no recent tab.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -6,25 +7,41 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use manax_library::dto::person::PersonDto;
+use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::App;
 use crate::filter::{Choice, SortMode};
 use crate::models::patch;
 use crate::recent::{self, Recent};
-use crate::series::{self, SeriesPage};
+use crate::series::{self, SeriesPage, Source};
 use crate::store::{Change, Domain};
-use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, collate};
+use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, categories, collate};
 
-/// The tab id of the recent tab; library ids start at 1.
+/// The tab id of the recent tab, and of no tab on the categories page; library and category ids start at 1.
 const RECENT: i64 = 0;
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 /// Persons offered under the person search.
 const SUGGESTIONS: usize = 8;
 
 pub struct BrowsePage {
-    recent: Rc<Recent>,
+    kind: Kind,
     state: RefCell<BrowseState>,
+}
+
+enum Kind {
+    Home(Rc<Recent>),
+    Categories(RefCell<Categories>),
+}
+
+/// The categories of the user. The server pushes no event for them: they are loaded when the page opens and after
+/// each change of its own ([`categories::reload`]).
+#[derive(Default)]
+pub struct Categories {
+    /// `None` until loaded.
+    pub list: Option<Vec<UserCategoryDto>>,
+    /// The key of the error when they could not be loaded.
+    pub error: Option<String>,
 }
 
 #[derive(Default)]
@@ -42,14 +59,38 @@ struct BrowseState {
 }
 
 impl BrowsePage {
-    /// Follows the store as long as it lives.
+    /// The home page. Follows the store as long as it lives.
     pub fn new(app: &Rc<App>) -> Rc<Self> {
+        Self::make(app, Kind::Home(Recent::new(app)))
+    }
+
+    /// The categories page. Follows the store as long as it lives.
+    pub fn categories(app: &Rc<App>) -> Rc<Self> {
+        Self::make(app, Kind::Categories(RefCell::default()))
+    }
+
+    fn make(app: &Rc<App>, kind: Kind) -> Rc<Self> {
         let page = Rc::new(Self {
-            recent: Recent::new(app),
+            kind,
             state: RefCell::default(),
         });
         app.store().subscribe(&page, changed);
         page
+    }
+
+    fn recent(&self) -> Option<Rc<Recent>> {
+        match &self.kind {
+            Kind::Home(recent) => Some(recent.clone()),
+            Kind::Categories(_) => None,
+        }
+    }
+
+    /// The categories of the categories page; `None` on the home page.
+    pub fn with_categories<R>(&self, work: impl FnOnce(&mut Categories) -> R) -> Option<R> {
+        match &self.kind {
+            Kind::Home(_) => None,
+            Kind::Categories(categories) => Some(work(&mut categories.borrow_mut())),
+        }
     }
 
     /// The grid of the tab shown, when it is a library's.
@@ -61,7 +102,7 @@ impl BrowsePage {
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<BrowseData>();
-    recent::attach(app, window, |app| app.current_browse().map(|page| page.recent.clone()));
+    recent::attach(app, window, |app| app.current_browse().and_then(|page| page.recent()));
 
     let on = |work: fn(&Rc<App>, &Rc<BrowsePage>, i32)| {
         let weak = Rc::downgrade(app);
@@ -144,9 +185,13 @@ pub fn opened(app: &Rc<App>, page: &Rc<BrowsePage>) {
         data.set_tags(ModelRc::from(state.tags.clone()));
         data.set_status(state.status.as_str().into());
         data.set_person_query(state.person_query.as_str().into());
+        data.set_home(page.recent().is_some());
     }
     app.store().ensure_catalogs(app);
     app.store().ensure_series(app);
+    if page.recent().is_none() {
+        categories::opened(app);
+    }
     sync_tabs(app, page);
     show_tab(app, page);
 }
@@ -155,7 +200,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<BrowsePage>) {
     hide_tab(app, page);
 }
 
-fn is_current(app: &Rc<App>, page: &Rc<BrowsePage>) -> bool {
+pub fn is_current(app: &Rc<App>, page: &Rc<BrowsePage>) -> bool {
     app.current_browse().is_some_and(|current| Rc::ptr_eq(&current, page))
 }
 
@@ -177,15 +222,21 @@ fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let selected = page.state.borrow().selected;
     app.window().global::<BrowseData>().set_selected(selected as i32);
     if selected == RECENT {
-        recent::opened(app, &page.recent);
+        if let Some(recent) = page.recent() {
+            recent::opened(app, &recent);
+        }
         return;
     }
+    let source = match page.recent() {
+        Some(_) => Source::Library(selected),
+        None => category_source(page, selected),
+    };
     let grid = page
         .state
         .borrow_mut()
         .grids
         .entry(selected)
-        .or_insert_with(|| SeriesPage::new(app, selected))
+        .or_insert_with(|| SeriesPage::new(app, source))
         .clone();
     series::opened(app, &grid);
     show_filter(app, page);
@@ -194,38 +245,83 @@ fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
 fn hide_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
     match page.grid() {
         Some(grid) => series::closed(app, &grid),
-        None => recent::closed(&page.recent),
-    }
-}
-
-/// One tab per library, by name. The tab of a library that is gone gives way to the recent one.
-fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
-    let Some(mut libraries) = app.store().libraries() else {
-        return;
-    };
-    libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
-    let ids: HashSet<i64> = libraries.iter().map(|library| library.id).collect();
-    let selected = page.state.borrow().selected;
-    if selected != RECENT && !ids.contains(&selected) {
-        if is_current(app, page) {
-            select(app, page, RECENT);
-        } else {
-            page.state.borrow_mut().selected = RECENT;
+        None => {
+            if let Some(recent) = page.recent() {
+                recent::closed(&recent);
+            }
         }
     }
-    let mut state = page.state.borrow_mut();
-    state.grids.retain(|id, _| ids.contains(id));
-    let tabs = libraries
-        .iter()
-        .map(|library| BrowseTab {
-            id: library.id as i32,
-            name: library.name.as_str().into(),
-        })
-        .collect();
-    patch(&state.tabs, tabs, |tab| tab.id);
 }
 
-fn set_status(app: &Rc<App>, page: &Rc<BrowsePage>, status: String) {
+/// The series of this category, as last loaded.
+fn category_source(page: &BrowsePage, id: i64) -> Source {
+    let ids = page.with_categories(|categories| {
+        categories
+            .list
+            .iter()
+            .flatten()
+            .find(|category| category.id == id)
+            .map(|category| category.serie_ids.iter().copied().collect())
+    });
+    Source::Category(ids.flatten().unwrap_or_default())
+}
+
+/// One tab per library, by name, or per category, in the user's order. The tab of a library that is gone gives way
+/// to the recent one, that of a category to the first one.
+pub fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
+    let tabs: Vec<(i64, String)> = match &page.kind {
+        Kind::Home(_) => {
+            let Some(mut libraries) = app.store().libraries() else {
+                return;
+            };
+            libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+            libraries
+                .into_iter()
+                .map(|library| (library.id, library.name.clone()))
+                .collect()
+        }
+        Kind::Categories(categories) => {
+            let categories = categories.borrow();
+            let Some(list) = &categories.list else { return };
+            list.iter()
+                .map(|category| (category.id, category.name.clone()))
+                .collect()
+        }
+    };
+    let ids: HashSet<i64> = tabs.iter().map(|(id, _)| *id).collect();
+    let grids: Vec<(i64, Rc<SeriesPage>)> = {
+        let mut state = page.state.borrow_mut();
+        state.grids.retain(|id, _| ids.contains(id));
+        state.grids.iter().map(|(id, grid)| (*id, grid.clone())).collect()
+    };
+    if page.recent().is_none() {
+        for (id, grid) in grids {
+            series::set_source(app, &grid, category_source(page, id));
+        }
+    }
+    let selected = page.state.borrow().selected;
+    let fallback = match page.recent() {
+        Some(_) => RECENT,
+        None => tabs.first().map_or(RECENT, |(id, _)| *id),
+    };
+    if selected != fallback && !ids.contains(&selected) {
+        if is_current(app, page) {
+            select(app, page, fallback);
+        } else {
+            page.state.borrow_mut().selected = fallback;
+        }
+    }
+    let tabs = tabs
+        .iter()
+        .map(|(id, name)| BrowseTab {
+            id: *id as i32,
+            name: name.as_str().into(),
+        })
+        .collect();
+    patch(&page.state.borrow().tabs, tabs, |tab| tab.id);
+}
+
+pub fn set_status(app: &Rc<App>, page: &Rc<BrowsePage>, status: String) {
     if is_current(app, page) {
         app.window().global::<BrowseData>().set_status(status.as_str().into());
     }
@@ -324,12 +420,15 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
         Change::Resync if is_current(app, page) => {
             app.store().ensure_catalogs(app);
             app.store().ensure_series(app);
+            if page.recent().is_none() {
+                categories::reload(app);
+            }
         }
-        Change::Catalog(Domain::Libraries) => {
+        Change::Catalog(Domain::Libraries) if page.recent().is_some() => {
             set_status(app, page, String::new());
             sync_tabs(app, page);
         }
-        Change::CatalogFailed(Domain::Libraries, key) => set_status(app, page, key.clone()),
+        Change::CatalogFailed(Domain::Libraries, key) if page.recent().is_some() => set_status(app, page, key.clone()),
         Change::Catalog(domain @ (Domain::Tags | Domain::Persons)) => {
             // A tag or person that is gone no longer filters.
             let kept: Option<HashSet<i64>> = match domain {

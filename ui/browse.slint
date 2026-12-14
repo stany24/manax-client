@@ -1,42 +1,80 @@
 import { BrowseData } from "browse-data.slint";
+import { CategoriesData } from "categories.slint";
 import { FilterBar } from "filter.slint";
 import { RecentView } from "recent.slint";
 import { SeriesView } from "series.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
 import { CardMetrics, SerieRow } from "types.slint";
+import { InkButton } from "ink.slint";
 
 component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
+    // A category's tab, with its actions in a context menu.
+    in property <bool> editable;
+    in property <bool> first;
+    in property <bool> last;
+    in property <int> id;
     callback clicked();
 
     height: 56px;
     width: label.preferred-width;
 
-    label := Text {
-        y: parent.height - self.height - 14px;
-        text: root.text;
-        color: root.selected || touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
-        font-size: Theme.font-size-large;
-        font-weight: root.selected ? 600 : 400;
-    }
+    ContextMenuArea {
+        enabled: root.editable;
 
-    if root.selected: Rectangle {
-        y: parent.height - self.height;
-        height: 2px;
-        background: Theme.colors.accent;
-    }
+        Menu {
+            MenuItem {
+                title: @tr("Rename");
+                activated => {
+                    CategoriesData.rename(root.id);
+                }
+            }
+            if !root.first: MenuItem {
+                title: @tr("Move left");
+                activated => {
+                    CategoriesData.move(root.id, -1);
+                }
+            }
+            if !root.last: MenuItem {
+                title: @tr("Move right");
+                activated => {
+                    CategoriesData.move(root.id, 1);
+                }
+            }
+            MenuItem {
+                title: @tr("Delete");
+                activated => {
+                    CategoriesData.delete(root.id);
+                }
+            }
+        }
 
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
+        label := Text {
+            y: parent.height - self.height - 14px;
+            text: root.text;
+            color: root.selected || touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+            font-size: Theme.font-size-large;
+            font-weight: root.selected ? 600 : 400;
+        }
+
+        if root.selected: Rectangle {
+            y: parent.height - self.height;
+            height: 2px;
+            background: Theme.colors.accent;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
         }
     }
 }
 
-/// The recent tab and one tab per library.
+/// The recent tab and one tab per library, or one tab per category.
 export component BrowseView inherits Rectangle {
     in property <[SerieRow]> rows;
     // A key of `Texts`, about the series of the library shown.
@@ -58,26 +96,45 @@ export component BrowseView inherits Rectangle {
     }
 
     VerticalLayout {
-        Flickable {
+        HorizontalLayout {
             height: 56px;
-            HorizontalLayout {
-                alignment: start;
-                padding-left: Theme.page-padding;
-                padding-right: Theme.page-padding;
-                spacing: 28px;
-                Tab {
-                    text: @tr("Home");
-                    selected: BrowseData.selected == 0;
-                    clicked => {
-                        BrowseData.select-tab(0);
+            Flickable {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    alignment: start;
+                    padding-left: Theme.page-padding;
+                    padding-right: Theme.page-padding;
+                    spacing: 28px;
+                    if BrowseData.home: Tab {
+                        text: @tr("Home");
+                        selected: BrowseData.selected == 0;
+                        clicked => {
+                            BrowseData.select-tab(0);
+                        }
+                    }
+
+                    for tab[index] in BrowseData.tabs: Tab {
+                        text: tab.name;
+                        selected: BrowseData.selected == tab.id;
+                        editable: !BrowseData.home && CategoriesData.can-write;
+                        first: index == 0;
+                        last: index == BrowseData.tabs.length - 1;
+                        id: tab.id;
+                        clicked => {
+                            BrowseData.select-tab(tab.id);
+                        }
                     }
                 }
+            }
 
-                for tab in BrowseData.tabs: Tab {
-                    text: tab.name;
-                    selected: BrowseData.selected == tab.id;
+            if !BrowseData.home && CategoriesData.can-write: VerticalLayout {
+                alignment: center;
+                padding-right: Theme.page-padding;
+                InkButton {
+                    text: @tr("New category");
+                    primary: true;
                     clicked => {
-                        BrowseData.select-tab(tab.id);
+                        CategoriesData.create(@tr("New category"));
                     }
                 }
             }
@@ -98,7 +155,7 @@ export component BrowseView inherits Rectangle {
             property <bool> filtered: self.library && root.status == "";
 
             RecentView {
-                visible: !body.library;
+                visible: !body.library && BrowseData.home;
                 open-serie(id) => {
                     root.open-serie(id);
                 }

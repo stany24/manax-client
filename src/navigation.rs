@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
-use crate::categories::CategoriesPage;
 use crate::issues::IssuesPage;
 use crate::person::PersonPage;
 use crate::persons::PersonsPage;
@@ -19,8 +18,8 @@ use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, account, browse, categories, issues, person, persons, popup, ranks, reader, serie_page,
-    server_settings, stats, tags, upload, users,
+    Screen, Section, account, browse, issues, person, persons, popup, ranks, reader, serie_page, server_settings,
+    stats, tags, upload, users,
 };
 
 #[derive(Clone)]
@@ -31,7 +30,8 @@ pub enum Page {
     Reader(Rc<ReaderPage>),
     Tags(Rc<TagsPage>),
     Ranks(Rc<RanksPage>),
-    Categories(Rc<CategoriesPage>),
+    /// The browse page with one tab per category of the user.
+    Categories(Rc<BrowsePage>),
     UserStats(Rc<UserStatsPage>),
     ServerStats(Rc<ServerStatsPage>),
     Issues(Rc<IssuesPage>),
@@ -52,7 +52,7 @@ impl Page {
             Page::Reader(_) => Screen::Reader,
             Page::Tags(_) => Screen::Tags,
             Page::Ranks(_) => Screen::Ranks,
-            Page::Categories(_) => Screen::Categories,
+            Page::Categories(_) => Screen::Browse,
             Page::UserStats(_) => Screen::UserStats,
             Page::ServerStats(_) => Screen::ServerStats,
             Page::Issues(_) => Screen::Issues,
@@ -92,7 +92,7 @@ impl Page {
             Page::Reader(page) => reader::opened(app, page),
             Page::Tags(page) => tags::opened(app, page),
             Page::Ranks(page) => ranks::opened(app, page),
-            Page::Categories(page) => categories::opened(app, page),
+            Page::Categories(page) => browse::opened(app, page),
             Page::UserStats(page) => stats::user_opened(app, page),
             Page::ServerStats(page) => stats::server_opened(app, page),
             Page::Issues(page) => issues::opened(app, page),
@@ -116,7 +116,7 @@ impl Page {
             Page::Reader(page) => reader::closed(app, page),
             Page::Tags(page) => tags::closed(app, page),
             Page::Ranks(page) => ranks::closed(app, page),
-            Page::Categories(page) => categories::closed(app, page),
+            Page::Categories(page) => browse::closed(app, page),
             Page::UserStats(page) => stats::user_closed(page),
             Page::ServerStats(page) => stats::server_closed(page),
             Page::Issues(page) => issues::closed(app, page),
@@ -191,12 +191,12 @@ impl App {
 
     pub fn current_browse(&self) -> Option<Rc<BrowsePage>> {
         match self.current_page() {
-            Some(Page::Browse(page)) => Some(page),
+            Some(Page::Browse(page) | Page::Categories(page)) => Some(page),
             _ => None,
         }
     }
 
-    /// The grid on screen: the one of the library tab shown.
+    /// The grid on screen: the one of the library or category tab shown.
     pub fn current_series(&self) -> Option<Rc<SeriesPage>> {
         self.current_browse().and_then(|page| page.grid())
     }
@@ -218,13 +218,6 @@ impl App {
     pub fn current_issues(&self) -> Option<Rc<IssuesPage>> {
         match self.current_page() {
             Some(Page::Issues(page)) => Some(page),
-            _ => None,
-        }
-    }
-
-    pub fn current_categories(&self) -> Option<Rc<CategoriesPage>> {
-        match self.current_page() {
-            Some(Page::Categories(page)) => Some(page),
             _ => None,
         }
     }

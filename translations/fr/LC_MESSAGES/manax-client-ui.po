@@ -1835,8 +1835,11 @@ msgstr "Que deviennent les séries classées ainsi, par n'importe quel utilisate
 msgid "You have no categories yet."
 msgstr "Vous n'avez pas encore de catégories."
 
-msgid "{} series"
-msgstr "{} séries"
+msgid "Move left"
+msgstr "Déplacer à gauche"
+
+msgid "Move right"
+msgstr "Déplacer à droite"
 
 msgid "Confirm the password"
 msgstr "Confirmer le mot de passe"
