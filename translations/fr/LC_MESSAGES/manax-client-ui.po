@@ -1980,3 +1980,180 @@ msgstr "Replier {}"
 
 msgid "Expand {}"
 msgstr "Déplier {}"
+
+msgid "A category"
+msgstr "Une catégorie"
+
+msgid "A library"
+msgstr "Une bibliothèque"
+
+msgid "A plugin is a file describing where a source's metadata is read, not code: it only reaches the hosts it lists, over HTTPS."
+msgstr "Un plugin est un fichier qui décrit où lire les métadonnées d'une source, pas du code : il n'atteint que les hôtes qu'il liste, en HTTPS."
+
+msgid "Add the plugin {}?"
+msgstr "Ajouter le plugin {} ?"
+
+msgid "Always ask"
+msgstr "Toujours demander"
+
+msgid "Another source plugin has this key"
+msgstr "Un autre plugin de source a cette clé"
+
+msgid "Ask when unsure"
+msgstr "Demander en cas de doute"
+
+msgid "Automatic only"
+msgstr "Automatique seulement"
+
+msgid "Confirm deletion"
+msgstr "Confirmer la suppression"
+
+msgid "Create missing tags, persons and roles"
+msgstr "Créer les tags, personnes et rôles manquants"
+
+msgid "Description and poster of the persons"
+msgstr "Description et affiche des personnes"
+
+msgid "Fields"
+msgstr "Champs"
+
+msgid "Fill empty fields"
+msgstr "Remplir les champs vides"
+
+msgid "Filter series"
+msgstr "Filtrer les séries"
+
+msgid "Import"
+msgstr "Importation"
+
+msgid "Import a plugin…"
+msgstr "Importer un plugin…"
+
+msgid "Import failed."
+msgstr "L'importation a échoué."
+
+msgid "Import finished."
+msgstr "Importation terminée."
+
+msgid "Importing"
+msgstr "Importation en cours"
+
+msgid "Invalid source entry"
+msgstr "Entrée de source invalide"
+
+msgid "Invalid source plugin"
+msgstr "Plugin de source invalide"
+
+msgid "It will reach {}"
+msgstr "Il atteindra {}"
+
+msgid "Matching"
+msgstr "Correspondance"
+
+msgid "Merge lists"
+msgstr "Fusionner les listes"
+
+msgid "No series to import."
+msgstr "Aucune série à importer."
+
+msgid "No source plugins yet."
+msgstr "Aucun plugin de source pour l'instant."
+
+msgid "No sure match found"
+msgstr "Aucune correspondance sûre trouvée"
+
+msgid "Nothing found: search another title, or skip this serie."
+msgstr "Rien trouvé : cherchez un autre titre, ou passez cette série."
+
+msgid "Persons"
+msgstr "Personnes"
+
+msgid "Picked by hand"
+msgstr "Choisies à la main"
+
+msgid "Reaches {}"
+msgstr "Atteint {}"
+
+msgid "Replace the plugin {}?"
+msgstr "Remplacer le plugin {} ?"
+
+msgid "Reuse the matches of earlier imports"
+msgstr "Réutiliser les correspondances des importations précédentes"
+
+msgid "Search"
+msgstr "Rechercher"
+
+msgid "Select at least one field."
+msgstr "Sélectionnez au moins un champ."
+
+msgid "Select shown"
+msgstr "Sélectionner les séries affichées"
+
+msgid "Source"
+msgstr "Source"
+
+msgid "Source plugin added."
+msgstr "Plugin de source ajouté."
+
+msgid "Source plugin deleted."
+msgstr "Plugin de source supprimé."
+
+msgid "Source plugin does not exist"
+msgstr "Le plugin de source n'existe pas"
+
+msgid "Source plugin replaced."
+msgstr "Plugin de source remplacé."
+
+msgid "Source plugins"
+msgstr "Plugins de source"
+
+msgid "Sources"
+msgstr "Sources"
+
+msgid "The import keeps running when you leave this page."
+msgstr "L'importation continue quand vous quittez cette page."
+
+msgid "The source cannot be reached"
+msgstr "La source est injoignable"
+
+msgid "The source gave an address outside the hosts of its plugin"
+msgstr "La source a donné une adresse hors des hôtes de son plugin"
+
+msgid "The source refused the request"
+msgstr "La source a refusé la requête"
+
+msgid "The source's answer cannot be read"
+msgstr "La réponse de la source est illisible"
+
+msgid "The source's answer is too large"
+msgstr "La réponse de la source est trop grande"
+
+msgid "This file is not a valid source plugin"
+msgstr "Ce fichier n'est pas un plugin de source valide"
+
+msgid "Unselect shown"
+msgstr "Désélectionner les séries affichées"
+
+msgid "Use"
+msgstr "Utiliser"
+
+msgid "Values already set"
+msgstr "Valeurs déjà définies"
+
+msgid "Which entry is {}?"
+msgstr "Quelle entrée est {} ?"
+
+msgid "{} (version {})"
+msgstr "{} (version {})"
+
+msgid "{} more: filter to see them"
+msgstr "{} de plus : filtrez pour les voir"
+
+msgid "{} selected"
+msgstr "{} sélectionnées"
+
+msgid "{} updated, {} unchanged, {} without a sure match, {} skipped, {} failed"
+msgstr "{} mises à jour, {} inchangées, {} sans correspondance sûre, {} passées, {} en échec"
+
+msgid "{}: {}"
+msgstr "{} : {}"

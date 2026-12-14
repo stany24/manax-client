@@ -441,3 +441,49 @@ export struct NamedFolder {
     name: string,
     path: string,
 }
+
+export struct SourcePluginRow {
+    id: int,
+    name: string,
+    version: int,
+    description: string,
+    // The hosts it may reach, joined.
+    hosts: string,
+    // Asked to delete once: the next click deletes.
+    confirm-delete: bool,
+}
+
+export struct SourceSerieRow {
+    id: int,
+    title: string,
+    selected: bool,
+}
+
+export struct SourceCandidateRow {
+    id: string,
+    title: string,
+    // Alternative titles and year, joined.
+    details: string,
+}
+
+export struct SourceResultRow {
+    title: string,
+    // `NotFound`, `Skipped` or `Failed`.
+    outcome: string,
+    // A key of `Texts`, for `Failed`.
+    error: string,
+}
+
+// The fields a source plugin can import.
+export struct SourceFields {
+    description: bool,
+    status: bool,
+    alternative-titles: bool,
+    tags: bool,
+    persons: bool,
+    person-details: bool,
+    poster: bool,
+    banner: bool,
+    relations: bool,
+    similar: bool,
+}

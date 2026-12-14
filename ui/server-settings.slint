@@ -5,13 +5,15 @@ import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 import { FeatureList } from "features.slint";
 import { MigrationTab } from "migration.slint";
+import { SourcesTab } from "sources.slint";
 
 /// What the server settings page shows, filled by `src/server_settings.rs`.
 export global ServerSettingsData {
-    // 0 general, 1 storage, 2 issue detection, 3 Komga migration.
+    // 0 general, 1 storage, 2 issue detection, 3 Komga migration, 4 sources.
     in-out property <int> tab;
     in property <bool> show-issues;
     in property <bool> show-migration;
+    in property <bool> show-sources;
 
     in property <bool> show-features;
     in property <bool> can-write-features;
@@ -197,6 +199,14 @@ export component ServerSettingsView inherits Rectangle {
                     ServerSettingsData.tab = 3;
                 }
             }
+
+            if ServerSettingsData.show-sources: InkTab {
+                text: @tr("Sources");
+                selected: ServerSettingsData.tab == 4;
+                clicked => {
+                    ServerSettingsData.tab = 4;
+                }
+            }
         }
 
         scroll := ScrollView {
@@ -240,7 +250,9 @@ export component ServerSettingsView inherits Rectangle {
 
                         if ServerSettingsData.tab == 3 && ServerSettingsData.show-migration: MigrationTab { }
 
-                        if ServerSettingsData.tab != 0 && ServerSettingsData.tab != 3 && ServerSettingsData.status != "": Status {
+                        if ServerSettingsData.tab == 4 && ServerSettingsData.show-sources: SourcesTab { }
+
+                        if (ServerSettingsData.tab == 1 || ServerSettingsData.tab == 2) && ServerSettingsData.status != "": Status {
                             key: ServerSettingsData.status;
                         }
 

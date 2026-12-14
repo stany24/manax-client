@@ -9,6 +9,8 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 use tokio::sync::Mutex;
 
+use crate::web;
+
 const BASE_URL: &str = "https://api.mangaupdates.com/v1";
 /// The least time between two requests to the API.
 const MIN_INTERVAL: Duration = Duration::from_secs(3);
@@ -95,6 +97,7 @@ async fn throttle() {
     static LAST: Mutex<Option<Instant>> = Mutex::const_new(None);
     let mut last = LAST.lock().await;
     tokio::time::sleep(delay(last.map(|last| last.elapsed()))).await;
+    web::turn().await;
     *last = Some(Instant::now());
 }
 
@@ -116,6 +119,7 @@ pub async fn author(id: i64) -> Result<Author, reqwest::Error> {
 }
 
 pub async fn image(url: &str) -> Result<Vec<u8>, reqwest::Error> {
+    web::turn().await;
     let response = client().get(url).send().await?.error_for_status()?;
     Ok(response.bytes().await?.to_vec())
 }

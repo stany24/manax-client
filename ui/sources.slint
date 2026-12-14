@@ -1,0 +1,568 @@
+import { SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow } from "types.slint";
+import { Texts } from "texts.slint";
+import { InkButton, InkCard, InkCheckBox, InkChoice, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkText } from "ink.slint";
+import { Theme } from "theme.slint";
+
+/// What the sources tab of the server settings shows, filled by `src/sources.rs`. Lives as long as the window: an
+/// import keeps running when the tab is left.
+export global SourcesData {
+    in property <[SourcePluginRow]> plugins;
+    // A key of `Texts`, empty once listed.
+    in property <string> plugins-status;
+
+    // A plugin file read, waiting to be confirmed.
+    in property <bool> pending;
+    in property <string> pending-name;
+    in property <string> pending-description;
+    in property <string> pending-hosts;
+    in property <bool> pending-replaces;
+    // Why a file was refused: a key of `Texts` and the detail of the file.
+    in property <string> file-error;
+    in property <string> file-error-detail;
+
+    in property <[string]> plugin-names;
+    in-out property <int> plugin-index;
+    // What the plugin picked can import: the other fields are offered unticked and disabled.
+    in property <SourceFields> supported;
+    // 0 all series, 1 a library, 2 a category, 3 picked by hand.
+    in-out property <int> scope;
+    in property <[string]> library-names;
+    in-out property <int> library-index;
+    in property <[string]> category-names;
+    in-out property <int> category-index;
+    // The series shown for picking, filtered; at most `MAX_SHOWN` of `series-matching`.
+    in property <[SourceSerieRow]> series;
+    in property <int> series-matching;
+    in property <int> picked-count;
+    in-out property <string> serie-filter;
+
+    in-out property <bool> description: true;
+    in-out property <bool> status: true;
+    in-out property <bool> alternative-titles: true;
+    in-out property <bool> tags: true;
+    in-out property <bool> persons: true;
+    in-out property <bool> poster: true;
+    in-out property <bool> banner: true;
+    in-out property <bool> relations: true;
+    in-out property <bool> similar: true;
+    in-out property <bool> person-details: true;
+    // 0 ask when unsure, 1 always ask, 2 automatic only.
+    in-out property <int> matching;
+    in-out property <bool> reuse-links: true;
+    // 0 fill empty fields, 1 merge lists, 2 replace.
+    in-out property <int> overwrite;
+    in-out property <bool> create-missing: true;
+
+    // A key of `Texts`, empty for none.
+    in property <string> run-status;
+    in property <bool> running;
+    in property <bool> started;
+    in property <int> done;
+    in property <int> total;
+    in property <int> updated;
+    in property <int> unchanged;
+    in property <int> not-found;
+    in property <int> skipped;
+    in property <int> failed;
+    in property <[SourceResultRow]> results;
+
+    in property <bool> asking;
+    in property <string> question-title;
+    in-out property <string> question-query;
+    in property <[SourceCandidateRow]> candidates;
+    // A key of `Texts`, empty when the search did not fail.
+    in property <string> question-error;
+
+    callback import-file();
+    callback confirm-import();
+    callback cancel-import();
+    callback delete-plugin(int);
+    callback plugin-selected();
+    callback filter-series(string);
+    callback toggle-serie(int, bool);
+    callback select-shown(bool);
+    callback start();
+    callback cancel();
+    callback use-candidate(string);
+    callback search(string);
+    callback skip();
+}
+
+/// A label with its control under it, on the left as the other options.
+component Line inherits VerticalLayout {
+    in property <string> label;
+
+    spacing: Theme.spacing;
+    InkText {
+        text: root.label;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        @children
+    }
+}
+
+component Choices inherits HorizontalLayout {
+    in property <[string]> names;
+    in-out property <int> value;
+    in property <bool> enabled: true;
+
+    spacing: 6px;
+    alignment: start;
+    for name[index] in root.names: InkChoice {
+        text: name;
+        selected: root.value == index;
+        clicked => {
+            if root.enabled {
+                root.value = index;
+            }
+        }
+    }
+}
+
+/// A field to import; one the plugin cannot read shows unticked, the choice kept for the other plugins.
+component Field inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> running;
+    in property <bool> supported;
+    in-out property <bool> checked;
+
+    if root.supported: InkCheckBox {
+        text: root.text;
+        enabled: !root.running;
+        checked <=> root.checked;
+    }
+    if !root.supported: InkCheckBox {
+        text: root.text;
+        enabled: false;
+        checked: false;
+    }
+}
+
+export component SourcesTab inherits VerticalLayout {
+    property <bool> idle: !SourcesData.running;
+
+    pure function outcome-text(row: SourceResultRow) -> string {
+        if row.outcome == "NotFound" { return @tr("No sure match found"); }
+        if row.outcome == "Skipped" { return @tr("upload status" => "Skipped"); }
+        return Texts.text(row.error);
+    }
+
+    spacing: 12px;
+
+    InkCard {
+        title: @tr("Source plugins");
+        description: @tr("A plugin is a file describing where a source's metadata is read, not code: it only reaches the hosts it lists, over HTTPS.");
+        action: root.idle ? @tr("Import a plugin…") : "";
+        act => {
+            SourcesData.import-file();
+        }
+        if SourcesData.plugins-status != "": InkMuted {
+            text: Texts.text(SourcesData.plugins-status);
+            wrap: word-wrap;
+        }
+        for plugin in SourcesData.plugins: InkRow {
+            min-height: 49px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                InkText {
+                    text: @tr("{} (version {})", plugin.name, plugin.version);
+                    wrap: word-wrap;
+                }
+
+                if plugin.description != "": InkMuted {
+                    text: plugin.description;
+                    wrap: word-wrap;
+                }
+                InkMuted {
+                    text: @tr("Reaches {}", plugin.hosts);
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.idle: InkRowButton {
+                text: plugin.confirm-delete ? @tr("Confirm deletion") : @tr("Delete");
+                clicked => {
+                    SourcesData.delete-plugin(plugin.id);
+                }
+            }
+        }
+        if SourcesData.file-error != "": InkError {
+            text: SourcesData.file-error-detail == "" ? Texts.text(SourcesData.file-error) : @tr("{}: {}", Texts.text(SourcesData.file-error), SourcesData.file-error-detail);
+            wrap: word-wrap;
+        }
+        if SourcesData.pending: VerticalLayout {
+            spacing: Theme.spacing;
+            InkText {
+                text: SourcesData.pending-replaces ? @tr("Replace the plugin {}?", SourcesData.pending-name) : @tr("Add the plugin {}?", SourcesData.pending-name);
+                wrap: word-wrap;
+            }
+
+            if SourcesData.pending-description != "": InkMuted {
+                text: SourcesData.pending-description;
+                wrap: word-wrap;
+            }
+            InkMuted {
+                text: @tr("It will reach {}", SourcesData.pending-hosts);
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                InkButton {
+                    text: @tr("Cancel");
+                    clicked => {
+                        SourcesData.cancel-import();
+                    }
+                }
+
+                InkButton {
+                    text: SourcesData.pending-replaces ? @tr("Replace") : @tr("Add");
+                    primary: true;
+                    clicked => {
+                        SourcesData.confirm-import();
+                    }
+                }
+            }
+        }
+    }
+
+    if SourcesData.plugin-names.length > 0: InkCard {
+        title: @tr("Import");
+        description: @tr("The import keeps running when you leave this page.");
+
+        Line {
+            label: @tr("Source");
+            InkComboBox {
+                width: 240px;
+                label: @tr("Source");
+                model: SourcesData.plugin-names;
+                current-index <=> SourcesData.plugin-index;
+                enabled: root.idle;
+                selected => {
+                    SourcesData.plugin-selected();
+                }
+            }
+        }
+
+        InkText {
+            text: @tr("Series");
+        }
+
+        Choices {
+            names: [@tr("All"), @tr("A library"), @tr("A category"), @tr("Picked by hand")];
+            value <=> SourcesData.scope;
+            enabled: root.idle;
+        }
+
+        if SourcesData.scope == 1: Line {
+            label: @tr("Library");
+            InkComboBox {
+                width: 240px;
+                label: @tr("Library");
+                model: SourcesData.library-names;
+                current-index <=> SourcesData.library-index;
+                enabled: root.idle;
+            }
+        }
+        if SourcesData.scope == 2: Line {
+            label: @tr("Category");
+            InkComboBox {
+                width: 240px;
+                label: @tr("Category");
+                model: SourcesData.category-names;
+                current-index <=> SourcesData.category-index;
+                enabled: root.idle;
+            }
+        }
+        if SourcesData.scope == 3: VerticalLayout {
+            spacing: Theme.spacing;
+            init => {
+                SourcesData.filter-series(SourcesData.serie-filter);
+            }
+            InkField {
+                label: @tr("Filter series");
+                placeholder: @tr("Filter series");
+                text <=> SourcesData.serie-filter;
+                edited(text) => {
+                    SourcesData.filter-series(text);
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                InkButton {
+                    text: @tr("Select shown");
+                    enabled: root.idle;
+                    clicked => {
+                        SourcesData.select-shown(true);
+                    }
+                }
+
+                InkButton {
+                    text: @tr("Unselect shown");
+                    enabled: root.idle;
+                    clicked => {
+                        SourcesData.select-shown(false);
+                    }
+                }
+
+                InkMuted {
+                    text: @tr("{} selected", SourcesData.picked-count);
+                    vertical-alignment: center;
+                }
+            }
+
+            for serie in SourcesData.series: InkCheckBox {
+                text: serie.title;
+                checked: serie.selected;
+                enabled: root.idle;
+                toggled => {
+                    SourcesData.toggle-serie(serie.id, self.checked);
+                }
+            }
+            if SourcesData.series-matching > SourcesData.series.length: InkMuted {
+                text: @tr("{} more: filter to see them", SourcesData.series-matching - SourcesData.series.length);
+            }
+        }
+
+        InkText {
+            text: @tr("Fields");
+        }
+
+        Field {
+            text: @tr("Description");
+            running: SourcesData.running;
+            supported: SourcesData.supported.description;
+            checked <=> SourcesData.description;
+        }
+
+        Field {
+            text: @tr("Status");
+            running: SourcesData.running;
+            supported: SourcesData.supported.status;
+            checked <=> SourcesData.status;
+        }
+
+        Field {
+            text: @tr("Alternative titles");
+            running: SourcesData.running;
+            supported: SourcesData.supported.alternative-titles;
+            checked <=> SourcesData.alternative-titles;
+        }
+
+        Field {
+            text: @tr("Tags");
+            running: SourcesData.running;
+            supported: SourcesData.supported.tags;
+            checked <=> SourcesData.tags;
+        }
+
+        Field {
+            text: @tr("Persons");
+            running: SourcesData.running;
+            supported: SourcesData.supported.persons;
+            checked <=> SourcesData.persons;
+        }
+
+        Field {
+            text: @tr("Description and poster of the persons");
+            running: SourcesData.running;
+            supported: SourcesData.supported.person-details;
+            checked <=> SourcesData.person-details;
+        }
+
+        Field {
+            text: @tr("Poster");
+            running: SourcesData.running;
+            supported: SourcesData.supported.poster;
+            checked <=> SourcesData.poster;
+        }
+
+        Field {
+            text: @tr("Banner");
+            running: SourcesData.running;
+            supported: SourcesData.supported.banner;
+            checked <=> SourcesData.banner;
+        }
+
+        Field {
+            text: @tr("Related series");
+            running: SourcesData.running;
+            supported: SourcesData.supported.relations;
+            checked <=> SourcesData.relations;
+        }
+
+        Field {
+            text: @tr("Similar series");
+            running: SourcesData.running;
+            supported: SourcesData.supported.similar;
+            checked <=> SourcesData.similar;
+        }
+
+        InkText {
+            text: @tr("Matching");
+        }
+
+        Choices {
+            names: [@tr("Ask when unsure"), @tr("Always ask"), @tr("Automatic only")];
+            value <=> SourcesData.matching;
+            enabled: root.idle;
+        }
+
+        InkCheckBox {
+            text: @tr("Reuse the matches of earlier imports");
+            checked <=> SourcesData.reuse-links;
+            enabled: root.idle;
+        }
+
+        InkText {
+            text: @tr("Values already set");
+        }
+
+        Choices {
+            names: [@tr("Fill empty fields"), @tr("Merge lists"), @tr("Replace")];
+            value <=> SourcesData.overwrite;
+            enabled: root.idle;
+        }
+
+        InkCheckBox {
+            text: @tr("Create missing tags, persons and roles");
+            checked <=> SourcesData.create-missing;
+            enabled: root.idle;
+        }
+
+        if SourcesData.run-status != "": InkError {
+            text: Texts.text(SourcesData.run-status);
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            if SourcesData.running: InkButton {
+                text: @tr("Cancel");
+                clicked => {
+                    SourcesData.cancel();
+                }
+            }
+            InkButton {
+                text: @tr("Start");
+                primary: true;
+                enabled: root.idle;
+                clicked => {
+                    SourcesData.start();
+                }
+            }
+        }
+    }
+
+    if SourcesData.asking: InkCard {
+        title: @tr("Which entry is {}?", SourcesData.question-title);
+        HorizontalLayout {
+            spacing: 8px;
+            InkField {
+                label: @tr("Search");
+                text <=> SourcesData.question-query;
+                horizontal-stretch: 1;
+                accepted(text) => {
+                    SourcesData.search(text);
+                }
+            }
+
+            InkButton {
+                text: @tr("Search");
+                clicked => {
+                    SourcesData.search(SourcesData.question-query);
+                }
+            }
+        }
+
+        if SourcesData.question-error != "": InkError {
+            text: Texts.text(SourcesData.question-error);
+            wrap: word-wrap;
+        }
+        if SourcesData.question-error == "" && SourcesData.candidates.length == 0: InkMuted {
+            text: @tr("Nothing found: search another title, or skip this serie.");
+            wrap: word-wrap;
+        }
+        for candidate in SourcesData.candidates: InkRow {
+            min-height: 49px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                InkText {
+                    text: candidate.title;
+                    wrap: word-wrap;
+                }
+
+                if candidate.details != "": InkMuted {
+                    text: candidate.details;
+                    wrap: word-wrap;
+                }
+            }
+
+            InkRowButton {
+                text: @tr("Use");
+                clicked => {
+                    SourcesData.use-candidate(candidate.id);
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            InkButton {
+                text: @tr("Skip");
+                clicked => {
+                    SourcesData.skip();
+                }
+            }
+        }
+    }
+
+    if SourcesData.started: InkCard {
+        title: @tr("Progress");
+        HorizontalLayout {
+            spacing: 12px;
+            InkText {
+                text: SourcesData.running ? @tr("Importing") : @tr("Done");
+                horizontal-stretch: 1;
+            }
+
+            InkText {
+                text: "\{SourcesData.done} / \{SourcesData.total}";
+            }
+        }
+
+        InkProgress {
+            indeterminate: SourcesData.running && SourcesData.total == 0;
+            progress: SourcesData.total > 0 ? SourcesData.done / SourcesData.total : 0.0;
+        }
+
+        InkMuted {
+            text: @tr("{} updated, {} unchanged, {} without a sure match, {} skipped, {} failed", SourcesData.updated, SourcesData.unchanged, SourcesData.not-found, SourcesData.skipped, SourcesData.failed);
+            wrap: word-wrap;
+        }
+
+        for row in SourcesData.results: HorizontalLayout {
+            spacing: 12px;
+            InkText {
+                text: row.title;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+
+            InkMuted {
+                text: outcome-text(row);
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
