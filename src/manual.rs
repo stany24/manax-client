@@ -65,6 +65,9 @@ struct Image {
     stamp: Option<(SystemTime, u64)>,
 }
 
+/// A file as it was when its preview was decoded.
+type PreviewKey = (PathBuf, (SystemTime, u64));
+
 pub struct ManualState {
     series: RefCell<Vec<chapters::SerieFolder>>,
     serie_rows: Rc<VecModel<CleanupSerie>>,
@@ -81,6 +84,8 @@ pub struct ManualState {
     hovered: Cell<Option<usize>>,
     /// Tells the previews of a chapter left from those of the one shown.
     generation: Cell<u64>,
+    /// The previews of the chapter shown and of the ones before and after it, so going to those shows them at once.
+    previews: RefCell<HashMap<PreviewKey, slint::Image>>,
     /// A merge is running.
     busy: Cell<bool>,
     loaded: Cell<bool>,
@@ -109,6 +114,7 @@ impl ManualState {
             scroll: Cell::new(0.0),
             hovered: Cell::new(None),
             generation: Cell::new(0),
+            previews: RefCell::default(),
             busy: Cell::new(false),
             loaded: Cell::new(false),
         }
@@ -241,21 +247,15 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
         layout(app, page);
         return;
     };
+    let neighbours: Vec<PathBuf> = [false, true]
+        .into_iter()
+        .filter_map(|forward| neighbour(&state.series.borrow(), &chapter, forward))
+        .collect();
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {
-        let listed = compute(move || {
-            chapters::images(&chapter).map(|images| {
-                images
-                    .into_iter()
-                    .map(|path| {
-                        let size = pictures::dimensions(&path).unwrap_or((2, 3));
-                        let stamp = fs::metadata(&path)
-                            .ok()
-                            .and_then(|file| Some((file.modified().ok()?, file.len())));
-                        Image { path, size, stamp }
-                    })
-                    .collect::<Vec<_>>()
-            })
+        let listed = compute({
+            let chapter = chapter.clone();
+            move || list(&chapter)
         })
         .await;
         let state = &page.manual;
@@ -266,22 +266,20 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
             tracing::warn!(%error, "could not list a chapter");
             Vec::new()
         });
-        let mut shown: HashMap<_, _> = state
-            .images
-            .borrow()
-            .iter()
-            .zip(state.rows.iter())
-            .filter(|(_, row)| row.source.size().width > 0)
-            .filter_map(|(image, row)| Some(((image.path.clone(), image.stamp?), row.source)))
-            .collect();
+        // Only the previews of this chapter and its neighbours are kept.
+        state.previews.borrow_mut().retain(|(path, _), _| {
+            std::iter::once(&chapter)
+                .chain(&neighbours)
+                .any(|kept| path.parent() == Some(kept.as_path()))
+        });
         let mut missing = Vec::new();
         let rows: Vec<CleanupImage> = images
             .iter()
             .enumerate()
             .map(|(row, image)| {
-                let source = image.stamp.and_then(|stamp| shown.remove(&(image.path.clone(), stamp)));
+                let source = cached(state, image);
                 if source.is_none() {
-                    missing.push((row, image.path.clone()));
+                    missing.push((row, image.path.clone(), image.stamp));
                 }
                 CleanupImage {
                     name: chapters::name_of(&image.path).into(),
@@ -293,26 +291,88 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
         state.images.replace(images);
         state.rows.set_vec(rows);
         layout(&app, &page);
-        for (row, path) in missing {
+        for (row, path, stamp) in missing {
             let page = page.clone();
             App::spawn(async move {
-                let Ok(_permit) = page_permits().acquire_owned().await else {
+                let Some(source) = decode(&page, generation, path, stamp).await else {
                     return;
                 };
-                if page.manual.generation.get() != generation {
-                    return;
-                }
-                let decoded = compute(move || preview(&path, PREVIEW_WIDTH)).await;
-                if page.manual.generation.get() != generation {
-                    return;
-                }
-                if let (Ok(pixels), Some(mut shown)) = (decoded, page.manual.rows.row_data(row)) {
-                    shown.source = slint::Image::from_rgba8(pixels);
+                if let Some(mut shown) = page.manual.rows.row_data(row) {
+                    shown.source = source;
                     page.manual.rows.set_row_data(row, shown);
                 }
             });
         }
+        // Then the neighbours, after the chapter shown since the permits are taken in turn.
+        for neighbour in neighbours {
+            let page = page.clone();
+            App::spawn(async move {
+                let Ok(images) = compute(move || list(&neighbour)).await else {
+                    return;
+                };
+                for image in images {
+                    if page.manual.generation.get() != generation {
+                        return;
+                    }
+                    if cached(&page.manual, &image).is_some() {
+                        continue;
+                    }
+                    let page = page.clone();
+                    App::spawn(async move {
+                        decode(&page, generation, image.path, image.stamp).await;
+                    });
+                }
+            });
+        }
     });
+}
+
+/// The images of a chapter, with their sizes and stamps.
+fn list(chapter: &Path) -> std::io::Result<Vec<Image>> {
+    chapters::images(chapter).map(|images| {
+        images
+            .into_iter()
+            .map(|path| {
+                let size = pictures::dimensions(&path).unwrap_or((2, 3));
+                let stamp = fs::metadata(&path)
+                    .ok()
+                    .and_then(|file| Some((file.modified().ok()?, file.len())));
+                Image { path, size, stamp }
+            })
+            .collect()
+    })
+}
+
+/// The preview of this image if it was decoded and the file has not changed since.
+fn cached(state: &ManualState, image: &Image) -> Option<slint::Image> {
+    let key = (image.path.clone(), image.stamp?);
+    state.previews.borrow().get(&key).cloned()
+}
+
+/// Decodes a preview and keeps it, unless another chapter was selected meanwhile.
+async fn decode(
+    page: &Rc<UploadPage>,
+    generation: u64,
+    path: PathBuf,
+    stamp: Option<(SystemTime, u64)>,
+) -> Option<slint::Image> {
+    let _permit = page_permits().acquire_owned().await.ok()?;
+    if page.manual.generation.get() != generation {
+        return None;
+    }
+    let decoded = compute({
+        let path = path.clone();
+        move || preview(&path, PREVIEW_WIDTH)
+    })
+    .await;
+    if page.manual.generation.get() != generation {
+        return None;
+    }
+    let source = slint::Image::from_rgba8(decoded.ok()?);
+    if let Some(stamp) = stamp {
+        page.manual.previews.borrow_mut().insert((path, stamp), source.clone());
+    }
+    Some(source)
 }
 
 /// Where each image goes: a grid of equal columns, each row as high as its highest image, the others centered in it.
