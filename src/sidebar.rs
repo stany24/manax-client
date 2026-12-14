@@ -8,7 +8,6 @@ use manax_library::dto::permission::Permission;
 
 use crate::app::App;
 use crate::browse::BrowsePage;
-use crate::categories::CategoriesPage;
 use crate::issues::IssuesPage;
 use crate::navigation::Page;
 use crate::persons::PersonsPage;
@@ -48,7 +47,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::Persons => Page::Persons(PersonsPage::new(&app)),
             Section::Users => Page::Users(UsersPage::new(&app)),
             Section::Ranks => Page::Ranks(RanksPage::new(&app)),
-            Section::Categories => Page::Categories(CategoriesPage::new(&app)),
+            Section::Categories => Page::Categories(BrowsePage::categories(&app)),
             Section::UserStats => Page::UserStats(UserStatsPage::new(&app)),
             Section::ServerStats => Page::ServerStats(ServerStatsPage::new(&app)),
             Section::ServerSettings => Page::ServerSettings(ServerSettingsPage::new(&app)),

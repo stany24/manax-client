@@ -1,14 +1,15 @@
-//! The series grid of a library tab, filtered and sorted by its [`Filter`]. Rows are virtualized by the list;
+//! The series grid of a library or category tab, filtered and sorted by its [`Filter`]. Rows are virtualized by the list;
 //! posters are fetched for the rows on screen (and a few around), decoded at card size, and dropped again past
 //! `MAX_POSTERS`, least recently seen first.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ApiError;
+use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
@@ -47,17 +48,34 @@ enum PosterResult {
     Failed(Option<ApiError>),
 }
 
-/// The grid of one library. Each one has its own filter, list, posters and scroll position.
+/// The series a grid holds.
+#[derive(PartialEq)]
+pub enum Source {
+    Library(i64),
+    /// The series of a category of the user.
+    Category(HashSet<i64>),
+}
+
+impl Source {
+    fn holds(&self, serie: &SerieDto) -> bool {
+        match self {
+            Source::Library(id) => serie.library_id == Some(*id),
+            Source::Category(ids) => ids.contains(&serie.id),
+        }
+    }
+}
+
+/// The grid of one library or category. Each one has its own filter, list, posters and scroll position.
 pub struct SeriesPage {
-    library_id: i64,
+    source: RefCell<Source>,
     state: RefCell<SeriesState>,
 }
 
 impl SeriesPage {
     /// Follows the store as long as it lives.
-    pub fn new(app: &Rc<App>, library_id: i64) -> Rc<Self> {
+    pub fn new(app: &Rc<App>, source: Source) -> Rc<Self> {
         let page = Rc::new(Self {
-            library_id,
+            source: RefCell::new(source),
             state: RefCell::default(),
         });
         app.store().subscribe(&page, changed);
@@ -321,7 +339,7 @@ fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
 /// Fills the grid with the series of the library passing the filter, in its order.
 fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let Some(mut series) = app.store().series() else { return };
-    series.retain(|serie| serie.library_id == Some(page.library_id));
+    series.retain(|serie| page.source.borrow().holds(serie));
     let empty = series.is_empty();
     {
         let mut state = page.state.borrow_mut();
@@ -342,6 +360,15 @@ fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
     if is_current(app, page) {
         update_visible(app, page);
     }
+}
+
+/// Holds these series from now on.
+pub fn set_source(app: &Rc<App>, page: &Rc<SeriesPage>, source: Source) {
+    if *page.source.borrow() == source {
+        return;
+    }
+    *page.source.borrow_mut() = source;
+    refilter(app, page);
 }
 
 /// Applies a change of the filter.

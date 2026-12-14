@@ -1,9 +1,11 @@
 import { BrowseTab, ContinueCard, FeaturedCard, PersonOption, RecentCard, TagOption } from "types.slint";
 
-/// The browse page, set from Rust: its tabs, the filter of the library shown and the recent tab.
+/// The browse page, set from Rust: its tabs, the filter of the library or category shown and the recent tab.
 export global BrowseData {
+    // The home page, with the recent tab; else the categories page.
+    in property <bool> home: true;
     in property <[BrowseTab]> tabs;
-    // The library shown, 0 for the recent tab.
+    // The library or category shown, 0 for the recent tab (or none on the categories page).
     in property <int> selected;
     // A key of `Texts`.
     in property <string> status;

@@ -1,6 +1,7 @@
-//! The categories of the signed-in user: the page lists them in their order, with the series of the one selected, and creates, renames,
-//! deletes and reorders them; [`edit_serie`] is the popup of the serie page that puts the serie in or out of them. The
-//! server pushes no event for them, so the page loads them when opened and after each change of its own.
+//! The categories of the signed-in user. Their page is the browse page with one tab per category
+//! ([`BrowsePage::categories`]); this module creates, renames, deletes and reorders them from its tabs, and
+//! [`edit_serie`] is the popup of the serie page that puts the serie in or out of them. The server pushes no event
+//! for them, so the page loads them when opened and after each change of its own.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,49 +11,19 @@ use manax_library::dto::user_category::{UserCategoryCreateDto, UserCategoryDto, 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::App;
-use crate::models::patch;
+use crate::browse::{self, BrowsePage};
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
-use crate::store::Change;
-use crate::{AppWindow, CategoriesData, CategoryRow, PopupData, PopupKind, SplitRow, StatSerie};
+use crate::{AppWindow, CategoriesData, PopupData, PopupKind, SplitRow};
 
-pub struct CategoriesPage {
-    state: RefCell<CategoriesState>,
-}
-
-#[derive(Default)]
-struct CategoriesState {
-    shown: bool,
-    /// The key of the error when the categories could not be loaded; `None` while loading and once loaded.
-    error: Option<String>,
-    categories: Option<Vec<UserCategoryDto>>,
-    /// The category whose series are listed.
-    selected: Option<i64>,
-    rows: Rc<VecModel<CategoryRow>>,
-    series: Rc<VecModel<StatSerie>>,
-}
-
-impl CategoriesPage {
-    /// Follows the store, for the titles of the series.
-    pub fn new(app: &Rc<App>) -> Rc<Self> {
-        let page = Rc::new(Self {
-            state: RefCell::default(),
-        });
-        app.store().subscribe(&page, changed);
-        page
-    }
+/// The categories page shown, if it is.
+fn current(app: &App) -> Option<Rc<BrowsePage>> {
+    app.current_browse()
+        .filter(|page| page.with_categories(|_| ()).is_some())
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<CategoriesData>();
-
-    let weak = Rc::downgrade(app);
-    data.on_select(move |id| {
-        let Some(app) = weak.upgrade() else { return };
-        let Some(page) = app.current_categories() else { return };
-        page.state.borrow_mut().selected = Some(i64::from(id));
-        render(&app, &page);
-    });
 
     let weak = Rc::downgrade(app);
     data.on_create(move |name| {
@@ -106,15 +77,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let weak = Rc::downgrade(app);
     data.on_move(move |id, step| {
         let Some(app) = weak.upgrade() else { return };
-        let Some(page) = app.current_categories() else { return };
+        let Some(page) = current(&app) else { return };
         let ids: Vec<i64> = page
-            .state
-            .borrow()
-            .categories
-            .iter()
-            .flatten()
-            .map(|category| category.id)
-            .collect();
+            .with_categories(|categories| categories.list.iter().flatten().map(|category| category.id).collect())
+            .unwrap_or_default();
         let Some(ids) = moved(ids, i64::from(id), step) else {
             return;
         };
@@ -128,13 +94,6 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             }
         });
     });
-
-    let weak = Rc::downgrade(app);
-    data.on_open_serie(move |id| {
-        if let Some(app) = weak.upgrade() {
-            app.window().invoke_open_serie(id);
-        }
-    });
 }
 
 /// `ids` with this one moved by `step` places, `None` when that leaves the list.
@@ -146,123 +105,60 @@ fn moved(mut ids: Vec<i64>, id: i64, step: i32) -> Option<Vec<i64>> {
 }
 
 fn category(app: &App, id: i64) -> Option<UserCategoryDto> {
-    app.current_categories()?
-        .state
-        .borrow()
-        .categories
-        .iter()
+    current(app)?
+        .with_categories(|categories| {
+            categories
+                .list
+                .iter()
+                .flatten()
+                .find(|category| category.id == id)
+                .cloned()
+        })
         .flatten()
-        .find(|category| category.id == id)
-        .cloned()
 }
 
-/// Binds the page to the categories view and loads them.
-pub fn opened(app: &Rc<App>, page: &Rc<CategoriesPage>) {
-    {
-        let mut state = page.state.borrow_mut();
-        state.shown = true;
-        let window = app.window();
-        let data = window.global::<CategoriesData>();
-        data.set_rows(ModelRc::from(state.rows.clone()));
-        data.set_series(ModelRc::from(state.series.clone()));
-    }
-    app.store().ensure_series(app);
+/// Called when the categories page is bound to the browse view: loads them.
+pub fn opened(app: &Rc<App>) {
+    let window = app.window();
+    window
+        .global::<CategoriesData>()
+        .set_can_write(app.store().can(Permission::WriteMyCategories));
     reload(app);
-    render(app, page);
-}
-
-pub fn closed(_: &Rc<App>, page: &Rc<CategoriesPage>) {
-    page.state.borrow_mut().shown = false;
 }
 
 /// Loads the categories again into the page shown.
-fn reload(app: &Rc<App>) {
-    let (Some(page), Some(api)) = (app.current_categories(), app.api()) else {
+pub fn reload(app: &Rc<App>) {
+    let (Some(page), Some(api)) = (current(app), app.api()) else {
         return;
     };
-    page.state.borrow_mut().error = None;
+    let loading = page
+        .with_categories(|categories| {
+            categories.error = None;
+            categories.list.is_none()
+        })
+        .unwrap_or_default();
+    if loading {
+        browse::set_status(app, &page, "Loading".into());
+    }
     let app = app.clone();
     App::spawn(async move {
         let result = background(async move { api.my_categories().await }).await;
-        let loaded = match result {
-            Ok(categories) => Ok(categories),
-            Err(error) => Err(app.failed(&error)),
-        };
-        {
-            let mut state = page.state.borrow_mut();
+        let loaded = result.map_err(|error| app.failed(&error));
+        let status = page.with_categories(|categories| {
             match loaded {
-                Ok(categories) => {
-                    // The one selected may be gone; the first is shown instead.
-                    if !categories.iter().any(|category| Some(category.id) == state.selected) {
-                        state.selected = categories.first().map(|category| category.id);
-                    }
-                    state.categories = Some(categories);
-                }
-                Err(key) => state.error = Some(key),
+                Ok(list) => categories.list = Some(list),
+                Err(key) => categories.error = Some(key),
             }
-        }
-        render(&app, &page);
+            // Categories loaded before stay shown when loading them again fails.
+            match (&categories.list, &categories.error) {
+                (Some(list), _) if list.is_empty() => "NoCategories".to_owned(),
+                (Some(_), _) => String::new(),
+                (None, error) => error.clone().unwrap_or_else(|| "Loading".to_owned()),
+            }
+        });
+        browse::set_status(&app, &page, status.unwrap_or_default());
+        browse::sync_tabs(&app, &page);
     });
-}
-
-fn render(app: &Rc<App>, page: &Rc<CategoriesPage>) {
-    if !page.state.borrow().shown {
-        return;
-    }
-    let store = app.store();
-    let window = app.window();
-    let data = window.global::<CategoriesData>();
-    data.set_can_write(store.can(Permission::WriteMyCategories));
-
-    let state = page.state.borrow();
-    let status = match &state.categories {
-        Some(categories) if categories.is_empty() => "NoCategories",
-        Some(_) => "",
-        None => state.error.as_deref().unwrap_or("Loading"),
-    };
-    data.set_status(status.into());
-    data.set_selected(state.selected.map_or(-1, |id| id as i32));
-    let categories = state.categories.as_deref().unwrap_or_default();
-    patch(
-        &state.rows,
-        categories
-            .iter()
-            .map(|category| CategoryRow {
-                id: category.id as i32,
-                name: category.name.as_str().into(),
-                count: category.serie_ids.len() as i32,
-            })
-            .collect(),
-        |row| row.id,
-    );
-    let series: Vec<StatSerie> = categories
-        .iter()
-        .find(|category| Some(category.id) == state.selected)
-        .into_iter()
-        .flat_map(|category| &category.serie_ids)
-        .filter_map(|id| store.serie(*id))
-        .map(|serie| StatSerie {
-            id: serie.id as i32,
-            title: serie.title.as_str().into(),
-            ..StatSerie::default()
-        })
-        .collect();
-    patch(&state.series, series, |row| row.id);
-}
-
-/// Follows the store: the series the titles come from.
-fn changed(app: &Rc<App>, page: &Rc<CategoriesPage>, change: &Change) {
-    match change {
-        Change::Resync => {
-            if page.state.borrow().shown {
-                app.store().ensure_series(app);
-                reload(app);
-            }
-        }
-        Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) => {}
-        _ => return,
-    }
-    render(app, page);
 }
 
 /// The popup of the serie page: a checkbox for each category, and a field to make a new one that gets the serie.
