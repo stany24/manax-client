@@ -423,6 +423,19 @@ export struct StatRow {
     fraction: float,
 }
 
+/// A day, week, month or year of the reads chart.
+export struct PeriodReads {
+    label: string,
+    count: int,
+}
+
+/// The reads chart for one period: its columns, the largest and the top it starts with.
+export struct ReadsSeries {
+    rows: [PeriodReads],
+    most: int,
+    default-cap: int,
+}
+
 export struct StatSerie {
     id: int,
     title: string,

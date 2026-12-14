@@ -1790,8 +1790,23 @@ msgstr "Noter cette série"
 msgid "Rating saved."
 msgstr "Note enregistrée."
 
-msgid "Reads per day"
-msgstr "Lectures par jour"
+msgid "Top of the chart"
+msgstr "Haut du graphique"
+
+msgid "Reads"
+msgstr "Lectures"
+
+msgid "Day"
+msgstr "Jour"
+
+msgid "Week"
+msgstr "Semaine"
+
+msgid "Month"
+msgstr "Mois"
+
+msgid "Year"
+msgstr "Année"
 
 msgid "Remaining"
 msgstr "Restant"

@@ -1,11 +1,11 @@
 import { ScrollView } from "std-widgets.slint";
-import { CardMetrics, Section, Sections, StatRow, StatSerie } from "types.slint";
+import { CardMetrics, ReadsSeries, Section, Sections, StatRow, StatSerie } from "types.slint";
 import { SerieCardView } from "series.slint";
-import { InkCard, InkMuted, InkText, PageHeader } from "ink.slint";
+import { InkCard, InkChoice, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
-/// What the stats pages show: bars in place of charts.
+/// What the stats pages show: bars, and a column chart for the reads per day, week, month or year.
 export global StatsData {
     // A key of `Texts`; empty once the stats are there.
     in property <string> status;
@@ -16,8 +16,13 @@ export global StatsData {
     in property <int> chapters-remaining;
     // The series per rank, lowest first.
     in property <[StatRow]> ranks;
-    // The chapters read per day, oldest first.
-    in property <[StatRow]> reads;
+    // The chapters read per day, week, month and year, in that order, each from the first read to the last.
+    in property <[ReadsSeries]> reads;
+    // The index in `reads` of the chart shown.
+    in-out property <int> reads-period;
+    // The top of the reads chart, set by Rust to the default of the period shown and changed by the user: the periods
+    // above it are cut.
+    in-out property <int> reads-cap;
 
     in property <string> disk-used;
     in property <string> disk-available;
@@ -64,6 +69,117 @@ component Bar inherits HorizontalLayout {
         text: root.value;
         horizontal-alignment: right;
         vertical-alignment: center;
+    }
+}
+
+/// A period of the reads chart; picking it keeps the top in proportion to the defaults, so a cut twice the default
+/// of days is twice the default of weeks.
+component PeriodChoice inherits InkChoice {
+    in property <int> period;
+    selected: StatsData.reads-period == self.period;
+    clicked => {
+        if self.selected {
+            return;
+        }
+        let from = StatsData.reads[StatsData.reads-period];
+        let to = StatsData.reads[self.period];
+        StatsData.reads-cap = clamp(round(StatsData.reads-cap * to.default-cap / max(1, from.default-cap)), 1, max(1, to.most));
+        StatsData.reads-period = self.period;
+    }
+}
+
+/// A column per period, `cap` at the top; the periods above it are cut, a notch near their top. The period under the
+/// pointer is named over the chart.
+component ReadsChart inherits VerticalLayout {
+    property <ReadsSeries> series: StatsData.reads[StatsData.reads-period];
+    property <int> hovered: touch.has-hover && touch.mouse-x >= 0 && touch.mouse-x < plot.width
+        ? floor(touch.mouse-x / plot.width * root.series.rows.length) : -1;
+    // A gap between columns only while they stay wider than it.
+    property <length> gap: plot.width / max(1, root.series.rows.length) > 6px ? 2px : 0px;
+    spacing: 6px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        PeriodChoice {
+            text: @tr("Day");
+            period: 0;
+        }
+
+        PeriodChoice {
+            text: @tr("Week");
+            period: 1;
+        }
+
+        PeriodChoice {
+            text: @tr("Month");
+            period: 2;
+        }
+
+        PeriodChoice {
+            text: @tr("Year");
+            period: 3;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        InkMuted {
+            text: @tr("Top of the chart");
+            vertical-alignment: center;
+        }
+
+        InkSpinBox {
+            label: @tr("Top of the chart");
+            minimum: 1;
+            maximum: max(1, root.series.most);
+            value <=> StatsData.reads-cap;
+        }
+    }
+
+    InkText {
+        text: root.hovered >= 0
+            ? root.series.rows[root.hovered].label + "  ·  " + root.series.rows[root.hovered].count : " ";
+        font-weight: 600;
+        horizontal-alignment: right;
+    }
+
+    plot := Rectangle {
+        height: 160px;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.colors.track;
+        }
+
+        for item[index] in root.series.rows: column := Rectangle {
+            property <bool> cut: item.count > StatsData.reads-cap;
+            x: index * plot.width / root.series.rows.length;
+            width: max(1px, plot.width / root.series.rows.length - root.gap);
+            height: plot.height * min(1, item.count / max(1, StatsData.reads-cap));
+            y: plot.height - self.height;
+            background: index == root.hovered ? Theme.colors.foreground : Theme.colors.accent;
+            border-top-left-radius: min(3px, self.width / 2);
+            border-top-right-radius: min(3px, self.width / 2);
+            if column.cut: Rectangle {
+                y: 6px;
+                height: 2px;
+                background: Theme.colors.surface;
+            }
+        }
+
+        touch := TouchArea { }
+    }
+
+    HorizontalLayout {
+        InkMuted {
+            text: root.series.rows.length > 0 ? root.series.rows[0].label : "";
+            horizontal-stretch: 1;
+        }
+
+        InkMuted {
+            text: root.series.rows.length > 1 ? root.series.rows[root.series.rows.length - 1].label : "";
+        }
     }
 }
 
@@ -148,13 +264,9 @@ export component UserStatsView inherits Rectangle {
                         fraction: item.fraction;
                     }
                 }
-                if StatsData.status == "" && StatsData.reads.length > 0: InkCard {
-                    title: @tr("Reads per day");
-                    for item in StatsData.reads: Bar {
-                        label: item.label;
-                        value: item.value;
-                        fraction: item.fraction;
-                    }
+                if StatsData.status == "" && StatsData.reads.length > StatsData.reads-period && StatsData.reads[StatsData.reads-period].rows.length > 0: InkCard {
+                    title: @tr("Reads");
+                    ReadsChart { }
                 }
             }
         }

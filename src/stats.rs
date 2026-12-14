@@ -1,4 +1,4 @@
-//! The stats pages, with bars for charts.
+//! The stats pages, with bars for charts and a column chart for the reads per day, week, month or year.
 //! Loaded when the page is made. The days of the reads are in UTC: the client has no time zone database.
 
 use std::cell::RefCell;
@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use manax_library::chrono::{Datelike, Days, Months, NaiveDate};
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -14,7 +15,7 @@ use crate::app::App;
 use crate::models::patch;
 use crate::posters::{self, Owner};
 use crate::runtime::background;
-use crate::{AppWindow, CardMetrics, StatRow, StatSerie, StatsData};
+use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData};
 
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
@@ -39,7 +40,6 @@ impl<T> Default for Loaded<T> {
 pub struct UserStatsPage {
     state: RefCell<Loaded<UserStatsDto>>,
     ranks: Rc<VecModel<StatRow>>,
-    reads: Rc<VecModel<StatRow>>,
 }
 
 pub struct ServerStatsPage {
@@ -57,7 +57,6 @@ impl UserStatsPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
             ranks: Rc::default(),
-            reads: Rc::default(),
         });
         if let Some(api) = app.api() {
             let (app, page) = (app.clone(), page.clone());
@@ -127,7 +126,6 @@ pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_ranks(ModelRc::from(page.ranks.clone()));
-    data.set_reads(ModelRc::from(page.reads.clone()));
     render_user(page, app);
 }
 
@@ -183,18 +181,109 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
         .map(|count| (count.rank.name.clone(), i64::from(count.count)))
         .collect();
     patch(&page.ranks, bars(&counts), |row| row.label.clone());
-    patch(&page.reads, bars(&reads_per_day(stats)), |row| row.label.clone());
+    let series: Vec<ReadsSeries> = Period::ALL.iter().map(|period| reads_series(stats, *period)).collect();
+    // The top goes back to its default for the period shown.
+    let period = usize::try_from(data.get_reads_period())
+        .unwrap_or(0)
+        .min(series.len() - 1);
+    data.set_reads_cap(series[period].default_cap);
+    data.set_reads(ModelRc::new(VecModel::from(series)));
 }
 
-/// The reads of each day, oldest first, the day written `dd/MM`.
-fn reads_per_day(stats: &UserStatsDto) -> Vec<(String, i64)> {
-    let mut days = BTreeMap::new();
-    for read in &stats.reads {
-        *days.entry(read.date.date_naive()).or_insert(0_i64) += 1;
+/// What the reads chart groups the reads by, in the order of its choices (`StatsData.reads-period`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Period {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl Period {
+    const ALL: [Self; 4] = [Self::Day, Self::Week, Self::Month, Self::Year];
+
+    /// The first day of the period holding `day`; weeks start on Monday.
+    fn start(self, day: NaiveDate) -> NaiveDate {
+        match self {
+            Self::Day => day,
+            Self::Week => day - Days::new(u64::from(day.weekday().num_days_from_monday())),
+            Self::Month => day.with_day(1).unwrap_or(day),
+            Self::Year => day.with_ordinal(1).unwrap_or(day),
+        }
     }
-    days.into_iter()
-        .map(|(day, count)| (day.format("%d/%m").to_string(), count))
+
+    /// The start of the next period, from the start of one.
+    fn next(self, start: NaiveDate) -> Option<NaiveDate> {
+        match self {
+            Self::Day => start.checked_add_days(Days::new(1)),
+            Self::Week => start.checked_add_days(Days::new(7)),
+            Self::Month => start.checked_add_months(Months::new(1)),
+            Self::Year => start.checked_add_months(Months::new(12)),
+        }
+    }
+
+    /// Days and weeks (by their Monday) `dd/MM`, `dd/MM/yy` when they span more than one year; months `MM/yyyy`;
+    /// years `yyyy`.
+    fn format(self, first: NaiveDate, last: NaiveDate) -> &'static str {
+        match self {
+            Self::Day | Self::Week if first.year() == last.year() => "%d/%m",
+            Self::Day | Self::Week => "%d/%m/%y",
+            Self::Month => "%m/%Y",
+            Self::Year => "%Y",
+        }
+    }
+}
+
+/// The reads of each period from the first to the last, oldest first, periods without reads at zero: the chart is a
+/// time axis.
+fn reads_per(stats: &UserStatsDto, period: Period) -> Vec<(String, i64)> {
+    let mut counts = BTreeMap::new();
+    for read in &stats.reads {
+        *counts.entry(period.start(read.date.date_naive())).or_insert(0_i64) += 1;
+    }
+    let (Some((&first, _)), Some((&last, _))) = (counts.first_key_value(), counts.last_key_value()) else {
+        return Vec::new();
+    };
+    let format = period.format(first, last);
+    std::iter::successors(Some(first), |start| period.next(*start))
+        .take_while(|start| *start <= last)
+        .map(|start| {
+            (
+                start.format(format).to_string(),
+                counts.get(&start).copied().unwrap_or(0),
+            )
+        })
         .collect()
+}
+
+/// The chart of one period, its top at first `cap`.
+fn reads_series(stats: &UserStatsDto, period: Period) -> ReadsSeries {
+    let counts = reads_per(stats, period);
+    let rows: Vec<PeriodReads> = counts
+        .iter()
+        .map(|(label, count)| PeriodReads {
+            label: label.as_str().into(),
+            count: *count as i32,
+        })
+        .collect();
+    ReadsSeries {
+        most: counts.iter().map(|(_, count)| *count).max().unwrap_or(0) as i32,
+        default_cap: cap(&counts) as i32,
+        rows: ModelRc::new(VecModel::from(rows)),
+    }
+}
+
+/// The top of the reads chart: the 95th percentile (nearest rank) of the periods with reads, so that one huge period
+/// leaves the others readable; at least 1.
+fn cap(days: &[(String, i64)]) -> i64 {
+    let mut counts: Vec<i64> = days
+        .iter()
+        .map(|(_, count)| *count)
+        .filter(|count| *count > 0)
+        .collect();
+    counts.sort_unstable();
+    let rank = (counts.len() * 95).div_ceil(100);
+    counts.get(rank.saturating_sub(1)).copied().unwrap_or(0).max(1)
 }
 
 /// A bar for each count, the largest full.
@@ -292,7 +381,7 @@ fn gigabytes(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{bars, gigabytes, reads_per_day};
+    use super::{Period, bars, cap, gigabytes, reads_per};
     use manax_library::dto::stats::UserStatsDto;
 
     #[test]
@@ -320,8 +409,69 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            reads_per_day(&stats),
+            reads_per(&stats, Period::Day),
             [("09/12".to_owned(), 1), ("10/12".to_owned(), 2)]
+        );
+    }
+
+    #[test]
+    fn the_cap_leaves_out_the_top_twentieth_of_the_days_with_reads() {
+        let days = |counts: &[i64]| counts.iter().map(|count| (String::new(), *count)).collect::<Vec<_>>();
+        assert_eq!(cap(&days(&[])), 1);
+        assert_eq!(cap(&days(&[0, 0])), 1);
+        assert_eq!(cap(&days(&[3, 0, 50])), 50);
+        let mut many: Vec<i64> = (1..=19).collect();
+        many.push(400);
+        assert_eq!(cap(&days(&many)), 19);
+    }
+
+    #[test]
+    fn reads_are_grouped_by_week_month_and_year() {
+        let read = |date: &str| serde_json::json!({"chapterId": 1, "page": 0, "date": date, "userId": 1});
+        let stats: UserStatsDto = serde_json::from_value(serde_json::json!({
+            "seriesTotal": 0, "seriesCompleted": 0, "seriesInProgress": 0, "chaptersTotal": 0, "chaptersRead": 0,
+            "readingTime": "00:00:00", "ranks": [],
+            // Wednesday 2026-12-30, Sunday 2027-01-03, Monday 2027-01-04, Monday 2027-03-01.
+            "reads": [read("2026-12-30T08:00:00Z"), read("2027-01-03T08:00:00Z"), read("2027-01-04T08:00:00Z"),
+                read("2027-03-01T08:00:00Z")]
+        }))
+        .unwrap();
+        let weeks = reads_per(&stats, Period::Week);
+        assert_eq!(weeks.len(), 10);
+        assert_eq!(weeks[0], ("28/12/26".to_owned(), 2));
+        assert_eq!(weeks[1], ("04/01/27".to_owned(), 1));
+        assert_eq!(weeks[9], ("01/03/27".to_owned(), 1));
+        assert_eq!(
+            reads_per(&stats, Period::Month),
+            [
+                ("12/2026".to_owned(), 1),
+                ("01/2027".to_owned(), 2),
+                ("02/2027".to_owned(), 0),
+                ("03/2027".to_owned(), 1)
+            ]
+        );
+        assert_eq!(
+            reads_per(&stats, Period::Year),
+            [("2026".to_owned(), 1), ("2027".to_owned(), 3)]
+        );
+    }
+
+    #[test]
+    fn days_without_reads_are_at_zero() {
+        let read = |date: &str| serde_json::json!({"chapterId": 1, "page": 0, "date": date, "userId": 1});
+        let stats: UserStatsDto = serde_json::from_value(serde_json::json!({
+            "seriesTotal": 0, "seriesCompleted": 0, "seriesInProgress": 0, "chaptersTotal": 0, "chaptersRead": 0,
+            "readingTime": "00:00:00", "ranks": [],
+            "reads": [read("2027-01-01T08:00:00Z"), read("2026-12-30T10:00:00Z")]
+        }))
+        .unwrap();
+        assert_eq!(
+            reads_per(&stats, Period::Day),
+            [
+                ("30/12/26".to_owned(), 1),
+                ("31/12/26".to_owned(), 0),
+                ("01/01/27".to_owned(), 1)
+            ]
         );
     }
 }
