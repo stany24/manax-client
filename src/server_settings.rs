@@ -15,7 +15,6 @@ use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::App;
-use crate::migration;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
@@ -23,6 +22,7 @@ use crate::store::{Change, Domain};
 use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, collate, notices,
 };
+use crate::{migration, sources};
 
 /// From there, moving the series of a save point takes long enough to warn about it.
 const LARGE_SIZE: i64 = 1 << 30;
@@ -452,6 +452,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     }
     load(app, page);
     render(app, page);
+    sources::opened(app);
 }
 
 pub fn closed(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
@@ -597,6 +598,10 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     if !data.get_show_migration() && data.get_tab() == 3 {
         data.set_tab(0);
     }
+    data.set_show_sources(app.role() == UserRole::Owner);
+    if !data.get_show_sources() && data.get_tab() == 4 {
+        data.set_tab(0);
+    }
     data.set_show_features(can(Permission::ReadFeatures));
     data.set_can_write_features(can(Permission::WriteFeatures));
     data.set_can_write_libraries(can(Permission::WriteLibraries));
@@ -687,6 +692,7 @@ fn changed(app: &Rc<App>, page: &Rc<ServerSettingsPage>, change: &Change) {
     if !page.state.borrow().shown {
         return;
     }
+    sources::changed(app, change);
     match change {
         Change::Resync => {
             page.state.borrow_mut().libraries_error = None;

@@ -18,6 +18,7 @@ use crate::notices::{self, Notices};
 use crate::onboarding;
 use crate::popup::Popup;
 use crate::runtime::background;
+use crate::sources;
 use crate::store::{self, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
@@ -39,6 +40,7 @@ pub struct App {
     pub(crate) notices: RefCell<Notices>,
     pub trash: Arc<UploadTrash>,
     pub(crate) migration: migration::Migration,
+    pub(crate) sources: sources::Sources,
 }
 
 impl App {
@@ -54,6 +56,7 @@ impl App {
             notices: RefCell::default(),
             trash: Arc::default(),
             migration: Default::default(),
+            sources: Default::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -75,6 +78,7 @@ impl App {
         upload::attach(&app, window);
         server_settings::attach(&app, window);
         migration::attach(&app, window);
+        sources::attach(&app, window);
         onboarding::attach(&app, window);
         folders::attach(&app, window);
         notices::attach(&app, window);
@@ -138,6 +142,7 @@ impl App {
         self.store.clear();
         notices::clear(self);
         migration::reset(self);
+        sources::reset(self);
         onboarding::clear(self);
         let window = self.window();
         window.set_sidebar_access(Default::default());

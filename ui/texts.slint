@@ -92,6 +92,10 @@ export global Texts {
         if key == "UserCategoryDoesNotExist" { return @tr("The category does not exist"); }
         if key == "InvalidUserCategoryData" { return @tr("The category is invalid"); }
         if key == "UserCategoryAlreadyExists" { return @tr("You already have a category with this name"); }
+        if key == "SourcePluginDoesNotExist" { return @tr("Source plugin does not exist"); }
+        if key == "InvalidSourcePluginData" { return @tr("Invalid source plugin"); }
+        if key == "SourcePluginAlreadyExists" { return @tr("Another source plugin has this key"); }
+        if key == "InvalidSerieSourceLinkData" { return @tr("Invalid source entry"); }
         if key == "NoRanks" { return @tr("No ranks yet."); }
         if key == "NoCategories" { return @tr("You have no categories yet."); }
         if key == "NoTags" { return @tr("No tags yet."); }
@@ -128,6 +132,20 @@ export global Texts {
         if key == "MigrationFinished" { return @tr("Migration finished."); }
         if key == "MigrationFailed" { return @tr("Migration failed."); }
         if key == "MigrationCreateUser" { return @tr("Create the user"); }
+        if key == "NoSourcePlugins" { return @tr("No source plugins yet."); }
+        if key == "SourcePluginUnreadable" { return @tr("This file is not a valid source plugin"); }
+        if key == "SourcePluginAdded" { return @tr("Source plugin added."); }
+        if key == "SourcePluginReplaced" { return @tr("Source plugin replaced."); }
+        if key == "SourcePluginDeleted" { return @tr("Source plugin deleted."); }
+        if key == "SourceNoFields" { return @tr("Select at least one field."); }
+        if key == "SourceNoSeries" { return @tr("No series to import."); }
+        if key == "SourceImportFinished" { return @tr("Import finished."); }
+        if key == "SourceImportFailed" { return @tr("Import failed."); }
+        if key == "SourceHostNotAllowed" { return @tr("The source gave an address outside the hosts of its plugin"); }
+        if key == "SourceUnreachable" { return @tr("The source cannot be reached"); }
+        if key == "SourceRefused" { return @tr("The source refused the request"); }
+        if key == "SourceTooLarge" { return @tr("The source's answer is too large"); }
+        if key == "SourceUnreadable" { return @tr("The source's answer cannot be read"); }
         if key == "NoKomgaLibraries" { return @tr("No library found on the Komga server."); }
         if key == "NoKomgaUsers" { return @tr("No user found on the Komga server."); }
         if key == "" { return ""; }

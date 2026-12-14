@@ -60,11 +60,16 @@ pub struct Author {
 impl Author {
     /// First name, last name and pseudonym: a name of two words is a first and a last name, any other a pseudonym.
     pub fn name_parts(&self) -> (String, String, String) {
-        let parts: Vec<&str> = self.name.split(' ').filter(|part| !part.is_empty()).collect();
-        match parts[..] {
-            [first, last] => (first.to_owned(), last.to_owned(), String::new()),
-            _ => (String::new(), String::new(), self.name.clone()),
-        }
+        name_parts(&self.name)
+    }
+}
+
+/// First name, last name and pseudonym of a full name: two words are a first and a last name, any other a pseudonym.
+pub fn name_parts(name: &str) -> (String, String, String) {
+    let parts: Vec<&str> = name.split(' ').filter(|part| !part.is_empty()).collect();
+    match parts[..] {
+        [first, last] => (first.to_owned(), last.to_owned(), String::new()),
+        _ => (String::new(), String::new(), name.to_owned()),
     }
 }
 

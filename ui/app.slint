@@ -24,6 +24,7 @@ import { CleanupImage, CleanupSerie, ManualData } from "manual-cleanup.slint";
 import { EditorData, EditorEntry } from "image-editor.slint";
 import { NoticesData, NoticeStack } from "notices.slint";
 import { MigrationData } from "migration.slint";
+import { SourcesData } from "sources.slint";
 import { Texts } from "texts.slint";
 import { Theme, ThemeColors, ThemeMode } from "theme.slint";
 import {
@@ -75,6 +76,11 @@ import {
     MigrationStepRow,
     CreatedUserRow,
     NamedFolder,
+    SourcePluginRow,
+    SourceSerieRow,
+    SourceCandidateRow,
+    SourceResultRow,
+    SourceFields,
 } from "types.slint";
 
 export {
@@ -85,6 +91,12 @@ export {
     OnboardingData,
     FolderData,
     MigrationData,
+    SourcesData,
+    SourcePluginRow,
+    SourceSerieRow,
+    SourceCandidateRow,
+    SourceResultRow,
+    SourceFields,
     MigrationLibraryRow,
     MigrationUserRow,
     MigrationStepRow,

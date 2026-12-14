@@ -1049,7 +1049,7 @@ fn random_below(limit: usize) -> usize {
     usize::try_from(random() % limit as u64).unwrap_or(0)
 }
 
-fn random_color() -> i32 {
+pub fn random_color() -> i32 {
     // 0xFF000000 | random RGB, as the signed integer the server reads.
     (0xFF00_0000_u32 | (random() as u32 & 0x00FF_FFFF)) as i32
 }

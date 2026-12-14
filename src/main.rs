@@ -49,6 +49,9 @@ mod serie_pick;
 mod series;
 mod server_settings;
 mod sidebar;
+mod source_engine;
+mod source_import;
+mod sources;
 mod split;
 mod stats;
 mod storage;
@@ -59,6 +62,7 @@ mod upload;
 mod upload_settings;
 mod upload_trash;
 mod users;
+mod web;
 
 use std::rc::Rc;
 
