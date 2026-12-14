@@ -1,0 +1,56 @@
+import { InkMuted, InkSwitch, InkText } from "ink.slint";
+import { FeatureRow } from "types.slint";
+
+/// The optional features with their switches, on the server settings page and in the onboarding.
+export component FeatureList inherits VerticalLayout {
+    in property <[FeatureRow]> features;
+    in property <bool> editable;
+    callback toggled(int, bool);
+
+    pure function feature-name(key: int) -> string {
+        if key == 0 { return @tr("Ranks system"); }
+        if key == 1 { return @tr("Automatic issues detection"); }
+        if key == 2 { return @tr("User reported issues"); }
+        if key == 3 { return @tr("Age rating"); }
+        return @tr("Related series");
+    }
+
+    pure function feature-description(key: int) -> string {
+        if key == 0 { return @tr("Enable user ranking system to let the users rank the series they read"); }
+        if key == 1 { return @tr("Automatically detect and report issues with chapters and series"); }
+        if key == 2 { return @tr("Allow users to report issues with content they encounter"); }
+        if key == 3 { return @tr("Restrict series visibility and access based on user and content age ratings"); }
+        return @tr("Link series to each other through relations (sequel, prequel...) and similarities");
+    }
+
+    spacing: 12px;
+    for feature[index] in root.features: HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            InkText {
+                text: root.feature-name(feature.key);
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+
+            InkMuted {
+                text: root.feature-description(feature.key);
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            InkSwitch {
+                label: root.feature-name(feature.key);
+                checked: feature.on;
+                enabled: root.editable;
+                toggled => {
+                    root.toggled(index, self.checked);
+                }
+            }
+        }
+    }
+}

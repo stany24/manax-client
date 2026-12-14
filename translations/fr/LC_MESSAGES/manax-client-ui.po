@@ -1844,6 +1844,12 @@ msgstr "Créer le point de sauvegarde"
 msgid "Skip for now"
 msgstr "Plus tard"
 
+msgid "Choose the optional features"
+msgstr "Choisissez les fonctionnalités optionnelles"
+
+msgid "They can be changed later in the server settings."
+msgstr "Elles peuvent être modifiées plus tard dans les paramètres du serveur."
+
 msgid "Connecting…"
 msgstr "Connexion…"
 

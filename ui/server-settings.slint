@@ -1,8 +1,9 @@
 import { ScrollView } from "std-widgets.slint";
 import { AgeRatingRow, FeatureRow, NamedRow, Section, Sections } from "types.slint";
-import { Columns, InkButton, InkCard, InkChoice, InkMuted, InkRow, InkRowButton, InkSpinBox, InkSwitch, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
+import { Columns, InkButton, InkCard, InkChoice, InkMuted, InkRow, InkRowButton, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
+import { FeatureList } from "features.slint";
 import { MigrationTab } from "migration.slint";
 
 /// What the server settings page shows, filled by `src/server_settings.rs`.
@@ -159,22 +160,6 @@ component Status inherits InkMuted {
 }
 
 export component ServerSettingsView inherits Rectangle {
-    pure function feature-name(key: int) -> string {
-        if key == 0 { return @tr("Ranks system"); }
-        if key == 1 { return @tr("Automatic issues detection"); }
-        if key == 2 { return @tr("User reported issues"); }
-        if key == 3 { return @tr("Age rating"); }
-        return @tr("Related series");
-    }
-
-    pure function feature-description(key: int) -> string {
-        if key == 0 { return @tr("Enable user ranking system to let the users rank the series they read"); }
-        if key == 1 { return @tr("Automatically detect and report issues with chapters and series"); }
-        if key == 2 { return @tr("Allow users to report issues with content they encounter"); }
-        if key == 3 { return @tr("Restrict series visibility and access based on user and content age ratings"); }
-        return @tr("Link series to each other through relations (sequel, prequel...) and similarities");
-    }
-
     VerticalLayout {
         PageHeader {
             title: Sections.label(Section.server-settings);
@@ -239,33 +224,11 @@ export component ServerSettingsView inherits Rectangle {
 
                         if ServerSettingsData.tab == 0 && ServerSettingsData.show-features: InkCard {
                             title: @tr("Features");
-                            for feature[index] in ServerSettingsData.features: HorizontalLayout {
-                                spacing: 12px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 2px;
-                                    InkText {
-                                        text: root.feature-name(feature.key);
-                                        font-weight: 600;
-                                        wrap: word-wrap;
-                                    }
-
-                                    InkMuted {
-                                        text: root.feature-description(feature.key);
-                                        wrap: word-wrap;
-                                    }
-                                }
-
-                                VerticalLayout {
-                                    alignment: center;
-                                    InkSwitch {
-                                        label: root.feature-name(feature.key);
-                                        checked: feature.on;
-                                        enabled: ServerSettingsData.can-write-features;
-                                        toggled => {
-                                            ServerSettingsData.features[index].on = self.checked;
-                                        }
-                                    }
+                            FeatureList {
+                                features: ServerSettingsData.features;
+                                editable: ServerSettingsData.can-write-features;
+                                toggled(index, on) => {
+                                    ServerSettingsData.features[index].on = on;
                                 }
                             }
                             if ServerSettingsData.can-write-features: Apply {
