@@ -10,7 +10,11 @@ use tokio::sync::Semaphore;
 fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
+        // Each thread that allocates gets its own glibc arena, which keeps the memory freed by decoding: one worker
+        // per core (32 here) held over 200 MB. The permits below bound the decoding anyway.
         Builder::new_multi_thread()
+            .worker_threads(4)
+            .max_blocking_threads(12)
             .enable_all()
             .thread_name("manax-worker")
             .build()
