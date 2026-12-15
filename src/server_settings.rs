@@ -595,10 +595,11 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         data.set_tab(0);
     }
     data.set_show_migration(migration::allowed(app));
+    migration::follow_features(app);
     if !data.get_show_migration() && data.get_tab() == 3 {
         data.set_tab(0);
     }
-    data.set_show_sources(app.role() == UserRole::Owner);
+    data.set_show_sources(sources::allowed(app));
     if !data.get_show_sources() && data.get_tab() == 4 {
         data.set_tab(0);
     }

@@ -103,7 +103,8 @@ pub fn refresh(app: &Rc<App>) {
         .set_sidebar_access(access(&store.permissions(), |feature| store.feature(feature)));
 }
 
-/// The issues and ranks entries also hang on server features, which count as off until they are read.
+/// The issues, ranks, categories and persons entries also hang on server features, which count as off until they are
+/// read.
 pub fn access(permissions: &[Permission], enabled: impl Fn(FeatureType) -> bool) -> SidebarAccess {
     let has = |permission| permissions.contains(&permission);
     SidebarAccess {
@@ -111,10 +112,10 @@ pub fn access(permissions: &[Permission], enabled: impl Fn(FeatureType) -> bool)
             && (enabled(FeatureType::AutomaticIssues) || enabled(FeatureType::ReportedIssues)),
         users: has(Permission::ReadUsers),
         ranks: has(Permission::ReadRanks) && enabled(FeatureType::Ranks),
-        categories: has(Permission::ReadMyCategories),
+        categories: has(Permission::ReadMyCategories) && enabled(FeatureType::UserCategories),
         tags: has(Permission::ReadTags),
         upload: has(Permission::UploadChapter),
-        persons: has(Permission::ReadPersons),
+        persons: has(Permission::ReadPersons) && enabled(FeatureType::Persons),
         server_settings: has(Permission::ReadServerSettings),
         server_stats: has(Permission::ReadServerStats),
     }
@@ -152,11 +153,16 @@ mod tests {
     }
 
     #[test]
-    fn ranks_and_issues_also_need_their_features() {
+    fn ranks_issues_categories_and_persons_also_need_their_features() {
         let none = access(Permission::ALL, |_| false);
         assert!(!none.ranks);
         assert!(!none.issues);
+        assert!(!none.categories);
+        assert!(!none.persons);
         assert!(none.users, "the other entries need no feature");
+
+        assert!(access(Permission::ALL, |feature| feature == FeatureType::UserCategories).categories);
+        assert!(access(Permission::ALL, |feature| feature == FeatureType::Persons).persons);
 
         assert!(access(Permission::ALL, |feature| feature == FeatureType::Ranks).ranks);
         assert!(access(Permission::ALL, |feature| feature == FeatureType::ReportedIssues).issues);

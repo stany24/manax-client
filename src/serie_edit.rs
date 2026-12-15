@@ -237,7 +237,9 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
         return;
     }
     let Some(api) = app.api() else { return };
-    let wants_volumes = store.can(Permission::WriteVolumes) && store.can(Permission::ReadVolumes);
+    let wants_volumes = store.feature(FeatureType::Volumes)
+        && store.can(Permission::WriteVolumes)
+        && store.can(Permission::ReadVolumes);
     let wants_ratings = store.feature(FeatureType::AgeRating) && store.can(Permission::ReadAgeRatings);
     app.serie_edit.opening.set(true);
     let app = app.clone();
@@ -331,6 +333,8 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
     data.set_show_tags(store.can(Permission::ReadTags));
     data.set_show_related(store.feature(FeatureType::RelatedSeries));
     data.set_show_volumes(edit.volumes.is_some());
+    data.set_show_people(store.feature(FeatureType::Persons) && store.can(Permission::ReadPersons));
+    data.set_show_banner(store.feature(FeatureType::Banners));
     let titles: Vec<TitleRow> = serie
         .alternative_titles
         .iter()
@@ -367,7 +371,9 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
     }
     popup::open(app, popup, Form::default());
     load_image(app, &edit, Picture::Poster);
-    load_image(app, &edit, Picture::Banner);
+    if store.feature(FeatureType::Banners) {
+        load_image(app, &edit, Picture::Banner);
+    }
 }
 
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {

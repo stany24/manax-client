@@ -12,6 +12,11 @@ export component FeatureList inherits VerticalLayout {
         if key == 1 { return @tr("Automatic issues detection"); }
         if key == 2 { return @tr("User reported issues"); }
         if key == 3 { return @tr("Age rating"); }
+        if key == 5 { return @tr("Persons"); }
+        if key == 6 { return @tr("Volumes"); }
+        if key == 7 { return @tr("User categories"); }
+        if key == 8 { return @tr("Banners"); }
+        if key == 9 { return @tr("Source plugins"); }
         return @tr("Related series");
     }
 
@@ -20,6 +25,11 @@ export component FeatureList inherits VerticalLayout {
         if key == 1 { return @tr("Automatically detect and report issues with chapters and series"); }
         if key == 2 { return @tr("Allow users to report issues with content they encounter"); }
         if key == 3 { return @tr("Restrict series visibility and access based on user and content age ratings"); }
+        if key == 5 { return @tr("Credit authors, artists and other persons on the series"); }
+        if key == 6 { return @tr("Group the chapters of series into volumes"); }
+        if key == 7 { return @tr("Let each user sort series into their own categories"); }
+        if key == 8 { return @tr("Show a wide banner image on top of series"); }
+        if key == 9 { return @tr("Import series metadata from external sources"); }
         return @tr("Link series to each other through relations (sequel, prequel...) and similarities");
     }
 

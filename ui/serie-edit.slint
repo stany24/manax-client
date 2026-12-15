@@ -21,6 +21,8 @@ export global SerieEditData {
     in property <bool> show-tags;
     in property <bool> show-related;
     in property <bool> show-volumes;
+    in property <bool> show-people;
+    in property <bool> show-banner;
     in property <[PickGroup]> tags;
     in property <[PickGroup]> persons;
     in property <[PickGroup]> relations;
@@ -142,7 +144,7 @@ export component SerieEditForm inherits VerticalLayout {
             }
         }
 
-        InkTab {
+        if SerieEditData.show-people: InkTab {
             text: @tr("People");
             selected: SerieEditData.tab == 1;
             clicked => {
@@ -443,22 +445,25 @@ export component SerieEditForm inherits VerticalLayout {
     }
     if SerieEditData.tab == 6: VerticalLayout {
         spacing: 8px;
-        Label {
-            text: @tr("Banner");
-        }
+        if SerieEditData.show-banner: VerticalLayout {
+            spacing: 8px;
+            Label {
+                text: @tr("Banner");
+            }
 
-        Poster {
-            height: 140px;
-            source: SerieEditData.banner;
-        }
+            Poster {
+                height: 140px;
+                source: SerieEditData.banner;
+            }
 
-        HorizontalLayout {
-            alignment: start;
-            InkButton {
-                text: @tr("Change the banner…");
-                enabled: !SerieEditData.uploading;
-                clicked => {
-                    SerieEditData.replace-banner();
+            HorizontalLayout {
+                alignment: start;
+                InkButton {
+                    text: @tr("Change the banner…");
+                    enabled: !SerieEditData.uploading;
+                    clicked => {
+                        SerieEditData.replace-banner();
+                    }
                 }
             }
         }

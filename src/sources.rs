@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use manax_library::dto::feature::FeatureType;
 use manax_library::dto::source::{SourceDefinition, SourcePluginDto};
 use manax_library::dto::user::UserRole;
 use manax_library::dto::user_category::UserCategoryDto;
@@ -159,9 +160,14 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     });
 }
 
-/// Loads what the tab lists, for the owner. Called when the server settings page is shown.
+/// Whether the tab is there: the owner's, with the `SourcePlugins` feature.
+pub fn allowed(app: &Rc<App>) -> bool {
+    app.role() == UserRole::Owner && app.store().feature(FeatureType::SourcePlugins)
+}
+
+/// Loads what the tab lists, when it is there. Called when the server settings page is shown.
 pub fn opened(app: &Rc<App>) {
-    if app.role() != UserRole::Owner {
+    if !allowed(app) {
         return;
     }
     app.store().ensure_series(app);
@@ -178,7 +184,7 @@ pub fn changed(app: &Rc<App>, change: &Change) {
     }
     let picking = app.window().global::<SourcesData>().get_scope() == 3;
     match change {
-        Change::Resync => opened(app),
+        Change::Resync | Change::Features => opened(app),
         Change::Catalog(_) => show_options(app),
         // The list of series to pick, only while shown.
         Change::SeriesLoaded | Change::SerieRemoved(_) | Change::Serie(_) if picking => show_series(app),
@@ -258,6 +264,10 @@ fn load_plugins(app: &Rc<App>) {
 }
 
 fn load_categories(app: &Rc<App>) {
+    if !app.store().feature(FeatureType::UserCategories) {
+        app.sources.state.borrow_mut().categories = Vec::new();
+        return;
+    }
     let Some(api) = app.api() else { return };
     let app = app.clone();
     App::spawn(async move {
@@ -301,6 +311,17 @@ fn show_plugins(app: &Rc<App>) {
     show_supported(app);
 }
 
+/// The fields the plugin can import that the server takes: no persons nor banners while their feature is off.
+fn supported(app: &Rc<App>, definition: &SourceDefinition) -> Fields {
+    let store = app.store();
+    let persons = store.feature(FeatureType::Persons);
+    let mut fields = Fields::supported(definition);
+    fields.persons &= persons;
+    fields.person_details &= persons;
+    fields.banner &= store.feature(FeatureType::Banners);
+    fields
+}
+
 fn selected_plugin(app: &Rc<App>, data: &SourcesData) -> Option<SourcePluginDto> {
     let state = app.sources.state.borrow();
     usize::try_from(data.get_plugin_index())
@@ -312,8 +333,7 @@ fn selected_plugin(app: &Rc<App>, data: &SourcesData) -> Option<SourcePluginDto>
 fn show_supported(app: &Rc<App>) {
     let window = app.window();
     let data = window.global::<SourcesData>();
-    let fields =
-        selected_plugin(app, &data).map_or_else(Fields::default, |plugin| Fields::supported(&plugin.definition));
+    let fields = selected_plugin(app, &data).map_or_else(Fields::default, |plugin| supported(app, &plugin.definition));
     data.set_supported(SourceFields {
         description: fields.description,
         status: fields.status,
@@ -516,7 +536,7 @@ fn start(app: &Rc<App>) {
     let Some(plugin) = selected_plugin(app, &data) else {
         return;
     };
-    let supported = Fields::supported(&plugin.definition);
+    let supported = supported(app, &plugin.definition);
     let engine = match Engine::new(plugin.definition) {
         Ok(engine) => Arc::new(engine),
         Err(error) => {

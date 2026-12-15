@@ -207,6 +207,8 @@ pub struct Caches {
     generation: u64,
     /// The first `Connected` of a session follows the first loads: nothing was missed yet.
     connected_before: bool,
+    /// A page asked for the catalogs: the persons and their roles load once the `Persons` feature is known to be on.
+    catalogs_wanted: bool,
 }
 
 impl Caches {
@@ -273,6 +275,22 @@ impl Caches {
                     features.insert(feature.key, feature.value);
                 }
                 match (feature.key, feature.value) {
+                    // The series come with their credits or without: everything is loaded again, the features kept.
+                    (FeatureType::Persons, _) => {
+                        *self = Caches {
+                            generation: self.generation + 1,
+                            connected_before: self.connected_before,
+                            features: self.features.take(),
+                            ..Caches::default()
+                        };
+                        vec![Change::Features, Change::Resync]
+                    }
+                    (FeatureType::Volumes, false) => {
+                        self.volumes_loading.clear();
+                        let mut changes = vec![Change::Features];
+                        changes.extend(self.volumes.drain().map(|(serie_id, _)| Change::Volumes(serie_id)));
+                        changes
+                    }
                     (FeatureType::AutomaticIssues, false) => {
                         self.automatic_chapter_issues.items = None;
                         self.automatic_serie_issues.items = None;
@@ -571,7 +589,11 @@ impl Store {
     }
 
     /// Loads each catalog unless it is loaded or loading; `Catalog` or `CatalogFailed` follows.
+    /// The persons and their roles only with the `Persons` feature: they follow the features when these are not loaded
+    /// yet.
     pub fn ensure_catalogs(&self, app: &Rc<App>) {
+        self.caches.borrow_mut().catalogs_wanted = true;
+        self.ensure_features(app);
         self.ensure_libraries(app);
         self.ensure_catalog(
             app,
@@ -587,6 +609,9 @@ impl Store {
                 .await
             },
         );
+        if !self.feature(FeatureType::Persons) {
+            return;
+        }
         self.ensure_catalog(
             app,
             Domain::Persons,
@@ -907,7 +932,7 @@ impl Store {
     /// Loads the volumes of a serie unless they are loaded or loading, when the user may read them; `Volumes` follows.
     /// A failure is logged; asking again tries again.
     pub fn ensure_volumes(&self, app: &Rc<App>, serie_id: i64) {
-        if !self.can(Permission::ReadVolumes) {
+        if !self.can(Permission::ReadVolumes) || !self.feature(FeatureType::Volumes) {
             return;
         }
         let Some(api) = app.api() else { return };
@@ -1133,6 +1158,9 @@ impl Store {
             .any(|change| matches!(change, Change::Features | Change::Resync))
         {
             crate::sidebar::refresh(app);
+        }
+        if changes.contains(&Change::Features) && self.caches.borrow().catalogs_wanted {
+            self.ensure_catalogs(app);
         }
         let mut subscribers = std::mem::take(&mut *self.subscribers.borrow_mut());
         subscribers.retain(|subscriber| changes.iter().all(|change| subscriber(app, change)));
@@ -1378,6 +1406,46 @@ mod tests {
             [Change::Issues]
         );
         assert_eq!(caches.reported_chapter_issues.items.as_ref().unwrap()[0].id, 2);
+    }
+
+    #[test]
+    fn turning_persons_on_or_off_reloads_everything_but_the_features() {
+        use manax_library::dto::feature::{Feature, FeatureType};
+        let mut caches = Caches {
+            connected_before: true,
+            features: Some(std::collections::HashMap::from([
+                (FeatureType::Persons, true),
+                (FeatureType::Ranks, true),
+            ])),
+            ..Caches::default()
+        };
+        caches.volumes.insert(1, std::rc::Rc::from(Vec::new()));
+        let generation = caches.generation;
+        let off = Notification::FeatureModified(Feature {
+            key: FeatureType::Persons,
+            value: false,
+        });
+        assert_eq!(caches.apply(off), [Change::Features, Change::Resync]);
+        assert!(caches.volumes.is_empty());
+        assert_eq!(caches.generation, generation + 1);
+        assert!(caches.connected_before);
+        let features = caches.features.as_ref().unwrap();
+        assert!(!features[&FeatureType::Persons]);
+        assert!(features[&FeatureType::Ranks]);
+    }
+
+    #[test]
+    fn turning_volumes_off_forgets_them() {
+        use manax_library::dto::feature::{Feature, FeatureType};
+        let mut caches = Caches::default();
+        caches.volumes.insert(4, std::rc::Rc::from(Vec::new()));
+        caches.volumes_loading.insert(5);
+        let off = Notification::FeatureModified(Feature {
+            key: FeatureType::Volumes,
+            value: false,
+        });
+        assert_eq!(caches.apply(off), [Change::Features, Change::Volumes(4)]);
+        assert!(caches.volumes.is_empty() && caches.volumes_loading.is_empty());
     }
 
     #[test]

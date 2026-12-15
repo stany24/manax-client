@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ManaxApi;
+use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
@@ -48,6 +49,13 @@ struct State {
 /// Who may start a migration: it creates series and uploads chapters.
 pub fn allowed(app: &App) -> bool {
     app.store().can(Permission::WriteSeries) && app.store().can(Permission::UploadChapter)
+}
+
+/// Warns that the authors are left out while the `Persons` feature is off.
+pub fn follow_features(app: &App) {
+    app.window()
+        .global::<MigrationData>()
+        .set_persons_off(!app.store().feature(FeatureType::Persons));
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -310,7 +318,8 @@ fn start(app: &Rc<App>) {
                 .and_then(|index| state.targets.get(index).cloned()),
         })
         .collect();
-    let steps = Step::all(!libraries.is_empty(), !users.is_empty());
+    let persons = app.store().feature(FeatureType::Persons);
+    let steps = Step::all(!libraries.is_empty(), !users.is_empty(), persons);
     if steps.is_empty() {
         data.set_status("MigrationNothingSelected".into());
         return;
@@ -348,6 +357,7 @@ fn start(app: &Rc<App>) {
         users,
         max_concurrent_uploads: usize::try_from(data.get_max_uploads()).unwrap_or(1).max(1),
         override_existing_chapters: data.get_override_chapters(),
+        persons,
     };
     let (events, mut received) = mpsc::unbounded_channel();
     let migrator = Migrator::new(api, komga, plan, events.clone(), state.cancelled.clone());

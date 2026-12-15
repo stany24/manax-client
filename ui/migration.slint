@@ -22,6 +22,8 @@ export global MigrationData {
     in property <[CreatedUserRow]> created-users;
     in-out property <int> max-uploads: 6;
     in-out property <bool> override-chapters;
+    // The `Persons` feature is off: the authors are not migrated.
+    in property <bool> persons-off;
     // The open cards: closed by `src/migration.rs` once done with, and by the user's hand.
     in-out property <bool> server-open: true;
     in-out property <bool> libraries-open: true;
@@ -308,6 +310,12 @@ export component MigrationTab inherits VerticalLayout {
                     checked <=> MigrationData.override-chapters;
                     enabled: !MigrationData.running;
                 }
+            }
+
+            if MigrationData.persons-off: InkText {
+                text: @tr("The persons feature is off: the authors of the series are not migrated.");
+                color: Theme.colors.warning;
+                wrap: word-wrap;
             }
 
             HorizontalLayout {

@@ -440,7 +440,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     for &id in &missing {
         state.posters.entry(id).or_insert(None);
     }
-    let banner_missing = serie.is_some() && state.banner.is_none();
+    let banner_missing = serie.is_some() && state.banner.is_none() && store.feature(FeatureType::Banners);
     if banner_missing {
         state.banner = Some(None);
     }
@@ -499,7 +499,11 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
             .and_then(|id| store.ranks()?.into_iter().find(|rank| rank.id == id))
             .map_or_else(Default::default, |rank| rank.name.as_str().into()),
     );
-    data.set_can_categories(store.can(Permission::ReadMyCategories) && store.can(Permission::WriteMyCategories));
+    data.set_can_categories(
+        store.feature(FeatureType::UserCategories)
+            && store.can(Permission::ReadMyCategories)
+            && store.can(Permission::WriteMyCategories),
+    );
     data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
     data.set_tab(state.tab);
     data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| volumes.len() as i32));
@@ -657,7 +661,12 @@ fn changed(app: &Rc<App>, page: &Rc<SeriePage>, change: &Change) {
             load(app, page);
         }
         // Reads, volumes and features need a permission to be loaded.
-        Change::Permissions | Change::Features => load(app, page),
+        Change::Permissions | Change::Features => {
+            if !app.store().feature(FeatureType::Banners) {
+                page.state.borrow_mut().banner = None;
+            }
+            load(app, page);
+        }
         // A deleted rank may have moved the serie to another.
         Change::Catalog(Domain::Ranks) => load_my_rank(app, page),
         Change::Poster(id) => {
