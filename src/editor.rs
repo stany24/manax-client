@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::editable::{Area, EditableImage, SaveError, Tip};
 use crate::navigation::Page;
 use crate::runtime::compute;
@@ -811,29 +811,30 @@ pub(crate) fn parse_color(hex: &str) -> Option<[u8; 3]> {
 }
 
 pub fn attach(app: &Rc<App>, data: EditorData) {
-    /// Runs `$body` with the app and the upload page on screen.
-    macro_rules! on {
-        ($on:ident, |$app:ident, $page:ident $(, $argument:ident)*| $body:expr) => {
-            let weak = Rc::downgrade(app);
-            data.$on(move |$($argument),*| {
-                if let Some($app) = weak.upgrade()
-                    && let Some($page) = current(&$app)
-                {
-                    $body
-                }
-            });
-        };
-    }
-
-    on!(on_select, |app, page, index| select(&app, &page, index as usize));
-    on!(on_previous, |app, page| step(&app, &page, false));
-    on!(on_next, |app, page| step(&app, &page, true));
-    on!(on_resized, |app, page, width, height| with(&app, &page, |editor| {
-        editor.size = (width, height);
+    data.on_select(bind!(app, |app, index| {
+        let Some(page) = current(&app) else { return };
+        select(&app, &page, index as usize)
     }));
-    on!(on_fit, |app, page| with(&app, &page, |editor| editor.fit_pending =
-        true));
-    on!(on_pressed, |app, page, x, y, button, shift, control| {
+    data.on_previous(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        step(&app, &page, false)
+    }));
+    data.on_next(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        step(&app, &page, true)
+    }));
+    data.on_resized(bind!(app, |app, width, height| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            editor.size = (width, height);
+        })
+    }));
+    data.on_fit(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.fit_pending = true)
+    }));
+    data.on_pressed(bind!(app, |app, x, y, button, shift, control| {
+        let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
             let walked = (!matches!(button, Button::Left | Button::Middle))
                 .then(|| walk(&Shortcut::Button(button)))
@@ -843,103 +844,135 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
                 None => with(&app, &page, |editor| editor.press(x, y, button, shift, control)),
             }
         }
-    });
-    on!(on_moved, |app, page, x, y, shift| with(&app, &page, |editor| editor
-        .moved(x, y, shift)));
-    on!(on_released, |app, page, button| {
+    }));
+    data.on_moved(bind!(app, |app, x, y, shift| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.moved(x, y, shift))
+    }));
+    data.on_released(bind!(app, |app, button| {
+        let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
             with(&app, &page, |editor| {
                 editor.release(button);
                 editor.save_pencil();
             });
         }
-    });
-    on!(on_exited, |app, page| with(&app, &page, |editor| editor.pointer = None));
-    on!(on_wheel, |app, page, x, y, dx, dy, shift, control| with(
-        &app,
-        &page,
-        |editor| { editor.scrolled(x, y, (dx, dy), shift, control) }
-    ));
-    on!(on_double_clicked, |app, page| with(&app, &page, |editor| {
-        if let (true, Some((x, y)), Some(area)) = (editor.crop_tool, editor.pointer, editor.crop)
-            && contains(area, editor.view.to_pixel(x, y))
-        {
+    }));
+    data.on_exited(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.pointer = None)
+    }));
+    data.on_wheel(bind!(app, |app, x, y, dx, dy, shift, control| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.scrolled(x, y, (dx, dy), shift, control))
+    }));
+    data.on_double_clicked(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            if let (true, Some((x, y)), Some(area)) = (editor.crop_tool, editor.pointer, editor.crop)
+                && contains(area, editor.view.to_pixel(x, y))
+            {
+                editor.interaction = Interaction::None;
+                editor.commit_crop();
+            }
+        })
+    }));
+    data.on_select_tool(bind!(app, |app, crop| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            editor.crop_tool = crop;
             editor.interaction = Interaction::None;
-            editor.commit_crop();
-        }
+            if !crop {
+                editor.crop = None;
+            }
+        })
     }));
-    on!(on_select_tool, |app, page, crop| with(&app, &page, |editor| {
-        editor.crop_tool = crop;
-        editor.interaction = Interaction::None;
-        if !crop {
-            editor.crop = None;
-        }
+    data.on_set_rectangle(bind!(app, |app, rectangle| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            editor.pencil.shape = if rectangle {
+                BrushShape::Rectangle
+            } else {
+                BrushShape::Circle
+            };
+            editor.save_pencil();
+        })
     }));
-    on!(on_set_rectangle, |app, page, rectangle| with(&app, &page, |editor| {
-        editor.pencil.shape = if rectangle {
-            BrushShape::Rectangle
-        } else {
-            BrushShape::Circle
-        };
-        editor.save_pencil();
-    }));
-    on!(on_set_pencil_size, |app, page, size, height| with(
-        &app,
-        &page,
-        |editor| {
+    data.on_set_pencil_size(bind!(app, |app, size, height| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
             editor.pencil.size = (size.max(1) as u32).min(MAX_PENCIL);
             editor.pencil.height = (height.max(1) as u32).min(MAX_PENCIL);
             editor.save_pencil();
-        }
-    ));
-    on!(on_set_color_hex, |app, page, hex| with(&app, &page, |editor| {
-        if let Some(color) = parse_color(&hex) {
-            editor.pencil.color = color;
-            editor.save_pencil();
-        }
+        })
     }));
-    on!(on_set_crop, |app, page, x, y, width, height| with(
-        &app,
-        &page,
-        |editor| { editor.set_crop(x, y, width, height) }
-    ));
-    on!(on_commit_crop, |app, page| with(&app, &page, Editor::commit_crop));
-    on!(on_cancel_crop, |app, page| with(&app, &page, |editor| editor.crop =
-        None));
-    on!(on_undo, |app, page| with(&app, &page, |editor| {
-        editor.crop = None;
-        if editor.image_mut().is_some_and(EditableImage::undo) {
-            editor.rebuild();
-        }
+    data.on_set_color_hex(bind!(app, |app, hex| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            if let Some(color) = parse_color(&hex) {
+                editor.pencil.color = color;
+                editor.save_pencil();
+            }
+        })
     }));
-    on!(on_redo, |app, page| with(&app, &page, |editor| {
-        editor.crop = None;
-        if editor.image_mut().is_some_and(EditableImage::redo) {
-            editor.rebuild();
-        }
+    data.on_set_crop(bind!(app, |app, x, y, width, height| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.set_crop(x, y, width, height))
     }));
-    on!(on_save, |app, page| save(&app, &page, false, false));
-    on!(on_save_all, |app, page| save(&app, &page, true, false));
-    on!(on_back, |app, page| {
+    data.on_commit_crop(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, Editor::commit_crop)
+    }));
+    data.on_cancel_crop(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.crop = None)
+    }));
+    data.on_undo(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            editor.crop = None;
+            if editor.image_mut().is_some_and(EditableImage::undo) {
+                editor.rebuild();
+            }
+        })
+    }));
+    data.on_redo(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| {
+            editor.crop = None;
+            if editor.image_mut().is_some_and(EditableImage::redo) {
+                editor.rebuild();
+            }
+        })
+    }));
+    data.on_save(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        save(&app, &page, false, false)
+    }));
+    data.on_save_all(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        save(&app, &page, true, false)
+    }));
+    data.on_back(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
         if page.editor.borrow().as_ref().is_some_and(Editor::unsaved) {
             with(&app, &page, |editor| editor.confirm_back = true);
         } else {
             leave(&app, &page);
         }
-    });
+    }));
     // 0 save, 1 discard, else stay.
-    on!(on_answer_back, |app, page, answer| {
+    data.on_answer_back(bind!(app, |app, answer| {
+        let Some(page) = current(&app) else { return };
         with(&app, &page, |editor| editor.confirm_back = false);
         match answer {
             0 => save(&app, &page, true, true),
             1 => leave(&app, &page),
             _ => {}
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_key(move |text, shift, control| {
-        let Some(app) = weak.upgrade() else { return false };
+    data.on_key(bind!(app, |app, text, shift, control| {
         let Some(page) = current(&app) else { return false };
         if page.tab() != UploadTab::ImageEditor {
             return false;
@@ -970,7 +1003,7 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
             _ => return false,
         }
         true
-    });
+    }));
 }
 
 #[cfg(test)]

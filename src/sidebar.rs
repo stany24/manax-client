@@ -6,7 +6,7 @@ use std::sync::Arc;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::BrowsePage;
 use crate::issues::IssuesPage;
 use crate::navigation::Page;
@@ -21,23 +21,15 @@ use crate::users::UsersPage;
 use crate::{AppWindow, Section, SidebarAccess};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.on_go_back(move || {
-        if let Some(app) = weak.upgrade() {
-            app.go_back();
-        }
-    });
+    window.on_go_back(bind!(app, |app| {
+        app.go_back();
+    }));
 
-    let weak = Rc::downgrade(app);
-    window.on_go_forward(move || {
-        if let Some(app) = weak.upgrade() {
-            app.go_forward();
-        }
-    });
+    window.on_go_forward(bind!(app, |app| {
+        app.go_forward();
+    }));
 
-    let weak = Rc::downgrade(app);
-    window.on_open_section(move |section| {
-        let Some(app) = weak.upgrade() else { return };
+    window.on_open_section(bind!(app, |app, section| {
         // An entry opens a new page each time, even the one already shown.
         let page = match section {
             Section::None => return,
@@ -55,7 +47,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::Upload => Page::Upload(UploadPage::new(&app)),
         };
         app.open_page(page);
-    });
+    }));
 }
 
 /// Loads the permissions of the signed-in user. Until they come, or when they cannot be read, only the entries that

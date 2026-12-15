@@ -8,7 +8,7 @@ use manax_library::notification::Notification;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc;
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::cleanup::{self, CleanupError, Event};
 use crate::editor::{self, Editor};
 use crate::manual::{self, ManualState};
@@ -105,27 +105,18 @@ impl UploadPage {
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<UploadData>();
-    let weak = Rc::downgrade(app);
-    data.on_fetch(move || {
-        if let Some(app) = weak.upgrade()
-            && let Some(Page::Upload(page)) = app.current_page()
-        {
+    data.on_fetch(bind!(app, |app| {
+        if let Some(Page::Upload(page)) = app.current_page() {
             fetch_all(&app, &page);
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_clean(move || {
-        if let Some(app) = weak.upgrade()
-            && let Some(Page::Upload(page)) = app.current_page()
-        {
+    }));
+    data.on_clean(bind!(app, |app| {
+        if let Some(Page::Upload(page)) = app.current_page() {
             clean(&app, &page);
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_skip(move || {
-        if let Some(app) = weak.upgrade()
-            && let Some(Page::Upload(page)) = app.current_page()
-        {
+    }));
+    data.on_skip(bind!(app, |app| {
+        if let Some(Page::Upload(page)) = app.current_page() {
             page.tab.set(match page.tab.get() {
                 UploadTab::Fetch => UploadTab::AutoCleanup,
                 UploadTab::ManualCleanup => UploadTab::AutoUpload,
@@ -133,92 +124,68 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             });
             show(&app, &page);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_upload(move || {
-        if let Some(app) = weak.upgrade()
-            && let Some(Page::Upload(page)) = app.current_page()
-        {
+    data.on_upload(bind!(app, |app| {
+        if let Some(Page::Upload(page)) = app.current_page() {
             auto_upload::start(&app, &page);
         }
-    });
+    }));
 
     manual::attach(app, window.global::<ManualData>());
     editor::attach(app, window.global::<EditorData>());
 
     let settings = window.global::<UploadSettingsData>();
     serie_pick::attach_links(app, window.global::<UploadSettingsData>());
-    let weak = Rc::downgrade(app);
-    settings.on_bind_key(move |index, text| {
-        let (Some(app), Some(key)) = (weak.upgrade(), key_name(&text)) else {
+    settings.on_bind_key(bind!(app, |app, index, text| {
+        let Some(key) = key_name(&text) else {
             return false;
         };
         bind_shortcut(&app, index, Shortcut::Key(key));
         true
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_bind_button(move |index, button| {
+    }));
+    settings.on_bind_button(bind!(app, |app, index, button| {
         let button = match button {
             0 => Button::Left,
             1 => Button::Right,
             2 => Button::Middle,
             _ => return,
         };
-        if let Some(app) = weak.upgrade() {
-            bind_shortcut(&app, index, Shortcut::Button(button));
-        }
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_add_sources(move || {
-        if let Some(app) = weak.upgrade() {
-            add_sources(&app);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_pick_processing_folder(move || {
-        if let Some(app) = weak.upgrade() {
-            pick_processing_folder(&app);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_remove_source(move |index| {
-        if let Some(app) = weak.upgrade() {
-            change_settings(&app, |settings| {
-                let index = index as usize;
-                if index < settings.source_folders.len() {
-                    settings.source_folders.remove(index);
-                }
-            });
-        }
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_add_format(move |format| {
+        bind_shortcut(&app, index, Shortcut::Button(button));
+    }));
+    settings.on_add_sources(bind!(app, |app| {
+        add_sources(&app);
+    }));
+    settings.on_pick_processing_folder(bind!(app, |app| {
+        pick_processing_folder(&app);
+    }));
+    settings.on_remove_source(bind!(app, |app, index| {
+        change_settings(&app, |settings| {
+            let index = index as usize;
+            if index < settings.source_folders.len() {
+                settings.source_folders.remove(index);
+            }
+        });
+    }));
+    settings.on_add_format(bind!(app, |app, format| {
         let format = format.trim().trim_start_matches(['*', '.']).to_lowercase();
-        if let Some(app) = weak.upgrade()
-            && !format.is_empty()
-        {
+        if !format.is_empty() {
             change_settings(&app, |settings| {
                 if !settings.formats_to_delete.contains(&format) {
                     settings.formats_to_delete.push(format);
                 }
             });
         }
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_remove_format(move |index| {
-        if let Some(app) = weak.upgrade() {
-            change_settings(&app, |settings| {
-                let index = index as usize;
-                if index < settings.formats_to_delete.len() {
-                    settings.formats_to_delete.remove(index);
-                }
-            });
-        }
-    });
-    let weak = Rc::downgrade(app);
-    settings.on_save(move || {
-        let Some(app) = weak.upgrade() else { return };
+    }));
+    settings.on_remove_format(bind!(app, |app, index| {
+        change_settings(&app, |settings| {
+            let index = index as usize;
+            if index < settings.formats_to_delete.len() {
+                settings.formats_to_delete.remove(index);
+            }
+        });
+    }));
+    settings.on_save(bind!(app, |app| {
         let window = app.window();
         let data = window.global::<UploadSettingsData>();
         change_settings(&app, |settings| {
@@ -233,7 +200,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             settings.scroll_step = data.get_scroll_step().max(1) as u32;
             settings.show_merge_button = data.get_show_merge_button();
         });
-    });
+    }));
 }
 
 pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {

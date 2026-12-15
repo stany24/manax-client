@@ -9,30 +9,21 @@ use manax_library::dto::save_point::SavePointCreateDto;
 use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::runtime::background;
 use crate::{AppWindow, FeatureRow, OnboardingData, Screen, notices};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<OnboardingData>();
-    let weak = Rc::downgrade(app);
-    data.on_create_save_point(move || {
-        if let Some(app) = weak.upgrade() {
-            create_save_point(&app);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_apply_features(move || {
-        if let Some(app) = weak.upgrade() {
-            apply_features(&app);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_skip(move || {
-        if let Some(app) = weak.upgrade() {
-            finish(&app);
-        }
-    });
+    data.on_create_save_point(bind!(app, |app| {
+        create_save_point(&app);
+    }));
+    data.on_apply_features(bind!(app, |app| {
+        apply_features(&app);
+    }));
+    data.on_skip(bind!(app, |app| {
+        finish(&app);
+    }));
 }
 
 /// Empties the forms, when the session ends.

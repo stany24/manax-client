@@ -14,7 +14,7 @@ use manax_library::dto::setting::{ArchiveFormat, ImageFormat, SettingsDataDto};
 use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
@@ -150,24 +150,18 @@ fn issue_fields(data: &ServerSettingsData, settings: SettingsDataDto) -> Setting
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<ServerSettingsData>();
     let on = |work: fn(&Rc<App>, &Rc<ServerSettingsPage>)| {
-        let weak = Rc::downgrade(app);
-        move || {
-            if let Some(app) = weak.upgrade()
-                && let Some(page) = app.current_server_settings()
-            {
+        bind!(app, |app| {
+            if let Some(page) = app.current_server_settings() {
                 work(&app, &page);
             }
-        }
+        })
     };
     let on_id = |work: fn(&Rc<App>, &Rc<ServerSettingsPage>, i64)| {
-        let weak = Rc::downgrade(app);
-        move |id: i32| {
-            if let Some(app) = weak.upgrade()
-                && let Some(page) = app.current_server_settings()
-            {
+        bind!(app, |app, id: i32| {
+            if let Some(page) = app.current_server_settings() {
                 work(&app, &page, id.into());
             }
-        }
+        })
     };
     data.on_apply_features(on(apply_features));
     data.on_apply_storage(on(|app, _| apply(app, Tab::Storage)));

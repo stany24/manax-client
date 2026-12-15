@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::navigation::Page;
 use crate::runtime::{compute, page_permits};
 use crate::upload::UploadPage;
@@ -572,22 +572,12 @@ fn button_of(button: i32) -> Option<Button> {
 }
 
 pub fn attach(app: &Rc<App>, data: ManualData) {
-    /// Runs `$body` with the app and the upload page on screen.
-    macro_rules! on {
-        ($on:ident, |$app:ident, $page:ident $(, $argument:ident)*| $body:expr) => {
-            let weak = Rc::downgrade(app);
-            data.$on(move |$($argument),*| {
-                if let Some($app) = weak.upgrade()
-                    && let Some($page) = current(&$app)
-                {
-                    $body
-                }
-            });
-        };
-    }
-
-    on!(on_reload, |app, page| reload(&app, &page));
-    on!(on_select, |app, page, serie, chapter| {
+    data.on_reload(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        reload(&app, &page)
+    }));
+    data.on_select(bind!(app, |app, serie, chapter| {
+        let Some(page) = current(&app) else { return };
         let selected = page
             .manual
             .series
@@ -597,8 +587,9 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
         if selected.is_some() {
             select(&app, &page, selected);
         }
-    });
-    on!(on_resized, |app, page, width, height| {
+    }));
+    data.on_resized(bind!(app, |app, width, height| {
+        let Some(page) = current(&app) else { return };
         let state = &page.manual;
         let widened = state.view.get().0 != width;
         state.view.set((width, height));
@@ -609,25 +600,31 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
             }
             layout(&app, &page);
         }
-    });
-    on!(on_zoom, |app, page, closer| {
+    }));
+    data.on_zoom(bind!(app, |app, closer| {
+        let Some(page) = current(&app) else { return };
         let state = &page.manual;
         state.zoomed_by_user.set(true);
         let columns = state.columns.get();
         let columns = if closer { columns.saturating_sub(1) } else { columns + 1 };
         state.columns.set(columns.clamp(1, MAX_COLUMNS));
         layout(&app, &page);
-    });
-    on!(on_scrolled, |_app, page, y| page.manual.scroll.set(y));
-    on!(on_hover, |_app, page, index, inside| {
+    }));
+    data.on_scrolled(bind!(app, |app, y| {
+        let Some(page) = current(&app) else { return };
+        page.manual.scroll.set(y)
+    }));
+    data.on_hover(bind!(app, |app, index, inside| {
+        let Some(page) = current(&app) else { return };
         let hovered = &page.manual.hovered;
         if inside {
             hovered.set(Some(index as usize));
         } else if hovered.get() == Some(index as usize) {
             hovered.set(None);
         }
-    });
-    on!(on_pressed, |app, page, index, button| {
+    }));
+    data.on_pressed(bind!(app, |app, index, button| {
+        let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
             let settings = upload_settings::load(&upload_settings::file());
             let image = usize::try_from(index).ok();
@@ -635,26 +632,27 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
                 run(&app, &page, command, image);
             }
         }
-    });
-    on!(on_merge, |app, page, index| run(
-        &app,
-        &page,
-        Command::Merge,
-        Some(index as usize)
-    ));
-    on!(on_remove_to_edit, |_app, page, index| {
+    }));
+    data.on_merge(bind!(app, |app, index| {
+        let Some(page) = current(&app) else { return };
+        run(&app, &page, Command::Merge, Some(index as usize))
+    }));
+    data.on_remove_to_edit(bind!(app, |app, index| {
+        let Some(page) = current(&app) else { return };
         let mut to_edit = page.manual.to_edit.borrow_mut();
         if (index as usize) < to_edit.len() {
             to_edit.remove(index as usize);
         }
         drop(to_edit);
         show_to_edit(&page);
-    });
-    on!(on_clear_to_edit, |_app, page| {
+    }));
+    data.on_clear_to_edit(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
         page.manual.to_edit.borrow_mut().clear();
         show_to_edit(&page);
-    });
-    on!(on_edit_selected, |app, page| {
+    }));
+    data.on_edit_selected(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
         let images: Vec<PathBuf> = page
             .manual
             .to_edit
@@ -666,11 +664,9 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
         if !images.is_empty() {
             editor::open(&app, &page, images);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_key(move |text, control| {
-        let Some(app) = weak.upgrade() else { return false };
+    data.on_key(bind!(app, |app, text, control| {
         let Some(page) = current(&app) else { return false };
         if page.tab() != UploadTab::ManualCleanup {
             return false;
@@ -690,7 +686,7 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
             run(&app, &page, command, image);
         }
         command.is_some()
-    });
+    }));
 }
 
 #[cfg(test)]

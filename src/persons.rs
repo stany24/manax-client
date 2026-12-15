@@ -11,7 +11,7 @@ use manax_library::dto::person::PersonCreateDto;
 use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto, PersonRoleUpdateDto};
 use slint::{ComponentHandle, Model, ModelRc, Timer, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
@@ -104,17 +104,13 @@ impl PersonsPage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<PersonsData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_columns_changed(move |columns| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_columns_changed(bind!(app, |app, columns| {
         let Some(page) = app.current_persons() else { return };
         page.state.borrow_mut().columns = columns.max(1) as usize;
         render(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_create_person(move |first_name, last_name| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_create_person(bind!(app, |app, first_name, last_name| {
         let popup = Popup::new(PopupKind::Person, |api, form| async move {
             let person = PersonCreateDto {
                 first_name: form.first_name,
@@ -130,11 +126,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_create_role(move |name| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_create_role(bind!(app, |app, name| {
         let popup = Popup::new(PopupKind::Role, |api, form| async move {
             let role = PersonRoleCreateDto { name: form.name };
             api.create_person_role(&role).await.map(drop)
@@ -144,11 +138,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit_role(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit_role(bind!(app, |app, id| {
         let id = id as i64;
         let Some(role) = role(&app, id) else { return };
         let popup = Popup::new(PopupKind::Role, move |api, form| async move {
@@ -160,11 +152,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_delete_role(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_delete_role(bind!(app, |app, id| {
         let id = id as i64;
         let Some(role) = role(&app, id) else { return };
         let popup = Popup::new(PopupKind::DeleteRole, move |api, _| async move {
@@ -175,7 +165,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 }
 
 fn role(app: &App, id: i64) -> Option<Rc<PersonRoleDto>> {

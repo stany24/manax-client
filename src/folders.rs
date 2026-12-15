@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::runtime::background;
 use crate::{AppWindow, FolderData, NamedFolder};
 
@@ -15,12 +15,9 @@ use crate::{AppWindow, FolderData, NamedFolder};
 static ASKED: AtomicU64 = AtomicU64::new(0);
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.global::<FolderData>().on_browse(move |path| {
-        if let Some(app) = weak.upgrade() {
-            browse(&app, path.trim().to_owned());
-        }
-    });
+    window.global::<FolderData>().on_browse(bind!(app, |app, path| {
+        browse(&app, path.trim().to_owned());
+    }));
 }
 
 fn browse(app: &Rc<App>, path: String) {

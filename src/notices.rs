@@ -9,7 +9,7 @@ use std::time::Duration;
 use manax_library::dto::save_point::SavePointDeletionDto;
 use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::runtime::background;
 use crate::{AppWindow, Notice, NoticesData};
@@ -128,11 +128,9 @@ impl Notices {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<NoticesData>();
     data.set_notices(ModelRc::from(app.notices.borrow().model.clone()));
-    let weak = Rc::downgrade(app);
-    data.on_dismiss(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_dismiss(bind!(app, |app, id| {
         change(&app, |notices| notices.dismiss(id));
-    });
+    }));
 }
 
 fn change<T>(app: &App, work: impl FnOnce(&mut Notices) -> T) -> T {

@@ -7,7 +7,7 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::tag::{TagCreateDto, TagDto, TagUpdateDto};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
@@ -44,9 +44,7 @@ impl TagsPage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<TagsData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_create(move |name| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_create(bind!(app, |app, name| {
         let popup = Popup::new(PopupKind::Tag, |api, form| async move {
             let tag = TagCreateDto {
                 name: form.name,
@@ -60,18 +58,14 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit(bind!(app, |app, id| {
         let Some(tag) = tag(&app, id as i64) else { return };
         edit(&app, &tag);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_delete(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_delete(bind!(app, |app, id| {
         let id = id as i64;
         let Some(tag) = tag(&app, id) else { return };
         let popup = Popup::new(
@@ -83,7 +77,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 }
 
 fn tag(app: &App, id: i64) -> Option<Rc<TagDto>> {

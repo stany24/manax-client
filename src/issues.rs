@@ -11,7 +11,7 @@ use manax_library::dto::issue::{IssueChapterAutomaticType, IssueSerieAutomaticTy
 use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::runtime::background;
@@ -157,9 +157,7 @@ impl IssuesPage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<IssuesData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_filtered(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_filtered(bind!(app, |app| {
         let Some(page) = app.current_issues() else { return };
         {
             let window = app.window();
@@ -175,11 +173,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             filters.library = Some(i64::from(data.get_library())).filter(|id| *id >= 0);
         }
         render(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_cycle_type(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_cycle_type(bind!(app, |app, id| {
         let Some(page) = app.current_issues() else { return };
         {
             let mut state = page.state.borrow_mut();
@@ -187,11 +183,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             *state = state.cycled();
         }
         render(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_open(move |key| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_open(bind!(app, |app, key| {
         let Some(page) = app.current_issues() else { return };
         let target = page.state.borrow().targets.get(key.as_str()).cloned();
         match target {
@@ -199,11 +193,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Some(Target::Serie { serie, .. }) => open_serie(&app, serie),
             None => {}
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_close(move |key| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_close(bind!(app, |app, key| {
         let Some(page) = app.current_issues() else { return };
         let target = page.state.borrow().targets.get(key.as_str()).cloned();
         let (chapter, id) = match target {
@@ -227,7 +219,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                 app.failed(&error);
             }
         });
-    });
+    }));
 }
 
 /// Replaces the file of the chapter; a user who cannot, sees its serie.

@@ -26,6 +26,19 @@ use crate::{
     serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
 };
 
+/// Wires a Slint callback to the app without owning it: `data.on_x(bind!(app, |app, index| ...))`. The closure
+/// holds a `Weak` and does nothing (returns `Default::default()`) once the app is gone.
+macro_rules! bind {
+    ($app:expr, |$upgraded:ident $(, $argument:tt $(: $type:ty)?)*| $body:expr) => {{
+        let weak = std::rc::Rc::downgrade($app);
+        move |$($argument $(: $type)?),*| match weak.upgrade() {
+            Some($upgraded) => $body,
+            None => Default::default(),
+        }
+    }};
+}
+pub(crate) use bind;
+
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
     window: slint::Weak<AppWindow>,
@@ -157,36 +170,21 @@ impl App {
 const SESSION_EXPIRED: &str = "SessionExpired";
 
 pub fn wire(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.on_login(move || {
-        if let Some(app) = weak.upgrade() {
-            login(&app, false);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    window.on_claim(move || {
-        if let Some(app) = weak.upgrade() {
-            login(&app, true);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    window.on_connect(move || {
-        if let Some(app) = weak.upgrade() {
-            connect(&app, "");
-        }
-    });
-    let weak = Rc::downgrade(app);
-    window.on_sign_out(move || {
-        if let Some(app) = weak.upgrade() {
-            sign_out(&app, false);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    window.on_sign_out_everywhere(move || {
-        if let Some(app) = weak.upgrade() {
-            sign_out(&app, true);
-        }
-    });
+    window.on_login(bind!(app, |app| {
+        login(&app, false);
+    }));
+    window.on_claim(bind!(app, |app| {
+        login(&app, true);
+    }));
+    window.on_connect(bind!(app, |app| {
+        connect(&app, "");
+    }));
+    window.on_sign_out(bind!(app, |app| {
+        sign_out(&app, false);
+    }));
+    window.on_sign_out_everywhere(bind!(app, |app| {
+        sign_out(&app, true);
+    }));
 }
 
 /// Fills the sign-in screen with what was remembered, and resumes the remembered session.

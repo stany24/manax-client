@@ -5,18 +5,15 @@ use std::sync::Arc;
 
 use slint::ComponentHandle;
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::navigation::Page;
 use crate::runtime::background;
 use crate::{AccountData, AppWindow};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.global::<AccountData>().on_change(move || {
-        if let Some(app) = weak.upgrade() {
-            change(&app);
-        }
-    });
+    window.global::<AccountData>().on_change(bind!(app, |app| {
+        change(&app);
+    }));
 }
 
 /// Empties the form, when the page opens or closes.
