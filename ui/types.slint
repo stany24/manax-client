@@ -451,6 +451,13 @@ export struct StatSerie {
     poster: image,
 }
 
+/// A rank of the tier list and the series the user gave it.
+export struct Tier {
+    id: int,
+    name: string,
+    series: [StatSerie],
+}
+
 export struct NamedFolder {
     name: string,
     path: string,

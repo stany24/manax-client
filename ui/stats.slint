@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
-import { CardMetrics, ReadsSeries, Section, Sections, StatRow, StatSerie } from "types.slint";
+import { CardMetrics, ReadsSeries, Section, Sections, StatRow, StatSerie, Tier } from "types.slint";
 import { SerieCardView } from "series.slint";
-import { InkCard, InkChoice, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
+import { InkCard, InkChoice, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
@@ -25,6 +25,29 @@ export global StatsData {
     // The top of the reads chart, set by Rust to the default of the period shown and changed by the user: the periods
     // above it are cut.
     in-out property <int> reads-cap;
+
+    // The tab of the user stats page shown: 0 the overview, 1 the tier list.
+    in-out property <int> user-tab;
+    // The tier list is offered: the ranks feature is on and the user may read the ranks.
+    in property <bool> show-tiers;
+    // The user may rank series: the posters can be dragged.
+    in property <bool> can-rank;
+    // A key of `Texts`; empty once the ranks, the series and the ranks the user gave are there.
+    in property <string> tiers-status;
+    // The ranks, best first, each with the series the user gave it.
+    in property <[Tier]> tiers;
+    // The series the user gave no rank.
+    in property <[StatSerie]> unranked;
+    // The serie dragged, -1 when none, with its poster and the pointer in window coordinates.
+    in-out property <int> dragged: -1;
+    in-out property <image> drag-poster;
+    in-out property <string> drag-title;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+    // The rank under the dragged poster: -1 the unranked series, -2 none.
+    in-out property <int> drop-target: -2;
+    // A serie dropped on a rank, -1 to unrank it.
+    callback move-serie(int, int);
 
     in property <string> disk-used;
     in property <string> disk-available;
@@ -201,13 +224,245 @@ component Figure inherits HorizontalLayout {
     }
 }
 
+/// A serie of the tier list: its poster, or its title until the poster is there. Clicked, it opens the serie; dragged,
+/// it goes to the rank it is dropped on, when the user may rank.
+component TierCard inherits Rectangle {
+    in property <StatSerie> serie;
+    property <bool> dragging: StatsData.dragged == root.serie.id;
+    // The pointer went far enough while pressed: the release is a drop, not a click.
+    property <bool> moved-away;
+    width: 64px;
+    height: 96px;
+    border-radius: Theme.radius-small;
+    background: Theme.colors.control;
+    clip: true;
+    opacity: root.dragging ? 0.35 : 1;
+
+    InkMuted {
+        x: 4px;
+        width: parent.width - 8px;
+        height: parent.height;
+        text: root.serie.title;
+        font-size: Theme.font-size-caption;
+        wrap: word-wrap;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.serie.poster;
+        image-fit: cover;
+    }
+
+    if touch.has-hover && StatsData.dragged < 0: Rectangle {
+        border-radius: Theme.radius-small;
+        border-width: 2px;
+        border-color: Theme.colors.accent;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: !StatsData.can-rank ? MouseCursor.pointer : root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(event) => {
+            if event.button != PointerEventButton.left {
+                return;
+            }
+            if event.kind == PointerEventKind.down {
+                root.moved-away = false;
+            } else if root.dragging && (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                let target = StatsData.drop-target;
+                StatsData.dragged = -1;
+                StatsData.drop-target = -2;
+                if event.kind == PointerEventKind.up && target != -2 {
+                    StatsData.move-serie(root.serie.id, target);
+                }
+            }
+        }
+        moved => {
+            if !StatsData.can-rank || !self.pressed {
+                return;
+            }
+            if !root.dragging && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px) {
+                root.moved-away = true;
+                StatsData.drag-poster = root.serie.poster;
+                StatsData.drag-title = root.serie.title;
+                StatsData.dragged = root.serie.id;
+            }
+            if root.dragging {
+                StatsData.drag-x = root.absolute-position.x + self.mouse-x;
+                StatsData.drag-y = root.absolute-position.y + self.mouse-y;
+            }
+        }
+        clicked => {
+            if !root.moved-away {
+                StatsData.open-serie(root.serie.id);
+            }
+        }
+    }
+}
+
+/// Where a dragged poster is dropped: a rank (`id`), or the unranked series (-1). It is the drop target while the
+/// poster is over it, inside the part of its scroll view shown (`shown-top` to `shown-bottom`, window coordinates).
+component DropZone inherits Rectangle {
+    in property <int> id;
+    in property <length> shown-top;
+    in property <length> shown-bottom;
+    property <bool> under: StatsData.dragged >= 0
+        && StatsData.drag-y >= max(self.absolute-position.y, root.shown-top)
+        && StatsData.drag-y < min(self.absolute-position.y + self.height, root.shown-bottom)
+        && StatsData.drag-x >= self.absolute-position.x && StatsData.drag-x < self.absolute-position.x + self.width;
+    changed under => {
+        if self.under {
+            StatsData.drop-target = root.id;
+        } else if StatsData.drop-target == root.id {
+            StatsData.drop-target = -2;
+        }
+    }
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.under ? Theme.colors.accent : Theme.colors.border;
+    background: root.under ? Theme.colors.accent-soft : Theme.colors.surface;
+}
+
+/// The name at the start of a line of the tier list; "Unranked" for the unranked series (`id` -1).
+component TierLabel inherits Rectangle {
+    in property <int> id;
+    in property <string> name;
+    width: 110px;
+    min-height: 96px;
+    border-radius: Theme.radius-small;
+    background: root.id >= 0 ? Theme.colors.accent-fill : Theme.colors.control;
+    Text {
+        x: 6px;
+        width: parent.width - 12px;
+        text: root.id >= 0 ? root.name : @tr("Unranked");
+        color: root.id >= 0 ? Theme.colors.on-accent : Theme.colors.secondary;
+        font-size: Theme.font-size-large;
+        font-weight: 600;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// The posters of a line of the tier list, wrapped.
+component TierSeries inherits FlexboxLayout {
+    in property <[StatSerie]> series;
+    spacing-horizontal: 6px;
+    spacing-vertical: 6px;
+    for serie in root.series: TierCard {
+        serie: serie;
+    }
+}
+
+/// A rank of the tier list and the series the user gave it.
+component TierLine inherits DropZone {
+    in property <string> name;
+    in property <[StatSerie]> series;
+
+    HorizontalLayout {
+        padding: Theme.spacing-small;
+        spacing: Theme.spacing;
+        TierLabel {
+            id: root.id;
+            name: root.name;
+        }
+
+        TierSeries {
+            horizontal-stretch: 1;
+            series: root.series;
+        }
+    }
+}
+
+/// The ranks the user gave, best first, over the series without one; posters are dragged from one to another. The
+/// unranked series scroll beside their label, which stays.
+component TierList inherits VerticalLayout {
+    padding: Theme.page-padding;
+    padding-top: Theme.spacing-large;
+    spacing: Theme.spacing;
+
+    if StatsData.tiers-status != "": InkMuted {
+        text: Texts.text(StatsData.tiers-status);
+        horizontal-alignment: center;
+    }
+    if StatsData.tiers-status == "" && StatsData.can-rank: InkMuted {
+        text: @tr("Drag a poster to another rank to change it.");
+    }
+    if StatsData.tiers-status == "": tiers := ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: tiers.visible-width;
+            spacing: Theme.spacing-small;
+            alignment: start;
+            for tier in StatsData.tiers: TierLine {
+                id: tier.id;
+                name: tier.name;
+                series: tier.series;
+                shown-top: tiers.absolute-position.y;
+                shown-bottom: tiers.absolute-position.y + tiers.height;
+            }
+        }
+    }
+    if StatsData.tiers-status == "": pool := DropZone {
+        id: -1;
+        height: 230px;
+        shown-top: self.absolute-position.y;
+        shown-bottom: self.absolute-position.y + self.height;
+        HorizontalLayout {
+            padding: Theme.spacing-small;
+            spacing: Theme.spacing;
+            TierLabel {
+                id: -1;
+            }
+
+            posters := ScrollView {
+                horizontal-stretch: 1;
+                // A layout, so that the posters take their height and the view scrolls.
+                VerticalLayout {
+                    width: posters.visible-width;
+                    TierSeries {
+                        series: StatsData.unranked;
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component UserStatsView inherits Rectangle {
+    property <bool> tiers-shown: StatsData.show-tiers && StatsData.user-tab == 1;
+
     VerticalLayout {
         PageHeader {
             title: Sections.label(Section.user-stats);
         }
 
-        scroll := ScrollView {
+        if StatsData.show-tiers: TabBar {
+            InkTab {
+                text: @tr("Overview");
+                selected: !root.tiers-shown;
+                clicked => {
+                    StatsData.user-tab = 0;
+                }
+            }
+
+            InkTab {
+                text: @tr("Tier list");
+                selected: root.tiers-shown;
+                clicked => {
+                    StatsData.user-tab = 1;
+                }
+            }
+        }
+
+        if root.tiers-shown: TierList {
+            vertical-stretch: 1;
+        }
+
+        if !root.tiers-shown: scroll := ScrollView {
             VerticalLayout {
                 width: scroll.visible-width;
                 padding: Theme.page-padding;
@@ -271,6 +526,36 @@ export component UserStatsView inherits Rectangle {
                     ReadsChart { }
                 }
             }
+        }
+    }
+
+    // The poster dragged, under the pointer.
+    if StatsData.dragged >= 0: Rectangle {
+        x: StatsData.drag-x - root.absolute-position.x - 32px;
+        y: StatsData.drag-y - root.absolute-position.y - 48px;
+        width: 64px;
+        height: 96px;
+        border-radius: Theme.radius-small;
+        background: Theme.colors.control;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.shadow;
+        clip: true;
+        InkMuted {
+            x: 4px;
+            width: parent.width - 8px;
+            text: StatsData.drag-title;
+            font-size: Theme.font-size-caption;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: StatsData.drag-poster;
+            image-fit: cover;
         }
     }
 }

@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::chrono::{Datelike, Days, Months, NaiveDate};
 use manax_library::dto::feature::FeatureType;
+use manax_library::dto::permission::Permission;
+use manax_library::dto::rank::{RankDto, UserRankCreateDto};
+use manax_library::dto::serie::SerieDto;
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -16,7 +19,13 @@ use crate::app::App;
 use crate::models::patch;
 use crate::posters::{self, Owner};
 use crate::runtime::background;
-use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData};
+use crate::store::{Change, Domain};
+use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData, Tier, notices};
+
+/// The width of a poster of the tier list.
+const TIER_POSTER_WIDTH: f32 = 64.0;
+/// What `StatsData.move-serie` gets for the unranked series.
+const UNRANKED: i64 = -1;
 
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
@@ -41,6 +50,24 @@ impl<T> Default for Loaded<T> {
 pub struct UserStatsPage {
     state: RefCell<Loaded<UserStatsDto>>,
     ranks: Rc<VecModel<StatRow>>,
+    tiers: Tiers,
+}
+
+/// The tier list: the series of each rank the user gave, and those without one.
+#[derive(Default)]
+struct Tiers {
+    /// The rank the user gave each serie, by serie; `None` until loaded.
+    given: RefCell<Option<HashMap<i64, i64>>>,
+    /// The key of the error when they could not be loaded.
+    error: RefCell<Option<String>>,
+    rows: Rc<VecModel<Tier>>,
+    /// The series of each rank, kept so that their rows are patched in place.
+    series: RefCell<HashMap<i64, Rc<VecModel<StatSerie>>>>,
+    unranked: Rc<VecModel<StatSerie>>,
+    /// `None` while loading.
+    posters: RefCell<HashMap<i64, Option<slint::Image>>>,
+    /// Set when the page closes, for the posters still queued.
+    canceled: RefCell<Arc<AtomicBool>>,
 }
 
 pub struct ServerStatsPage {
@@ -58,12 +85,9 @@ impl UserStatsPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
             ranks: Rc::default(),
+            tiers: Tiers::default(),
         });
-        app.store().subscribe(&page, |app, page, change| {
-            if matches!(change, crate::store::Change::Features) && page.state.borrow().shown {
-                show_ranks(app);
-            }
-        });
+        app.store().subscribe(&page, user_changed);
         if let Some(api) = app.api() {
             let (app, page) = (app.clone(), page.clone());
             App::spawn(async move {
@@ -125,19 +149,133 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             app.window().invoke_open_serie(id);
         }
     });
+    let weak = Rc::downgrade(app);
+    window.global::<StatsData>().on_move_serie(move |serie_id, rank_id| {
+        let Some(app) = weak.upgrade() else { return };
+        if let Some(crate::navigation::Page::UserStats(page)) = app.current_page() {
+            move_serie(&app, &page, i64::from(serie_id), i64::from(rank_id));
+        }
+    });
 }
 
 pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {
     page.state.borrow_mut().shown = true;
+    page.tiers.canceled.take();
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_ranks(ModelRc::from(page.ranks.clone()));
+    data.set_tiers(ModelRc::from(page.tiers.rows.clone()));
+    data.set_unranked(ModelRc::from(page.tiers.unranked.clone()));
+    data.set_dragged(-1);
+    data.set_drop_target(-2);
     show_ranks(app);
+    // The serie page may have changed them meanwhile.
+    load_tiers(app, page);
     render_user(page, app);
 }
 
 pub fn user_closed(page: &Rc<UserStatsPage>) {
     page.state.borrow_mut().shown = false;
+    // Posters are released; the response cache gives them back.
+    let tiers = &page.tiers;
+    tiers.canceled.borrow().store(true, Ordering::Relaxed);
+    tiers.posters.borrow_mut().clear();
+    tiers.series.borrow_mut().clear();
+    tiers.rows.set_vec(Vec::new());
+    tiers.unranked.set_vec(Vec::new());
+}
+
+/// Follows the store.
+fn user_changed(app: &Rc<App>, page: &Rc<UserStatsPage>, change: &Change) {
+    if !page.state.borrow().shown {
+        return;
+    }
+    match change {
+        Change::Features | Change::Permissions | Change::Resync => {
+            show_ranks(app);
+            load_tiers(app, page);
+        }
+        Change::Poster(id) => {
+            page.tiers.posters.borrow_mut().remove(id);
+        }
+        Change::Catalog(Domain::Ranks)
+        | Change::CatalogFailed(Domain::Ranks, _)
+        | Change::SeriesLoaded
+        | Change::SeriesFailed(_)
+        | Change::Serie(_)
+        | Change::SerieRemoved(_) => {}
+        _ => return,
+    }
+    render_user(page, app);
+}
+
+/// Whether the tier list is offered: the ranks feature is on and the user may read them.
+fn tiers_allowed(app: &App) -> bool {
+    app.store().feature(FeatureType::Ranks) && app.store().can(Permission::ReadRanks)
+}
+
+/// Loads the ranks, the series and the ranks the user gave them.
+fn load_tiers(app: &Rc<App>, page: &Rc<UserStatsPage>) {
+    if !tiers_allowed(app) {
+        return;
+    }
+    app.store().ensure_ranks(app);
+    app.store().ensure_series(app);
+    let Some(api) = app.api() else { return };
+    page.tiers.error.take();
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        match background(async move { api.my_ranks().await }).await {
+            Ok(given) => {
+                *page.tiers.given.borrow_mut() = Some(given.iter().map(|rank| (rank.serie_id, rank.rank_id)).collect());
+            }
+            Err(error) => *page.tiers.error.borrow_mut() = Some(app.failed(&error)),
+        }
+        render_user(&page, &app);
+    });
+}
+
+/// Gives the serie the rank dropped on, or none, at once; put back as it was when the server refuses.
+fn move_serie(app: &Rc<App>, page: &Rc<UserStatsPage>, serie_id: i64, rank_id: i64) {
+    let Some(api) = app.api() else { return };
+    let before = {
+        let mut given = page.tiers.given.borrow_mut();
+        let Some(given) = given.as_mut() else { return };
+        let before = given.get(&serie_id).copied();
+        if before == Some(rank_id) || (before.is_none() && rank_id == UNRANKED) {
+            return;
+        }
+        if rank_id == UNRANKED {
+            given.remove(&serie_id);
+        } else {
+            given.insert(serie_id, rank_id);
+        }
+        before
+    };
+    render_user(page, app);
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        let result = background(async move {
+            if rank_id == UNRANKED {
+                api.remove_my_rank(serie_id).await
+            } else {
+                api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await
+            }
+        })
+        .await;
+        let Err(error) = result else { return };
+        let key = app.failed(&error);
+        notices::show(&app, &key);
+        if let Some(given) = page.tiers.given.borrow_mut().as_mut()
+            && given.get(&serie_id).copied().unwrap_or(UNRANKED) == rank_id
+        {
+            match before {
+                Some(before) => given.insert(serie_id, before),
+                None => given.remove(&serie_id),
+            };
+        }
+        render_user(&page, &app);
+    });
 }
 
 pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
@@ -166,10 +304,14 @@ fn status<T>(loaded: &Loaded<T>) -> &str {
     }
 }
 
-/// The ranks card follows the ranks feature.
+/// The ranks card and the tier list follow the ranks feature.
 fn show_ranks(app: &Rc<App>) {
     let on = app.store().feature(FeatureType::Ranks);
-    app.window().global::<StatsData>().set_show_ranks(on);
+    let window = app.window();
+    let data = window.global::<StatsData>();
+    data.set_show_ranks(on);
+    data.set_show_tiers(tiers_allowed(app));
+    data.set_can_rank(tiers_allowed(app) && app.store().can(Permission::SetMyRank));
 }
 
 fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
@@ -177,6 +319,7 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     if !state.shown {
         return;
     }
+    render_tiers(page, app);
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_status(status(&state).into());
@@ -187,12 +330,18 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     data.set_chapters_read(stats.chapters_read as i32);
     data.set_chapters_remaining(stats.chapters_remaining() as i32);
 
-    let mut ranks: Vec<_> = stats.ranks.iter().collect();
-    ranks.sort_by_key(|count| (count.rank.value, count.rank.id));
-    let counts: Vec<(String, i64)> = ranks
-        .iter()
-        .map(|count| (count.rank.name.clone(), i64::from(count.count)))
-        .collect();
+    // From the ranks given once known, so that the tier list's changes show.
+    let counts = match (app.store().ranks(), page.tiers.given.borrow().as_ref()) {
+        (Some(ranks), Some(given)) => distribution(&ranks, given),
+        _ => {
+            let mut ranks: Vec<_> = stats.ranks.iter().collect();
+            ranks.sort_by_key(|count| (count.rank.value, count.rank.id));
+            ranks
+                .iter()
+                .map(|count| (count.rank.name.clone(), i64::from(count.count)))
+                .collect()
+        }
+    };
     patch(&page.ranks, bars(&counts), |row| row.label.clone());
     let series: Vec<ReadsSeries> = Period::ALL.iter().map(|period| reads_series(stats, *period)).collect();
     // The top goes back to its default for the period shown.
@@ -201,6 +350,131 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
         .min(series.len() - 1);
     data.set_reads_cap(series[period].default_cap);
     data.set_reads(ModelRc::new(VecModel::from(series)));
+}
+
+/// The series per rank given, lowest rank first, ranks given no serie left out (as the server counts them).
+fn distribution(ranks: &[Rc<RankDto>], given: &HashMap<i64, i64>) -> Vec<(String, i64)> {
+    let mut ranks: Vec<&RankDto> = ranks.iter().map(|rank| &**rank).collect();
+    ranks.sort_by_key(|rank| (rank.value, rank.id));
+    ranks
+        .iter()
+        .map(|rank| {
+            let count = given.values().filter(|id| **id == rank.id).count();
+            (rank.name.clone(), count as i64)
+        })
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// The series of each rank, best rank first, and those without one (a rank no longer known counts as none); each by
+/// title.
+fn group<'a>(
+    ranks: &'a [Rc<RankDto>],
+    series: &'a [Rc<SerieDto>],
+    given: &HashMap<i64, i64>,
+) -> (Vec<(&'a RankDto, Vec<&'a SerieDto>)>, Vec<&'a SerieDto>) {
+    let mut ranks: Vec<&RankDto> = ranks.iter().map(|rank| &**rank).collect();
+    ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
+    let mut series: Vec<&SerieDto> = series.iter().map(|serie| &**serie).collect();
+    series.sort_by(|a, b| crate::collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));
+    let mut tiers: Vec<(&RankDto, Vec<&SerieDto>)> = ranks.into_iter().map(|rank| (rank, Vec::new())).collect();
+    let mut unranked = Vec::new();
+    for serie in series {
+        let tier = given
+            .get(&serie.id)
+            .and_then(|rank| tiers.iter_mut().find(|(known, _)| known.id == *rank));
+        match tier {
+            Some((_, list)) => list.push(serie),
+            None => unranked.push(serie),
+        }
+    }
+    (tiers, unranked)
+}
+
+fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
+    let window = app.window();
+    let data = window.global::<StatsData>();
+    if !tiers_allowed(app) {
+        return;
+    }
+    let store = app.store();
+    let tiers = &page.tiers;
+    let given = tiers.given.borrow();
+    let (Some(ranks), Some(series), Some(given)) = (store.ranks(), store.series(), given.as_ref()) else {
+        let status = tiers.error.borrow().clone().unwrap_or_else(|| "Loading".to_owned());
+        data.set_tiers_status(status.into());
+        return;
+    };
+    data.set_tiers_status(if ranks.is_empty() { "NoRanks" } else { "" }.into());
+    let (grouped, unranked) = group(&ranks, &series, given);
+
+    let mut posters = tiers.posters.borrow_mut();
+    let card = |serie: &SerieDto| StatSerie {
+        id: serie.id as i32,
+        title: serie.title.as_str().into(),
+        chapter_count: serie.chapter_count,
+        poster: posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
+    };
+    let mut models = tiers.series.borrow_mut();
+    models.retain(|id, _| grouped.iter().any(|(rank, _)| rank.id == *id));
+    let rows = grouped
+        .iter()
+        .map(|(rank, list)| {
+            let model = models.entry(rank.id).or_default().clone();
+            patch(&model, list.iter().map(|serie| card(serie)).collect(), |row| row.id);
+            Tier {
+                id: rank.id as i32,
+                name: rank.name.as_str().into(),
+                series: ModelRc::from(model),
+            }
+        })
+        .collect();
+    patch(&tiers.rows, rows, |row| row.id);
+    patch(
+        &tiers.unranked,
+        unranked.iter().map(|serie| card(serie)).collect(),
+        |row| row.id,
+    );
+    drop(models);
+
+    let size = (TIER_POSTER_WIDTH, TIER_POSTER_WIDTH * 1.5);
+    for serie in &series {
+        let id = serie.id;
+        if posters.contains_key(&id) {
+            continue;
+        }
+        posters.insert(id, None);
+        let page_ref = Rc::downgrade(page);
+        let canceled = tiers.canceled.borrow().clone();
+        posters::fetch(app, Owner::Serie(id), size, canceled, move |image| {
+            if let Some(page) = page_ref.upgrade() {
+                set_tier_poster(&page, id, image);
+            }
+        });
+    }
+}
+
+fn set_tier_poster(page: &UserStatsPage, id: i64, image: slint::Image) {
+    let tiers = &page.tiers;
+    // Closed or changed meanwhile.
+    let mut posters = tiers.posters.borrow_mut();
+    let Some(slot) = posters.get_mut(&id) else { return };
+    *slot = Some(image.clone());
+    let models = tiers.series.borrow();
+    for model in models.values().map(|model| &**model).chain([&*tiers.unranked]) {
+        set_poster_in(model, id, &image);
+    }
+}
+
+/// Gives the serie of the list its poster, if the list has it.
+fn set_poster_in(model: &VecModel<StatSerie>, id: i64, image: &slint::Image) {
+    let found = (0..model.row_count()).find(|&row| model.row_data(row).is_some_and(|serie| i64::from(serie.id) == id));
+    if let Some(row) = found
+        && let Some(mut serie) = model.row_data(row)
+    {
+        serie.poster = image.clone();
+        model.set_row_data(row, serie);
+    }
 }
 
 /// What the reads chart groups the reads by, in the order of its choices (`StatsData.reads-period`).
@@ -377,14 +651,7 @@ fn set_poster(page: &ServerStatsPage, id: i64, image: slint::Image) {
     let mut posters = page.posters.borrow_mut();
     let Some(slot) = posters.get_mut(&id) else { return };
     *slot = Some(image.clone());
-    let model = &page.never_read;
-    let found = (0..model.row_count()).find(|&row| model.row_data(row).is_some_and(|serie| i64::from(serie.id) == id));
-    if let Some(row) = found
-        && let Some(mut serie) = model.row_data(row)
-    {
-        serie.poster = image;
-        model.set_row_data(row, serie);
-    }
+    set_poster_in(&page.never_read, id, &image);
 }
 
 /// `12.3 GB`, one decimal.
@@ -394,8 +661,64 @@ fn gigabytes(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Period, bars, cap, gigabytes, reads_per};
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use super::{Period, bars, cap, distribution, gigabytes, group, reads_per};
+    use manax_library::dto::rank::RankDto;
+    use manax_library::dto::serie::SerieDto;
     use manax_library::dto::stats::UserStatsDto;
+
+    fn rank(id: i64, value: i32) -> Rc<RankDto> {
+        Rc::new(RankDto {
+            id,
+            value,
+            name: format!("rank {id}"),
+        })
+    }
+
+    fn serie(id: i64, title: &str) -> Rc<SerieDto> {
+        Rc::new(
+            serde_json::from_value(serde_json::json!({
+                "id": id, "persons": [], "tagIds": [], "libraryId": null, "title": title, "description": "",
+                "status": 0, "creation": "2026-12-09T10:20:30Z", "lastModification": "2026-12-09T10:20:30Z",
+                "ageRatingId": 1, "isAgeRatingManual": false, "alternativeTitles": [], "relations": [],
+                "similarSerieIds": [], "chapterCount": 0
+            }))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn tiers_go_from_the_best_rank_each_by_title_the_rest_unranked() {
+        let ranks = [rank(1, 10), rank(2, 90), rank(3, 50)];
+        let series = [
+            serie(1, "Zeta"),
+            serie(2, "alpha"),
+            serie(3, "Beta"),
+            serie(4, "Gamma"),
+            serie(5, "Delta"),
+        ];
+        // Serie 5 has a rank no longer known.
+        let given = HashMap::from([(1, 2), (2, 2), (3, 1), (5, 99)]);
+        let (tiers, unranked) = group(&ranks, &series, &given);
+        let ids: Vec<(i64, Vec<i64>)> = tiers
+            .iter()
+            .map(|(rank, list)| (rank.id, list.iter().map(|serie| serie.id).collect()))
+            .collect();
+        assert_eq!(ids, [(2, vec![2, 1]), (3, vec![]), (1, vec![3])]);
+        assert_eq!(unranked.iter().map(|serie| serie.id).collect::<Vec<_>>(), [5, 4]);
+    }
+
+    #[test]
+    fn the_distribution_counts_the_ranks_given_lowest_first() {
+        let ranks = [rank(1, 10), rank(2, 90), rank(3, 50)];
+        let given = HashMap::from([(1, 2), (2, 2), (3, 1)]);
+        assert_eq!(
+            distribution(&ranks, &given),
+            [("rank 1".to_owned(), 1), ("rank 2".to_owned(), 2)]
+        );
+    }
 
     #[test]
     fn disk_sizes_are_in_gigabytes_with_one_decimal() {

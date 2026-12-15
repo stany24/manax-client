@@ -2196,3 +2196,15 @@ msgstr "{} sur {} lus"
 
 msgid "{} of {} series"
 msgstr "{} séries sur {}"
+
+msgid "Overview"
+msgstr "Vue d'ensemble"
+
+msgid "Tier list"
+msgstr "Classement par rangs"
+
+msgid "Unranked"
+msgstr "Sans rang"
+
+msgid "Drag a poster to another rank to change it."
+msgstr "Faites glisser une affiche vers un autre rang pour le changer."
