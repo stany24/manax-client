@@ -467,6 +467,13 @@ impl Editor {
         data.set_confirm_back(self.confirm_back);
         data.set_saving(self.saving);
 
+        self.bind_crop(data);
+        self.bind_pencil(data);
+        self.bind_brush(data, image.is_some());
+    }
+
+    /// The crop tool, its selection and the rows being removed.
+    fn bind_crop(&self, data: &EditorData) {
         data.set_crop_tool(self.crop_tool);
         let crop = self.crop.filter(|_| self.crop_tool);
         data.set_has_crop(crop.is_some());
@@ -489,7 +496,10 @@ impl Editor {
         let rows = rows.unwrap_or_default();
         data.set_removed_y(self.view.y + rows.0 as f32 * self.view.zoom);
         data.set_removed_height((rows.1 - rows.0) as f32 * self.view.zoom);
+    }
 
+    /// The pencil and the cursor.
+    fn bind_pencil(&self, data: &EditorData) {
         data.set_pencil_size(self.pencil.size as i32);
         data.set_pencil_height(self.pencil.height as i32);
         data.set_rectangle(self.pencil.shape == BrushShape::Rectangle);
@@ -497,7 +507,10 @@ impl Editor {
         data.set_color(slint::Color::from_rgb_u8(red, green, blue));
         data.set_color_hex(format!("#{red:02X}{green:02X}{blue:02X}").into());
         data.set_cursor(self.cursor());
+    }
 
+    /// The outline of the brush under the pointer, and the line to draw with shift.
+    fn bind_brush(&self, data: &EditorData, has_image: bool) {
         // A stamp of even size is centred on a pixel corner, one of odd size on a pixel centre.
         let tip = self.tip();
         let center = |pixel: i32, size: u32| {
@@ -506,7 +519,7 @@ impl Editor {
         };
         let hover = self
             .pointer
-            .filter(|_| !self.crop_tool && image.is_some() && !matches!(self.interaction, Interaction::Panning { .. }))
+            .filter(|_| !self.crop_tool && has_image && !matches!(self.interaction, Interaction::Panning { .. }))
             .map(|(x, y)| self.view.to_pixel(x, y));
         data.set_brush_visible(hover.is_some());
         let mut line = SharedString::default();
@@ -811,6 +824,14 @@ pub(crate) fn parse_color(hex: &str) -> Option<[u8; 3]> {
 }
 
 pub fn attach(app: &Rc<App>, data: EditorData) {
+    attach_pointer(app, &data);
+    attach_tools(app, &data);
+    attach_keys(app, &data);
+    attach_pages(app, &data);
+}
+
+/// Choosing, walking through, saving and leaving the images.
+fn attach_pages(app: &Rc<App>, data: &EditorData) {
     data.on_select(bind!(app, |app, index| {
         let Some(page) = current(&app) else { return };
         select(&app, &page, index as usize)
@@ -833,6 +854,36 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
         let Some(page) = current(&app) else { return };
         with(&app, &page, |editor| editor.fit_pending = true)
     }));
+    data.on_save(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        save(&app, &page, false, false)
+    }));
+    data.on_save_all(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        save(&app, &page, true, false)
+    }));
+    data.on_back(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        if page.editor.borrow().as_ref().is_some_and(Editor::unsaved) {
+            with(&app, &page, |editor| editor.confirm_back = true);
+        } else {
+            leave(&app, &page);
+        }
+    }));
+    // 0 save, 1 discard, else stay.
+    data.on_answer_back(bind!(app, |app, answer| {
+        let Some(page) = current(&app) else { return };
+        with(&app, &page, |editor| editor.confirm_back = false);
+        match answer {
+            0 => save(&app, &page, true, true),
+            1 => leave(&app, &page),
+            _ => {}
+        }
+    }));
+}
+
+/// The pointer on the image: buttons, moves, the wheel and the double click.
+fn attach_pointer(app: &Rc<App>, data: &EditorData) {
     data.on_pressed(bind!(app, |app, x, y, button, shift, control| {
         let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
@@ -877,6 +928,10 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
             }
         })
     }));
+}
+
+/// The tools: pencil, crop, undo and redo.
+fn attach_tools(app: &Rc<App>, data: &EditorData) {
     data.on_select_tool(bind!(app, |app, crop| {
         let Some(page) = current(&app) else { return };
         with(&app, &page, |editor| {
@@ -945,33 +1000,10 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
             }
         })
     }));
-    data.on_save(bind!(app, |app| {
-        let Some(page) = current(&app) else { return };
-        save(&app, &page, false, false)
-    }));
-    data.on_save_all(bind!(app, |app| {
-        let Some(page) = current(&app) else { return };
-        save(&app, &page, true, false)
-    }));
-    data.on_back(bind!(app, |app| {
-        let Some(page) = current(&app) else { return };
-        if page.editor.borrow().as_ref().is_some_and(Editor::unsaved) {
-            with(&app, &page, |editor| editor.confirm_back = true);
-        } else {
-            leave(&app, &page);
-        }
-    }));
-    // 0 save, 1 discard, else stay.
-    data.on_answer_back(bind!(app, |app, answer| {
-        let Some(page) = current(&app) else { return };
-        with(&app, &page, |editor| editor.confirm_back = false);
-        match answer {
-            0 => save(&app, &page, true, true),
-            1 => leave(&app, &page),
-            _ => {}
-        }
-    }));
+}
 
+/// The keyboard shortcuts.
+fn attach_keys(app: &Rc<App>, data: &EditorData) {
     data.on_key(bind!(app, |app, text, shift, control| {
         let Some(page) = current(&app) else { return false };
         if page.tab() != UploadTab::ImageEditor {

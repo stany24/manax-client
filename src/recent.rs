@@ -228,35 +228,9 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     let series = store.series().unwrap_or_default();
     // One full row of each.
     let columns = app.window().global::<BrowseData>().get_recent_columns().max(1) as usize;
-    let count = columns;
     let featured = newest(series.clone(), FEATURED_COUNT);
-    // By the date of their latest chapter; `Chapters` renders again.
-    let mut updated = Vec::new();
-    if store.can(Permission::ReadChapters) {
-        for serie in last_modified(series, count) {
-            store.ensure_chapters(app, serie.id);
-            let chapters = store.chapters(serie.id);
-            if let Some(chapter) = chapters.as_deref().and_then(latest) {
-                updated.push((serie, chapter.creation, chapter.number));
-            }
-        }
-    }
-    updated.sort_by_key(|(serie, date, _)| Reverse((*date, serie.id)));
-    updated.truncate(count);
-    // The badges need the chapters and reads of each; `Chapters` and `ReadsLoaded` render again.
-    let count_unread = store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters);
-    let unread_of = |serie_id: i64| {
-        if !count_unread {
-            return 0;
-        }
-        store.ensure_chapters(app, serie_id);
-        store.ensure_reads(app, serie_id);
-        match store.chapters(serie_id) {
-            Some(chapters) if store.reads_settled(serie_id) => unread(&chapters, |id| store.read(id)),
-            _ => 0,
-        }
-    };
-    let updated_unread: Vec<usize> = updated.iter().map(|(serie, ..)| unread_of(serie.id)).collect();
+    let updated = updated_series(app, series, columns);
+    let updated_unread: Vec<usize> = updated.iter().map(|(serie, _)| unread_of(app, serie.id)).collect();
 
     let width = poster_width(app);
     let mut state = recent.state.borrow_mut();
@@ -274,68 +248,25 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         .iter()
         .map(|serie| serie.id)
         .chain(continuing.iter().map(|(serie, _)| serie.id))
-        .chain(updated.iter().map(|(serie, ..)| serie.id))
+        .chain(updated.iter().map(|(serie, _)| serie.id))
         .collect();
-    let poster = |id: i64| state.posters.get(&id).cloned().flatten().unwrap_or_default();
-    let card = |serie: &SerieDto, unread: usize, chapter: u32| RecentCard {
-        id: serie.id as i32,
-        title: serie.title.as_str().into(),
-        chapter_count: serie.chapter_count,
-        chapter: chapter as i32,
-        poster: poster(serie.id),
-        unread: unread as i32,
-    };
-    let persons: HashMap<i64, String> = store
-        .persons()
-        .unwrap_or_default()
-        .iter()
-        .map(|person| (person.id, full_name(person)))
-        .collect();
-    let featured_cards: Vec<FeaturedCard> = featured
-        .iter()
-        .map(|serie| {
-            let mut names: Vec<&str> = Vec::new();
-            for credit in &serie.persons {
-                if let Some(name) = persons.get(&credit.person_id)
-                    && !names.contains(&name.as_str())
-                {
-                    names.push(name);
-                }
-            }
-            FeaturedCard {
-                id: serie.id as i32,
-                title: serie.title.as_str().into(),
-                description: serie.description.as_str().into(),
-                tags: ModelRc::new(VecModel::from(tag_chips(app, serie))),
-                persons: names.join(", ").into(),
-                poster: poster(serie.id),
-                banner: state.banners.get(&serie.id).cloned().flatten().unwrap_or_default(),
-            }
-        })
-        .collect();
-    let updated: Vec<RecentCard> = updated
+    let featured_cards = featured_cards(app, &state, &featured);
+    let updated_cards: Vec<RecentCard> = updated
         .iter()
         .zip(updated_unread)
-        .map(|((serie, _, chapter), unread)| card(serie, unread, *chapter))
-        .collect();
-    let continuing: Vec<ContinueCard> = continuing
-        .iter()
-        .map(|(serie, item)| ContinueCard {
-            chapter_id: item.chapter.id as i32,
-            serie_id: serie.id as i32,
+        .map(|((serie, chapter), unread)| RecentCard {
+            id: serie.id as i32,
             title: serie.title.as_str().into(),
-            number: item.chapter.number as i32,
-            page: item.read.as_ref().map_or(0, |read| read.page as i32 + 1),
-            poster: poster(serie.id),
-            started: item.read.is_some(),
-            progress: item.read.as_ref().map_or(0.0, |read| {
-                (read.page + 1) as f32 / item.chapter.number_of_pages.max(1) as f32
-            }),
+            chapter_count: serie.chapter_count,
+            chapter: *chapter as i32,
+            poster: poster_of(&state, serie.id),
+            unread: unread as i32,
         })
         .collect();
+    let continue_cards = continue_cards(&state, &continuing);
     patch(&state.featured, featured_cards, |card| card.id);
-    patch(&state.updated, updated, |card| card.id);
-    patch(&state.continuing, continuing, |card| card.serie_id);
+    patch(&state.updated, updated_cards, |card| card.id);
+    patch(&state.continuing, continue_cards, |card| card.serie_id);
 
     let missing: Vec<i64> = wanted
         .into_iter()
@@ -360,6 +291,95 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     for id in missing_banners {
         load_image(app, Rc::downgrade(recent), Picture::Banner(id));
     }
+}
+
+fn poster_of(state: &RecentState, id: i64) -> slint::Image {
+    state.posters.get(&id).cloned().flatten().unwrap_or_default()
+}
+
+/// The series that got a chapter last, the newest first, with the number of that chapter. Asks for the chapters of the
+/// ones it looks at; `Chapters` renders again.
+fn updated_series(app: &Rc<App>, series: Vec<Rc<SerieDto>>, count: usize) -> Vec<(Rc<SerieDto>, u32)> {
+    let store = app.store();
+    let mut updated = Vec::new();
+    if store.can(Permission::ReadChapters) {
+        for serie in last_modified(series, count) {
+            store.ensure_chapters(app, serie.id);
+            let chapters = store.chapters(serie.id);
+            if let Some(chapter) = chapters.as_deref().and_then(latest) {
+                updated.push((serie, chapter.creation, chapter.number));
+            }
+        }
+    }
+    updated.sort_by_key(|(serie, date, _)| Reverse((*date, serie.id)));
+    updated.truncate(count);
+    updated.into_iter().map(|(serie, _, number)| (serie, number)).collect()
+}
+
+/// The chapters of a serie not finished: the badge of its poster. The badges need the chapters and reads of each;
+/// `Chapters` and `ReadsLoaded` render again.
+fn unread_of(app: &Rc<App>, serie_id: i64) -> usize {
+    let store = app.store();
+    if !(store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters)) {
+        return 0;
+    }
+    store.ensure_chapters(app, serie_id);
+    store.ensure_reads(app, serie_id);
+    match store.chapters(serie_id) {
+        Some(chapters) if store.reads_settled(serie_id) => unread(&chapters, |id| store.read(id)),
+        _ => 0,
+    }
+}
+
+/// The cards of the newest series: their credits once each, joined.
+fn featured_cards(app: &Rc<App>, state: &RecentState, featured: &[Rc<SerieDto>]) -> Vec<FeaturedCard> {
+    let persons: HashMap<i64, String> = app
+        .store()
+        .persons()
+        .unwrap_or_default()
+        .iter()
+        .map(|person| (person.id, full_name(person)))
+        .collect();
+    featured
+        .iter()
+        .map(|serie| {
+            let mut names: Vec<&str> = Vec::new();
+            for credit in &serie.persons {
+                if let Some(name) = persons.get(&credit.person_id)
+                    && !names.contains(&name.as_str())
+                {
+                    names.push(name);
+                }
+            }
+            FeaturedCard {
+                id: serie.id as i32,
+                title: serie.title.as_str().into(),
+                description: serie.description.as_str().into(),
+                tags: ModelRc::new(VecModel::from(tag_chips(app, serie))),
+                persons: names.join(", ").into(),
+                poster: poster_of(state, serie.id),
+                banner: state.banners.get(&serie.id).cloned().flatten().unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
+fn continue_cards(state: &RecentState, continuing: &[(Rc<SerieDto>, &ContinueReadingDto)]) -> Vec<ContinueCard> {
+    continuing
+        .iter()
+        .map(|(serie, item)| ContinueCard {
+            chapter_id: item.chapter.id as i32,
+            serie_id: serie.id as i32,
+            title: serie.title.as_str().into(),
+            number: item.chapter.number as i32,
+            page: item.read.as_ref().map_or(0, |read| read.page as i32 + 1),
+            poster: poster_of(state, serie.id),
+            started: item.read.is_some(),
+            progress: item.read.as_ref().map_or(0.0, |read| {
+                (read.page + 1) as f32 / item.chapter.number_of_pages.max(1) as f32
+            }),
+        })
+        .collect()
 }
 
 /// Wide enough for the featured poster and for a serie preview.
