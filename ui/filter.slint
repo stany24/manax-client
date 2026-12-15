@@ -106,6 +106,75 @@ component FilterChip inherits Rectangle {
     }
 }
 
+/// The People button and its panel: the chosen persons, then a search to add one.
+component PeopleButton inherits HorizontalLayout {
+    InkButton {
+        text: @tr("People");
+        count: BrowseData.persons.length;
+        menu: true;
+        clicked => {
+            persons-popup.show();
+        }
+
+        persons-popup := PopupWindow {
+            x: 0px;
+            y: parent.height + 4px;
+            width: 300px;
+            close-policy: close-on-click-outside;
+
+            Panel {
+                if BrowseData.persons.length > 0: FlexboxLayout {
+                    spacing: Theme.spacing-small;
+                    for person in BrowseData.persons: Pill {
+                        text: person.name + "  ✕";
+                        state: 1;
+                        clicked => {
+                            BrowseData.remove-person(person.id);
+                        }
+                    }
+                }
+                if BrowseData.has-persons: InkField {
+                    text <=> BrowseData.person-query;
+                    placeholder: @tr("Search a person");
+                    edited(text) => {
+                        BrowseData.person-search(text);
+                    }
+                    accepted => {
+                        if BrowseData.suggestions.length > 0 {
+                            BrowseData.add-person(BrowseData.suggestions[0].id);
+                        }
+                    }
+                }
+                for person in BrowseData.suggestions: Rectangle {
+                    height: 30px;
+                    border-radius: Theme.radius-small;
+                    background: pick.has-hover ? Theme.colors.control : transparent;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: person.name;
+                        color: Theme.colors.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    pick := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            BrowseData.add-person(person.id);
+                        }
+                    }
+                }
+                if !BrowseData.has-persons: Text {
+                    text: @tr("No person available");
+                    color: Theme.colors.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
 /// The filter and order of a library, in one bar over its grid; it wraps on narrow windows.
 export component FilterBar inherits Rectangle {
     property <[string]> sorts: [@tr("Name"), @tr("Random"), @tr("Last updated"), @tr("Date added"), @tr("Chapter count")];
@@ -258,71 +327,7 @@ export component FilterBar inherits Rectangle {
                 }
             }
 
-            InkButton {
-                text: @tr("People");
-                count: BrowseData.persons.length;
-                menu: true;
-                clicked => {
-                    persons-popup.show();
-                }
-
-                persons-popup := PopupWindow {
-                    x: 0px;
-                    y: parent.height + 4px;
-                    width: 300px;
-                    close-policy: close-on-click-outside;
-
-                    Panel {
-                        if BrowseData.persons.length > 0: FlexboxLayout {
-                            spacing: Theme.spacing-small;
-                            for person in BrowseData.persons: Pill {
-                                text: person.name + "  ✕";
-                                state: 1;
-                                clicked => {
-                                    BrowseData.remove-person(person.id);
-                                }
-                            }
-                        }
-                        if BrowseData.has-persons: InkField {
-                            text <=> BrowseData.person-query;
-                            placeholder: @tr("Search a person");
-                            edited(text) => {
-                                BrowseData.person-search(text);
-                            }
-                            accepted => {
-                                if BrowseData.suggestions.length > 0 {
-                                    BrowseData.add-person(BrowseData.suggestions[0].id);
-                                }
-                            }
-                        }
-                        for person in BrowseData.suggestions: Rectangle {
-                            height: 30px;
-                            border-radius: Theme.radius-small;
-                            background: pick.has-hover ? Theme.colors.control : transparent;
-                            Text {
-                                x: 8px;
-                                width: parent.width - 16px;
-                                text: person.name;
-                                color: Theme.colors.foreground;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            pick := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    BrowseData.add-person(person.id);
-                                }
-                            }
-                        }
-                        if !BrowseData.has-persons: Text {
-                            text: @tr("No person available");
-                            color: Theme.colors.muted;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-            }
+            if BrowseData.show-persons: PeopleButton { }
         }
 
         // What the filter holds, each removed by a click, then how many series pass it.

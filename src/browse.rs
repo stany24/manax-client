@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
+use manax_library::dto::feature::FeatureType;
+use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonDto;
 use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
@@ -419,9 +421,16 @@ fn show_persons(app: &Rc<App>, page: &Rc<BrowsePage>) {
         .take(SUGGESTIONS)
         .map(option)
         .collect();
+    data.set_show_persons(persons_on(app));
     data.set_has_persons(!persons.is_empty());
     data.set_persons(ModelRc::from(Rc::new(VecModel::from(selected))));
     data.set_suggestions(ModelRc::from(Rc::new(VecModel::from(suggestions))));
+}
+
+/// Whether the person filter is offered: the feature is on and the user may read persons.
+fn persons_on(app: &Rc<App>) -> bool {
+    let store = app.store();
+    store.feature(FeatureType::Persons) && store.can(Permission::ReadPersons)
 }
 
 /// "First 'Pseudonym' Last".
@@ -468,6 +477,19 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
                     _ => filter.persons.retain(|id| kept.contains(id)),
                 });
                 series::refilter(app, &grid);
+            }
+            show_filter(app, page);
+        }
+        Change::Features => {
+            // With the person filter gone, no person filters.
+            if !persons_on(app) {
+                let grids: Vec<Rc<SeriesPage>> = page.state.borrow().grids.values().cloned().collect();
+                for grid in grids {
+                    if grid.with_filter(|filter| !filter.persons.is_empty()) {
+                        grid.with_filter(|filter| filter.persons.clear());
+                        series::refilter(app, &grid);
+                    }
+                }
             }
             show_filter(app, page);
         }
