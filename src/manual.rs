@@ -229,14 +229,14 @@ fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
             .unwrap_or((-1, -1));
         data.set_serie_index(serie);
         data.set_chapter_index(index);
-        data.set_scroll_y(state.scroll.get());
     }
-    load_images(app, page);
+    load_images(app, page, true);
 }
 
 /// Lists the images of the chapter shown, their previews coming as they are decoded. Files that did not change keep
-/// the preview they had.
-fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
+/// the preview they had. With `rescroll`, the saved scroll position is applied with the new images, not before: the
+/// old chapter would show at that position meanwhile.
+fn load_images(app: &Rc<App>, page: &Rc<UploadPage>, rescroll: bool) {
     let state = &page.manual;
     let generation = state.generation.get() + 1;
     state.generation.set(generation);
@@ -245,6 +245,9 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
         state.images.borrow_mut().clear();
         state.rows.set_vec(Vec::new());
         layout(app, page);
+        if rescroll {
+            apply_scroll(app, page);
+        }
         return;
     };
     let neighbours: Vec<PathBuf> = [false, true]
@@ -291,6 +294,9 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
         state.images.replace(images);
         state.rows.set_vec(rows);
         layout(&app, &page);
+        if rescroll {
+            apply_scroll(&app, &page);
+        }
         for (row, path, stamp) in missing {
             let page = page.clone();
             App::spawn(async move {
@@ -325,6 +331,14 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>) {
             });
         }
     });
+}
+
+fn apply_scroll(app: &Rc<App>, page: &Rc<UploadPage>) {
+    if is_current(app, page) {
+        app.window()
+            .global::<ManualData>()
+            .set_scroll_y(page.manual.scroll.get());
+    }
 }
 
 /// The images of a chapter, with their sizes and stamps.
@@ -490,7 +504,7 @@ fn run(app: &Rc<App>, page: &Rc<UploadPage>, command: Command, image: Option<usi
                 tracing::warn!(%error, "could not remove images");
                 notices::show(app, "FileActionFailed");
             }
-            load_images(app, page);
+            load_images(app, page, false);
         }
         Command::Merge => {
             let (Some(path), Some(next)) = (path.cloned(), image.and_then(|index| paths.get(index + 1)).cloned())
@@ -513,7 +527,7 @@ fn run(app: &Rc<App>, page: &Rc<UploadPage>, command: Command, image: Option<usi
                     tracing::warn!(%error, "could not merge images");
                     notices::show(&app, "MergeFailed");
                 }
-                load_images(&app, &page);
+                load_images(&app, &page, false);
             });
         }
     }
@@ -540,12 +554,12 @@ fn undo(app: &Rc<App>, page: &Rc<UploadPage>) {
             notices::show(app, "FileActionFailed");
         }
     }
-    load_images(app, page);
+    load_images(app, page, false);
 }
 
 /// The saved images have new previews, the ones of chapters not shown are read when selected.
 pub fn images_edited(app: &Rc<App>, page: &Rc<UploadPage>) {
-    load_images(app, page);
+    load_images(app, page, false);
 }
 
 fn button_of(button: i32) -> Option<Button> {
