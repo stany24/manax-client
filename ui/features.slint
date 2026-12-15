@@ -1,7 +1,9 @@
 import { InkMuted, InkSwitch, InkText } from "ink.slint";
+import { FeaturePreview } from "feature-previews.slint";
 import { FeatureRow } from "types.slint";
 
-/// The optional features with their switches, on the server settings page and in the onboarding.
+/// The optional features with their switches and a drawing of what each shows, on the server settings page and in the
+/// onboarding.
 export component FeatureList inherits VerticalLayout {
     in property <[FeatureRow]> features;
     in property <bool> editable;
@@ -37,6 +39,15 @@ export component FeatureList inherits VerticalLayout {
     for feature[index] in root.features: HorizontalLayout {
         spacing: 12px;
         VerticalLayout {
+            alignment: center;
+            FeaturePreview {
+                key: feature.key;
+                on: feature.on;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
             horizontal-stretch: 1;
             spacing: 2px;
             InkText {
