@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::chrono::{Datelike, Days, Months, NaiveDate};
+use manax_library::dto::feature::FeatureType;
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -57,6 +58,11 @@ impl UserStatsPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
             ranks: Rc::default(),
+        });
+        app.store().subscribe(&page, |app, page, change| {
+            if matches!(change, crate::store::Change::Features) && page.state.borrow().shown {
+                show_ranks(app);
+            }
         });
         if let Some(api) = app.api() {
             let (app, page) = (app.clone(), page.clone());
@@ -126,6 +132,7 @@ pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_ranks(ModelRc::from(page.ranks.clone()));
+    show_ranks(app);
     render_user(page, app);
 }
 
@@ -157,6 +164,12 @@ fn status<T>(loaded: &Loaded<T>) -> &str {
         (None, Some(key)) => key,
         (None, None) => "Loading",
     }
+}
+
+/// The ranks card follows the ranks feature.
+fn show_ranks(app: &Rc<App>) {
+    let on = app.store().feature(FeatureType::Ranks);
+    app.window().global::<StatsData>().set_show_ranks(on);
 }
 
 fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {

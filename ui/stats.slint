@@ -16,6 +16,8 @@ export global StatsData {
     in property <int> chapters-remaining;
     // The series per rank, lowest first.
     in property <[StatRow]> ranks;
+    // The ranks feature is on.
+    in property <bool> show-ranks;
     // The chapters read per day, week, month and year, in that order, each from the first read to the last.
     in property <[ReadsSeries]> reads;
     // The index in `reads` of the chart shown.
@@ -256,7 +258,7 @@ export component UserStatsView inherits Rectangle {
                         fill: Theme.colors.muted;
                     }
                 }
-                if StatsData.status == "" && StatsData.ranks.length > 0: InkCard {
+                if StatsData.status == "" && StatsData.show-ranks && StatsData.ranks.length > 0: InkCard {
                     title: @tr("Rank distribution");
                     for item in StatsData.ranks: Bar {
                         label: item.label;

@@ -20,7 +20,8 @@ use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
 use crate::store::{Change, Domain};
 use crate::{
-    AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, collate, notices,
+    AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
+    collate, notices,
 };
 use crate::{migration, sources};
 
@@ -34,7 +35,7 @@ pub struct ServerSettingsPage {
 #[derive(Default)]
 struct State {
     shown: bool,
-    tab: i32,
+    tab: ServerSettingsTab,
     /// The fields of the form, kept while the page is closed; `None` until loaded.
     settings: Option<SettingsDataDto>,
     settings_error: Option<String>,
@@ -591,19 +592,22 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let data = window.global::<ServerSettingsData>();
     let can = |permission| store.can(permission);
     data.set_show_issues(store.feature(FeatureType::AutomaticIssues));
-    if !data.get_show_issues() && data.get_tab() == 2 {
-        data.set_tab(0);
-    }
     data.set_show_migration(migration::allowed(app));
     migration::follow_features(app);
-    if !data.get_show_migration() && data.get_tab() == 3 {
-        data.set_tab(0);
-    }
     data.set_show_sources(sources::allowed(app));
-    if !data.get_show_sources() && data.get_tab() == 4 {
-        data.set_tab(0);
-    }
     data.set_show_features(can(Permission::ReadFeatures));
+    data.set_show_banners(store.feature(FeatureType::Banners));
+    // A tab that is no longer shown leads back to the first one.
+    let shown = match data.get_tab() {
+        ServerSettingsTab::General | ServerSettingsTab::Storage => true,
+        ServerSettingsTab::Features => data.get_show_features(),
+        ServerSettingsTab::Issues => data.get_show_issues(),
+        ServerSettingsTab::Migration => data.get_show_migration(),
+        ServerSettingsTab::Sources => data.get_show_sources(),
+    };
+    if !shown {
+        data.set_tab(ServerSettingsTab::General);
+    }
     data.set_can_write_features(can(Permission::WriteFeatures));
     data.set_can_write_libraries(can(Permission::WriteLibraries));
     data.set_can_delete_libraries(can(Permission::DeleteLibraries));

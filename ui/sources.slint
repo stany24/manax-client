@@ -24,8 +24,11 @@ export global SourcesData {
     in-out property <int> plugin-index;
     // What the plugin picked can import: the other fields are offered unticked and disabled.
     in property <SourceFields> supported;
-    // 0 all series, 1 a library, 2 a category, 3 picked by hand.
+    // The fields whose feature is on: the others are not shown.
+    in property <SourceFields> shown;
+    // 0 all series, 1 a library, 2 a category (only with the categories feature), 3 picked by hand.
     in-out property <int> scope;
+    in property <bool> show-categories;
     in property <[string]> library-names;
     in-out property <int> library-index;
     in property <[string]> category-names;
@@ -106,17 +109,20 @@ component Line inherits VerticalLayout {
 
 component Choices inherits HorizontalLayout {
     in property <[string]> names;
+    // The value of each name, when not its index.
+    in property <[int]> values;
     in-out property <int> value;
     in property <bool> enabled: true;
 
     spacing: 6px;
     alignment: start;
     for name[index] in root.names: InkChoice {
+        property <int> own: root.values.length > index ? root.values[index] : index;
         text: name;
-        selected: root.value == index;
+        selected: root.value == self.own;
         clicked => {
             if root.enabled {
-                root.value = index;
+                root.value = self.own;
             }
         }
     }
@@ -255,7 +261,8 @@ export component SourcesTab inherits VerticalLayout {
         }
 
         Choices {
-            names: [@tr("All"), @tr("A library"), @tr("A category"), @tr("Picked by hand")];
+            names: SourcesData.show-categories ? [@tr("All"), @tr("A library"), @tr("A category"), @tr("Picked by hand")] : [@tr("All"), @tr("A library"), @tr("Picked by hand")];
+            values: SourcesData.show-categories ? [0, 1, 2, 3] : [0, 1, 3];
             value <=> SourcesData.scope;
             enabled: root.idle;
         }
@@ -364,14 +371,14 @@ export component SourcesTab inherits VerticalLayout {
             checked <=> SourcesData.tags;
         }
 
-        Field {
+        if SourcesData.shown.persons: Field {
             text: @tr("Persons");
             running: SourcesData.running;
             supported: SourcesData.supported.persons;
             checked <=> SourcesData.persons;
         }
 
-        Field {
+        if SourcesData.shown.person-details: Field {
             text: @tr("Description and poster of the persons");
             running: SourcesData.running;
             supported: SourcesData.supported.person-details;
@@ -385,21 +392,21 @@ export component SourcesTab inherits VerticalLayout {
             checked <=> SourcesData.poster;
         }
 
-        Field {
+        if SourcesData.shown.banner: Field {
             text: @tr("Banner");
             running: SourcesData.running;
             supported: SourcesData.supported.banner;
             checked <=> SourcesData.banner;
         }
 
-        Field {
+        if SourcesData.shown.relations: Field {
             text: @tr("Related series");
             running: SourcesData.running;
             supported: SourcesData.supported.relations;
             checked <=> SourcesData.relations;
         }
 
-        Field {
+        if SourcesData.shown.similar: Field {
             text: @tr("Similar series");
             running: SourcesData.running;
             supported: SourcesData.supported.similar;

@@ -311,14 +311,18 @@ fn show_plugins(app: &Rc<App>) {
     show_supported(app);
 }
 
-/// The fields the plugin can import that the server takes: no persons nor banners while their feature is off.
+/// The fields the plugin can import that the server takes: no persons, banners, related nor similar series while
+/// their feature is off.
 fn supported(app: &Rc<App>, definition: &SourceDefinition) -> Fields {
     let store = app.store();
     let persons = store.feature(FeatureType::Persons);
+    let related = store.feature(FeatureType::RelatedSeries);
     let mut fields = Fields::supported(definition);
     fields.persons &= persons;
     fields.person_details &= persons;
     fields.banner &= store.feature(FeatureType::Banners);
+    fields.relations &= related;
+    fields.similar &= related;
     fields
 }
 
@@ -333,6 +337,24 @@ fn selected_plugin(app: &Rc<App>, data: &SourcesData) -> Option<SourcePluginDto>
 fn show_supported(app: &Rc<App>) {
     let window = app.window();
     let data = window.global::<SourcesData>();
+    // The fields of a feature that is off are not shown at all.
+    let store = app.store();
+    let (persons, related) = (
+        store.feature(FeatureType::Persons),
+        store.feature(FeatureType::RelatedSeries),
+    );
+    data.set_shown(SourceFields {
+        description: true,
+        status: true,
+        alternative_titles: true,
+        tags: true,
+        persons,
+        person_details: persons,
+        poster: true,
+        banner: store.feature(FeatureType::Banners),
+        relations: related,
+        similar: related,
+    });
     let fields = selected_plugin(app, &data).map_or_else(Fields::default, |plugin| supported(app, &plugin.definition));
     data.set_supported(SourceFields {
         description: fields.description,
@@ -365,6 +387,11 @@ fn show_options(app: &Rc<App>) {
         .collect();
     data.set_category_names(ModelRc::from(Rc::new(VecModel::from(names))));
     drop(state);
+    let categories = app.store().feature(FeatureType::UserCategories);
+    data.set_show_categories(categories);
+    if !categories && data.get_scope() == 2 {
+        data.set_scope(0);
+    }
     show_series(app);
 }
 

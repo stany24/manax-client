@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::user::{UserCreateDto, UserDto, UserRole, UserUpdateDto};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -227,14 +228,38 @@ fn column(permission: Permission) -> usize {
     }
 }
 
+/// The features a permission is about, any of them turning it on; empty for one about no feature.
+fn features_of(permission: Permission) -> &'static [FeatureType] {
+    use Permission::*;
+    match permission {
+        ReadAllIssues | WriteIssues | DeleteIssues => &[FeatureType::AutomaticIssues, FeatureType::ReportedIssues],
+        ReadRanks | WriteRanks | DeleteRanks | SetMyRank => &[FeatureType::Ranks],
+        ReadPersons | WritePersons | DeletePersons | WritePersonRoles | DeletePersonRoles => &[FeatureType::Persons],
+        ReadAgeRatings | WriteAgeRatings | DeleteAgeRatings => &[FeatureType::AgeRating],
+        ReadVolumes | WriteVolumes | DeleteVolumes => &[FeatureType::Volumes],
+        ReadMyCategories | WriteMyCategories => &[FeatureType::UserCategories],
+        _ => &[],
+    }
+}
+
+/// Whether the permission editor shows a permission: the permissions of features that are off are hidden.
+fn permission_shown(permission: Permission, enabled: impl Fn(FeatureType) -> bool) -> bool {
+    let features = features_of(permission);
+    features.is_empty() || features.iter().any(|feature| enabled(*feature))
+}
+
 fn edit_permissions(app: &Rc<App>, id: i64) {
-    let popup = Popup::new(PopupKind::Permissions, move |api, form| async move {
-        let permissions: Vec<Permission> = form
+    // The permissions hidden with their feature, kept as they are.
+    let hidden: Rc<RefCell<Vec<Permission>>> = Rc::default();
+    let kept = hidden.clone();
+    let popup = Popup::new(PopupKind::Permissions, move |api, form| {
+        let mut permissions: Vec<Permission> = form
             .permissions
             .iter()
             .filter_map(|code| Permission::from_code(*code))
             .collect();
-        api.set_user_permissions(id, &permissions).await
+        permissions.extend(kept.borrow().iter().copied());
+        async move { api.set_user_permissions(id, &permissions).await }
     });
     let popup = popup::open(app, popup, Form::default());
     let Some(api) = app.api() else { return };
@@ -249,11 +274,18 @@ fn edit_permissions(app: &Rc<App>, id: i64) {
         let data = window.global::<PopupData>();
         match result {
             Ok(granted) => {
+                let store = app.store();
+                let shown = |permission: Permission| permission_shown(permission, |feature| store.feature(feature));
+                *hidden.borrow_mut() = granted
+                    .iter()
+                    .copied()
+                    .filter(|permission| !shown(*permission))
+                    .collect();
                 let rows = |wanted| {
                     popup::permission_rows(
                         Permission::ALL
                             .iter()
-                            .filter(|permission| column(**permission) == wanted)
+                            .filter(|permission| column(**permission) == wanted && shown(**permission))
                             .map(|permission| (*permission, granted.contains(permission))),
                     )
                 };
@@ -348,10 +380,31 @@ fn changed(app: &Rc<App>, page: &Rc<UsersPage>, change: &Change) {
 
 #[cfg(test)]
 mod tests {
+    use manax_library::dto::feature::FeatureType;
     use manax_library::dto::permission::Permission;
     use manax_library::dto::user::UserRole;
 
-    use super::{column, roles_below};
+    use super::{column, permission_shown, roles_below};
+
+    #[test]
+    fn permissions_of_a_feature_that_is_off_are_hidden() {
+        let none = |_| false;
+        assert!(!permission_shown(Permission::ReadRanks, none));
+        assert!(!permission_shown(Permission::WritePersonRoles, none));
+        assert!(!permission_shown(Permission::ReadMyCategories, none));
+        assert!(
+            permission_shown(Permission::ReadSeries, none),
+            "a permission of no feature is always shown"
+        );
+        assert!(permission_shown(Permission::ReadAllIssues, |feature| {
+            feature == FeatureType::ReportedIssues
+        }));
+        assert!(
+            Permission::ALL
+                .iter()
+                .all(|permission| permission_shown(*permission, |_| true))
+        );
+    }
 
     #[test]
     fn only_lower_roles_can_be_given() {
