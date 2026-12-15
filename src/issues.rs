@@ -301,6 +301,16 @@ fn render(app: &Rc<App>, page: &Rc<IssuesPage>) {
     let data = window.global::<IssuesData>();
     let mut state = page.state.borrow_mut();
 
+    // The origin is a choice only when both kinds of issues are on.
+    let show_origin = store.feature(FeatureType::AutomaticIssues) && store.feature(FeatureType::ReportedIssues);
+    data.set_show_origin(show_origin);
+    if !show_origin {
+        state.filters.automatic = false;
+        state.filters.reported = false;
+        data.set_show_automatic(false);
+        data.set_show_reported(false);
+    }
+
     let issues = collect(app);
     let mut items: Vec<Item> = issues
         .iter()

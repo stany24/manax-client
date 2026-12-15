@@ -10,6 +10,8 @@ export global IssuesData {
     // A key of `Texts`.
     in property <string> status;
     in-out property <length> content-y;
+    // Both kinds of issues are on, so their origin can be filtered.
+    in property <bool> show-origin;
     in-out property <bool> show-automatic;
     in-out property <bool> show-reported;
     in-out property <bool> show-chapters;
@@ -170,7 +172,7 @@ export component IssuesView inherits Rectangle {
                     }
                 }
 
-                Group {
+                if IssuesData.show-origin: Group {
                     label: @tr("Origin");
                     HorizontalLayout {
                         spacing: 6px;

@@ -7,15 +7,18 @@ import { FeatureList } from "features.slint";
 import { MigrationTab } from "migration.slint";
 import { SourcesTab } from "sources.slint";
 
+/// The tabs of the server settings page, in their order.
+export enum ServerSettingsTab { general, features, storage, issues, migration, sources }
+
 /// What the server settings page shows, filled by `src/server_settings.rs`.
 export global ServerSettingsData {
-    // 0 general, 1 storage, 2 issue detection, 3 Komga migration, 4 sources.
-    in-out property <int> tab;
+    in-out property <ServerSettingsTab> tab;
     in property <bool> show-issues;
     in property <bool> show-migration;
     in property <bool> show-sources;
 
     in property <bool> show-features;
+    in property <bool> show-banners;
     in property <bool> can-write-features;
     in-out property <[FeatureRow]> features;
 
@@ -170,41 +173,49 @@ export component ServerSettingsView inherits Rectangle {
         TabBar {
             InkTab {
                 text: @tr("General");
-                selected: ServerSettingsData.tab == 0;
+                selected: ServerSettingsData.tab == ServerSettingsTab.general;
                 clicked => {
-                    ServerSettingsData.tab = 0;
+                    ServerSettingsData.tab = ServerSettingsTab.general;
+                }
+            }
+
+            if ServerSettingsData.show-features: InkTab {
+                text: @tr("Features");
+                selected: ServerSettingsData.tab == ServerSettingsTab.features;
+                clicked => {
+                    ServerSettingsData.tab = ServerSettingsTab.features;
                 }
             }
 
             InkTab {
                 text: @tr("Storage");
-                selected: ServerSettingsData.tab == 1;
+                selected: ServerSettingsData.tab == ServerSettingsTab.storage;
                 clicked => {
-                    ServerSettingsData.tab = 1;
+                    ServerSettingsData.tab = ServerSettingsTab.storage;
                 }
             }
 
             if ServerSettingsData.show-issues: InkTab {
                 text: @tr("Issue detection");
-                selected: ServerSettingsData.tab == 2;
+                selected: ServerSettingsData.tab == ServerSettingsTab.issues;
                 clicked => {
-                    ServerSettingsData.tab = 2;
+                    ServerSettingsData.tab = ServerSettingsTab.issues;
                 }
             }
 
             if ServerSettingsData.show-migration: InkTab {
                 text: @tr("Komga migration");
-                selected: ServerSettingsData.tab == 3;
+                selected: ServerSettingsData.tab == ServerSettingsTab.migration;
                 clicked => {
-                    ServerSettingsData.tab = 3;
+                    ServerSettingsData.tab = ServerSettingsTab.migration;
                 }
             }
 
             if ServerSettingsData.show-sources: InkTab {
                 text: @tr("Sources");
-                selected: ServerSettingsData.tab == 4;
+                selected: ServerSettingsData.tab == ServerSettingsTab.sources;
                 clicked => {
-                    ServerSettingsData.tab = 4;
+                    ServerSettingsData.tab = ServerSettingsTab.sources;
                 }
             }
         }
@@ -220,7 +231,7 @@ export component ServerSettingsView inherits Rectangle {
 
                 columns := Columns {
                     available: scroll.visible-width - 2 * Theme.page-padding;
-                    has-second: ServerSettingsData.tab == 0 || (ServerSettingsData.tab == 1 && ServerSettingsData.loaded);
+                    has-second: (ServerSettingsData.tab == ServerSettingsTab.general && (ServerSettingsData.show-age-ratings || ServerSettingsData.show-save-points)) || (ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded);
                     first-height: first.preferred-height;
                     second-height: second.preferred-height;
 
@@ -232,7 +243,7 @@ export component ServerSettingsView inherits Rectangle {
                         spacing: Theme.spacing-large;
                         alignment: start;
 
-                        if ServerSettingsData.tab == 0 && ServerSettingsData.show-features: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.features && ServerSettingsData.show-features: InkCard {
                             title: @tr("Features");
                             FeatureList {
                                 features: ServerSettingsData.features;
@@ -248,15 +259,39 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 3 && ServerSettingsData.show-migration: MigrationTab { }
+                        if ServerSettingsData.tab == ServerSettingsTab.general: InkCard {
+                            title: @tr("Libraries");
+                            action: ServerSettingsData.can-write-libraries ? @tr("Add library") : "";
+                            act => {
+                                ServerSettingsData.create-library();
+                            }
+                            if ServerSettingsData.libraries-status != "": Status {
+                                key: ServerSettingsData.libraries-status;
+                            }
+                            Rows {
+                                for library in ServerSettingsData.libraries: Row {
+                                    text: library.name;
+                                    can-edit: ServerSettingsData.can-write-libraries;
+                                    can-delete: ServerSettingsData.can-delete-libraries;
+                                    edit => {
+                                        ServerSettingsData.edit-library(library.id);
+                                    }
+                                    delete => {
+                                        ServerSettingsData.delete-library(library.id);
+                                    }
+                                }
+                            }
+                        }
 
-                        if ServerSettingsData.tab == 4 && ServerSettingsData.show-sources: SourcesTab { }
+                        if ServerSettingsData.tab == ServerSettingsTab.migration && ServerSettingsData.show-migration: MigrationTab { }
 
-                        if (ServerSettingsData.tab == 1 || ServerSettingsData.tab == 2) && ServerSettingsData.status != "": Status {
+                        if ServerSettingsData.tab == ServerSettingsTab.sources && ServerSettingsData.show-sources: SourcesTab { }
+
+                        if (ServerSettingsData.tab == ServerSettingsTab.storage || ServerSettingsData.tab == ServerSettingsTab.issues) && ServerSettingsData.status != "": Status {
                             key: ServerSettingsData.status;
                         }
 
-                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded: InkCard {
                             title: @tr("Posters");
                             Formats {
                                 label: @tr("Image format");
@@ -276,7 +311,7 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded && ServerSettingsData.show-banners: InkCard {
                             title: @tr("Banners");
                             Formats {
                                 label: @tr("Image format");
@@ -291,7 +326,7 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 2 && ServerSettingsData.loaded: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.issues && ServerSettingsData.loaded: InkCard {
                             title: @tr("Issue detection");
                             Number {
                                 label: @tr("Minimum poster width");
@@ -316,7 +351,7 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 2 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
+                        if ServerSettingsData.tab == ServerSettingsTab.issues && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
                             clicked => {
                                 ServerSettingsData.apply-issues();
                             }
@@ -331,31 +366,7 @@ export component ServerSettingsView inherits Rectangle {
                         spacing: Theme.spacing-large;
                         alignment: start;
 
-                        if ServerSettingsData.tab == 0: InkCard {
-                            title: @tr("Libraries");
-                            action: ServerSettingsData.can-write-libraries ? @tr("Add library") : "";
-                            act => {
-                                ServerSettingsData.create-library();
-                            }
-                            if ServerSettingsData.libraries-status != "": Status {
-                                key: ServerSettingsData.libraries-status;
-                            }
-                            Rows {
-                                for library in ServerSettingsData.libraries: Row {
-                                    text: library.name;
-                                    can-edit: ServerSettingsData.can-write-libraries;
-                                    can-delete: ServerSettingsData.can-delete-libraries;
-                                    edit => {
-                                        ServerSettingsData.edit-library(library.id);
-                                    }
-                                    delete => {
-                                        ServerSettingsData.delete-library(library.id);
-                                    }
-                                }
-                            }
-                        }
-
-                        if ServerSettingsData.tab == 0 && ServerSettingsData.show-age-ratings: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.general && ServerSettingsData.show-age-ratings: InkCard {
                             title: @tr("Age ratings");
                             action: ServerSettingsData.can-write-age-ratings ? @tr("Add age rating") : "";
                             act => {
@@ -379,7 +390,7 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 0 && ServerSettingsData.show-save-points: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.general && ServerSettingsData.show-save-points: InkCard {
                             title: @tr("Save points");
                             action: ServerSettingsData.can-write-save-points ? @tr("Add save point") : "";
                             act => {
@@ -399,7 +410,7 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded: InkCard {
+                        if ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded: InkCard {
                             title: @tr("Chapters");
                             Formats {
                                 label: @tr("Image format");
@@ -418,7 +429,7 @@ export component ServerSettingsView inherits Rectangle {
                             }
                         }
 
-                        if ServerSettingsData.tab == 1 && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
+                        if ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded && ServerSettingsData.can-write-settings: Apply {
                             clicked => {
                                 ServerSettingsData.apply-storage();
                             }
