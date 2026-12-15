@@ -16,7 +16,7 @@ use manax_library::dto::serie::{
 use manax_library::dto::volume::{SerieVolumesEditDto, VolumeDto, VolumeEditDto, VolumeUpdateDto, volume_range};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::full_name;
 use crate::images::{decode_to_cover, decode_to_width};
 use crate::popup::{self, Form, Popup};
@@ -148,39 +148,26 @@ impl Slot {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<SerieEditData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_search(move |field, group, text| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_search(bind!(app, |app, field, group, text| {
         let Some(edit) = app.serie_edit.edit() else { return };
         edit.queries.borrow_mut().insert((field, group), text.into());
         show_field(&app, &edit, field);
-    });
-    let weak = Rc::downgrade(app);
-    data.on_pick(move |field, group, id| {
-        let Some(app) = weak.upgrade() else { return };
+    }));
+    data.on_pick(bind!(app, |app, field, group, id| {
         let Some(edit) = app.serie_edit.edit() else { return };
         edit.queries.borrow_mut().remove(&(field, group));
         let key = edit.group_key(field, group);
         edit.draft.borrow_mut().add(field, key, id.into());
         show_field(&app, &edit, field);
-    });
-    let weak = Rc::downgrade(app);
-    data.on_unpick(move |field, group, id| {
-        let Some(app) = weak.upgrade() else { return };
+    }));
+    data.on_unpick(bind!(app, |app, field, group, id| {
         let Some(edit) = app.serie_edit.edit() else { return };
         let key = edit.group_key(field, group);
         edit.draft.borrow_mut().remove(field, key, id.into());
         show_field(&app, &edit, field);
-    });
+    }));
 
-    let on = |work: fn(&Rc<App>)| {
-        let weak = Rc::downgrade(app);
-        move || {
-            if let Some(app) = weak.upgrade() {
-                work(&app);
-            }
-        }
-    };
+    let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_add_title(on(|app| {
         let window = app.window();
         let titles = window.global::<SerieEditData>().get_titles();
@@ -205,9 +192,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_replace_poster(on(|app| replace_image(app, Picture::Poster)));
     data.on_replace_banner(on(|app| replace_image(app, Picture::Banner)));
 
-    let weak = Rc::downgrade(app);
-    data.on_remove_title(move |index| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_remove_title(bind!(app, |app, index| {
         let window = app.window();
         let titles = window.global::<SerieEditData>().get_titles();
         if let Some(titles) = titles.as_any().downcast_ref::<VecModel<TitleRow>>()
@@ -215,10 +200,8 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         {
             titles.remove(index as usize);
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_remove_volume(move |index| {
-        let Some(app) = weak.upgrade() else { return };
+    }));
+    data.on_remove_volume(bind!(app, |app, index| {
         let window = app.window();
         let volumes = window.global::<SerieEditData>().get_volumes();
         if let Some(volumes) = volumes.as_any().downcast_ref::<VecModel<VolumeEditRow>>()
@@ -227,7 +210,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             volumes.remove(index as usize);
         }
         popup::revalidate(&app);
-    });
+    }));
 }
 
 /// Fetches what the store does not keep, then shows the form.

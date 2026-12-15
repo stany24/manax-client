@@ -13,7 +13,7 @@ use manax_library::dto::read::SerieProgressDto;
 use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::filter::Filter;
 use crate::images::{Pixels, decode_to_cover};
 use crate::runtime::{background, compute, poster_permits};
@@ -249,9 +249,7 @@ impl SeriesState {
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.on_series_columns_changed(move |columns| {
-        let Some(app) = weak.upgrade() else { return };
+    window.on_series_columns_changed(bind!(app, |app, columns| {
         let Some(page) = app.current_series() else { return };
         {
             let mut state = page.state.borrow_mut();
@@ -263,11 +261,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             state.rebuild_rows();
         }
         update_visible(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    window.on_series_viewport_changed(move |offset, height| {
-        let Some(app) = weak.upgrade() else { return };
+    window.on_series_viewport_changed(bind!(app, |app, offset, height| {
         let Some(page) = app.current_series() else { return };
         {
             let mut state = page.state.borrow_mut();
@@ -275,7 +271,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             state.height = height;
         }
         update_visible(&app, &page);
-    });
+    }));
 }
 
 /// Binds the page to the series view and puts its scroll position back; loads the series the first time.

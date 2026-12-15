@@ -12,7 +12,7 @@ use manax_library::dto::serie_link::{SerieLinkCandidateDto, SerieLinkDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::popup::{self, Form, Popup};
 use crate::posters::{self, Owner};
 use crate::runtime::background;
@@ -154,14 +154,10 @@ pub fn title_of(app: &App, serie_id: i64) -> String {
 }
 
 pub fn attach_links(app: &Rc<App>, data: UploadSettingsData) {
-    let weak = Rc::downgrade(app);
-    data.on_change_link(move |directory, serie_id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_change_link(bind!(app, |app, directory, serie_id| {
         change_link(&app, directory.into(), i64::from(serie_id));
-    });
-    let weak = Rc::downgrade(app);
-    data.on_remove_link(move |directory| {
-        let Some(app) = weak.upgrade() else { return };
+    }));
+    data.on_remove_link(bind!(app, |app, directory| {
         let Some(api) = app.api() else { return };
         let directory = String::from(directory);
         App::spawn(async move {
@@ -170,7 +166,7 @@ pub fn attach_links(app: &Rc<App>, data: UploadSettingsData) {
                 Err(error) => notices::show(&app, &app.failed(&error)),
             }
         });
-    });
+    }));
 }
 
 /// Fills the links of the upload settings.

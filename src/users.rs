@@ -9,7 +9,7 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::user::{UserCreateDto, UserDto, UserRole, UserUpdateDto};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
@@ -44,24 +44,17 @@ impl UsersPage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<UsersData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_create(move || {
-        if let Some(app) = weak.upgrade() {
-            create(&app);
-        }
-    });
+    data.on_create(bind!(app, |app| {
+        create(&app);
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit(bind!(app, |app, id| {
         if let Some(user) = user(&app, id as i64) {
             edit(&app, &user);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_delete(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_delete(bind!(app, |app, id| {
         let id = id as i64;
         let Some(user) = user(&app, id) else { return };
         let popup = Popup::new(
@@ -73,23 +66,17 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
     let popup_data = window.global::<PopupData>();
-    let weak = Rc::downgrade(app);
-    popup_data.on_reset_password(move || {
-        if let Some(app) = weak.upgrade() {
-            reset_password(&app);
-        }
-    });
+    popup_data.on_reset_password(bind!(app, |app| {
+        reset_password(&app);
+    }));
 
     // What was changed is saved first.
-    let weak = Rc::downgrade(app);
-    popup_data.on_edit_permissions(move || {
-        if let Some(app) = weak.upgrade() {
-            popup::confirm(&app, Some(edit_permissions));
-        }
-    });
+    popup_data.on_edit_permissions(bind!(app, |app| {
+        popup::confirm(&app, Some(edit_permissions));
+    }));
 }
 
 fn user(app: &App, id: i64) -> Option<Rc<UserDto>> {

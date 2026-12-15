@@ -10,7 +10,7 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::person::{PersonDto, PersonSerieDto, PersonUpdateDto};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::full_name;
 use crate::manga_updates::{self, Author, Candidate};
 use crate::models::patch;
@@ -67,24 +67,18 @@ impl PersonPage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<PersonData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_open(move |id| {
+    data.on_open(bind!(app, |app, id| {
         // From the persons page and the person chips.
-        let Some(app) = weak.upgrade() else { return };
         app.open_page(Page::Person(PersonPage::new(&app, id as i64)));
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_select_role(move |role| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_select_role(bind!(app, |app, role| {
         let Some(page) = app.current_person() else { return };
         page.state.borrow_mut().role = (role != 0).then_some(i64::from(role));
         render(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit(bind!(app, |app| {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
         let Some(person) = person(&app, id) else { return };
@@ -105,18 +99,14 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_enrich(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_enrich(bind!(app, |app| {
         let Some(page) = app.current_person() else { return };
         enrich(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_delete(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_delete(bind!(app, |app| {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
         let Some(person) = person(&app, id) else { return };
@@ -134,7 +124,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 }
 
 fn person(app: &App, id: i64) -> Option<Rc<PersonDto>> {

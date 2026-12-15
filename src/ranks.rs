@@ -9,7 +9,7 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::rank::{RankCreateDto, RankDeletionAction, RankDto, RankUpdateDto, UserRankCreateDto};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
@@ -46,9 +46,7 @@ impl RanksPage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<RanksData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_create(move |name| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_create(bind!(app, |app, name| {
         let popup = Popup::new(PopupKind::Rank, |api, form| async move {
             let rank = RankCreateDto {
                 value: form.value.parse().unwrap_or_default(),
@@ -62,11 +60,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(rank) = rank(&app, id) else { return };
         let popup = Popup::new(PopupKind::Rank, move |api, form| async move {
@@ -82,11 +78,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_delete(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(rank) = rank(&app, id) else { return };
         let ranks = app.store().ranks().unwrap_or_default();
@@ -108,7 +102,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let data = window.global::<PopupData>();
         data.set_move_above(above.map(|rank| rank.name.as_str()).unwrap_or_default().into());
         data.set_move_below(below.map(|rank| rank.name.as_str()).unwrap_or_default().into());
-    });
+    }));
 }
 
 fn rank(app: &App, id: i64) -> Option<Rc<RankDto>> {

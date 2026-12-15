@@ -16,7 +16,7 @@ use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
 use manax_library::dto::read::ReadCreateDto;
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::images::{DecodeError, Pixels, decode_to_width};
 use crate::runtime::{background, compute, page_permits};
 use crate::store::Change;
@@ -331,35 +331,26 @@ fn is_current(app: &App, page: &Rc<ReaderPage>) -> bool {
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.on_reader_viewport_changed(move |offset, width, height| {
-        let Some(app) = weak.upgrade() else { return };
+    window.on_reader_viewport_changed(bind!(app, |app, offset, width, height| {
         if let Some(page) = app.current_reader() {
             viewport_changed(&app, &page, offset, width, height);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    window.on_reader_back(move || {
-        if let Some(app) = weak.upgrade() {
-            app.go_back();
-        }
-    });
+    window.on_reader_back(bind!(app, |app| {
+        app.go_back();
+    }));
 
-    let weak = Rc::downgrade(app);
-    window.on_reader_previous(move || {
-        let Some(app) = weak.upgrade() else { return };
+    window.on_reader_previous(bind!(app, |app| {
         let Some(page) = app.current_reader() else { return };
         let index = page.state.borrow().chapter_index;
         if index > 0 {
             save_progress(&app, &page);
             load_chapter(&app, &page, index - 1);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    window.on_reader_next(move || {
-        let Some(app) = weak.upgrade() else { return };
+    window.on_reader_next(bind!(app, |app| {
         let Some(page) = app.current_reader() else { return };
         let index = page.state.borrow().chapter_index + 1;
         if index < page.chapters.len() {
@@ -373,7 +364,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             save_progress(&app, &page);
             load_chapter(&app, &page, index);
         }
-    });
+    }));
 }
 
 /// Binds the page to the reader view at the place it was left, and resumes loading the pages around it.

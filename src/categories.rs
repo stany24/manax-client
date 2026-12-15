@@ -10,7 +10,7 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::user_category::{UserCategoryCreateDto, UserCategoryDto, UserCategoryUpdateDto};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::{self, BrowsePage};
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
@@ -25,9 +25,7 @@ fn current(app: &App) -> Option<Rc<BrowsePage>> {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<CategoriesData>();
 
-    let weak = Rc::downgrade(app);
-    data.on_create(move |name| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_create(bind!(app, |app, name| {
         let popup = Popup::new(PopupKind::Category, |api, form| async move {
             api.create_category(&UserCategoryCreateDto { name: form.name })
                 .await
@@ -39,11 +37,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_rename(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_rename(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(category) = category(&app, id) else { return };
         let popup = Popup::new(PopupKind::Category, move |api, form| async move {
@@ -56,11 +52,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_delete(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(category) = category(&app, id) else { return };
         let popup = Popup::new(PopupKind::DeleteCategory, move |api, _| async move {
@@ -72,11 +66,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             ..Form::default()
         };
         popup::open(&app, popup, form);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_move(move |id, step| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_move(bind!(app, |app, id, step| {
         let Some(page) = current(&app) else { return };
         let ids: Vec<i64> = page
             .with_categories(|categories| categories.list.iter().flatten().map(|category| category.id).collect())
@@ -93,7 +85,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                 }
             }
         });
-    });
+    }));
 }
 
 /// `ids` with this one moved by `step` places, `None` when that leaves the list.

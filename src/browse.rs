@@ -12,7 +12,7 @@ use manax_library::dto::person::PersonDto;
 use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::filter::{Choice, Filter, SortMode};
 use crate::models::patch;
 use crate::recent::{self, Recent};
@@ -107,12 +107,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     recent::attach(app, window, |app| app.current_browse().and_then(|page| page.recent()));
 
     let on = |work: fn(&Rc<App>, &Rc<BrowsePage>, i32)| {
-        let weak = Rc::downgrade(app);
-        move |value: i32| {
-            let Some(app) = weak.upgrade() else { return };
+        bind!(app, |app, value| {
             let Some(page) = app.current_browse() else { return };
             work(&app, &page, value);
-        }
+        })
     };
 
     data.on_select_tab(on(|app, page, id| select(app, page, id as i64)));
@@ -136,12 +134,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             grid.with_filter(|f| f.tags.remove(&(id as i64)));
         });
     }));
-    let weak = Rc::downgrade(app);
-    data.on_clear_filters(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_clear_filters(bind!(app, |app| {
         let Some(page) = app.current_browse() else { return };
         edit(&app, &page, |grid| grid.with_filter(Filter::clear));
-    });
+    }));
     data.on_set_match_all(on(|app, page, all| {
         edit(app, page, |grid| grid.with_filter(|f| f.match_all_tags = all != 0));
     }));
@@ -164,17 +160,13 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         });
     }));
 
-    let weak = Rc::downgrade(app);
-    data.on_person_search(move |query| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_person_search(bind!(app, |app, query| {
         let Some(page) = app.current_browse() else { return };
         page.state.borrow_mut().person_query = query.into();
         show_persons(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_search_edited(move |text| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_search_edited(bind!(app, |app, text| {
         let Some(page) = app.current_browse() else { return };
         let Some(grid) = page.grid() else { return };
         grid.with_filter(|filter| filter.search = text.into());
@@ -186,7 +178,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                 series::refilter(&app, &grid);
             }
         });
-    });
+    }));
 }
 
 /// Changes the filter of the tab shown, and shows it.

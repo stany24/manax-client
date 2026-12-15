@@ -18,7 +18,7 @@ use manax_library::dto::serie::SerieDto;
 use manax_library::dto::volume::VolumeDto;
 use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::full_name;
 use crate::images::{Pixels, decode_to_cover, decode_to_width};
 use crate::models::patch;
@@ -92,36 +92,28 @@ impl SeriePage {
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.on_open_serie(move |id| {
+    window.on_open_serie(bind!(app, |app, id| {
         // From the grids, the recent tab and the linked series of a serie.
-        let Some(app) = weak.upgrade() else { return };
         let id = id as i64;
         let Some(title) = app.store().serie(id).map(|serie| serie.title.clone()) else {
             return;
         };
         app.open_page(Page::Serie(SeriePage::new(&app, id, title)));
-    });
+    }));
 
     let data = window.global::<SerieData>();
-    let weak = Rc::downgrade(app);
-    data.on_select_tab(move |tab| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_select_tab(bind!(app, |app, tab| {
         let Some(page) = app.current_serie() else { return };
         page.state.borrow_mut().tab = tab;
         render(&app, &page);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit(bind!(app, |app| {
         let Some(page) = app.current_serie() else { return };
         serie_edit::open(&app, page.serie_id);
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_open_chapter(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_open_chapter(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
         let Some(chapters) = app.store().chapters(page.serie_id) else {
             return;
@@ -130,53 +122,40 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             let title = page.state.borrow().title.clone();
             app.open_page(Page::Reader(ReaderPage::new(&app, title, chapters, index)));
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_replace(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_replace(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
         let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
         if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == id as i64) {
             replace::open(&app, chapter);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_report_chapter(move |id| {
-        if let Some(app) = weak.upgrade() {
-            report::chapter(&app, id as i64);
-        }
-    });
+    data.on_report_chapter(bind!(app, |app, id| {
+        report::chapter(&app, id as i64);
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_report_serie(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_report_serie(bind!(app, |app| {
         if let Some(page) = app.current_serie() {
             report::serie(&app, page.serie_id);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_choose_rank(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_choose_rank(bind!(app, |app| {
         if let Some(page) = app.current_serie() {
             let current = page.state.borrow().my_rank;
             ranks::choose(&app, page.serie_id, current);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_edit_categories(move || {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_edit_categories(bind!(app, |app| {
         if let Some(page) = app.current_serie() {
             categories::edit_serie(&app, page.serie_id);
         }
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_mark_read(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_mark_read(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
         let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
         let Some(chapter) = chapters.iter().find(|chapter| chapter.id == id as i64) else {
@@ -189,21 +168,17 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         tracing::info!(chapter = read.chapter_id, "mark as read");
         send(&app, |api| async move { api.mark_as_read(&read).await });
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_mark_unread(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_mark_unread(bind!(app, |app, id| {
         tracing::info!(chapter = id, "mark as unread");
         send(&app, |api| async move { api.mark_as_unread(id as i64).await });
-    });
+    }));
 
-    let weak = Rc::downgrade(app);
-    data.on_mark_previous_read(move |id| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_mark_previous_read(bind!(app, |app, id| {
         tracing::info!(chapter = id, "mark previous as read");
         send(&app, |api| async move { api.mark_previous_as_read(id as i64).await });
-    });
+    }));
 }
 
 /// Changes read marks; the rows follow the events the server sends back.

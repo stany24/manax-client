@@ -13,7 +13,7 @@ use manax_library::dto::person::PersonUpdateDto;
 use manax_library::dto::user_category::MAX_NAME_LENGTH;
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::runtime::background;
 use crate::serie_edit;
 use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
@@ -97,14 +97,7 @@ impl Popup {
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<PopupData>();
-    let on = |work: fn(&Rc<App>)| {
-        let weak = Rc::downgrade(app);
-        move || {
-            if let Some(app) = weak.upgrade() {
-                work(&app);
-            }
-        }
-    };
+    let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_edited(on(validate));
     data.on_hex_edited(on(|app| {
         let window = app.window();
@@ -121,16 +114,14 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         validate(app);
     }));
 
-    let weak = Rc::downgrade(app);
-    data.on_pick_color(move |picked| {
-        let Some(app) = weak.upgrade() else { return };
+    data.on_pick_color(bind!(app, |app, picked| {
         let window = app.window();
         let data = window.global::<PopupData>();
         let color = Color::from_argb_u8(data.get_color().alpha(), picked.red(), picked.green(), picked.blue());
         data.set_color(color);
         data.set_hex(hex(color).into());
         validate(&app);
-    });
+    }));
 }
 
 /// Shows the popup with these fields, in place of any other.

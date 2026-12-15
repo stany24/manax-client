@@ -15,7 +15,7 @@ use manax_library::dto::serie::SerieDto;
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::models::patch;
 use crate::posters::{self, Owner};
 use crate::runtime::background;
@@ -143,19 +143,16 @@ impl ServerStatsPage {
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let weak = Rc::downgrade(app);
-    window.global::<StatsData>().on_open_serie(move |id| {
-        if let Some(app) = weak.upgrade() {
-            app.window().invoke_open_serie(id);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    window.global::<StatsData>().on_move_serie(move |serie_id, rank_id| {
-        let Some(app) = weak.upgrade() else { return };
-        if let Some(crate::navigation::Page::UserStats(page)) = app.current_page() {
-            move_serie(&app, &page, i64::from(serie_id), i64::from(rank_id));
-        }
-    });
+    window.global::<StatsData>().on_open_serie(bind!(app, |app, id| {
+        app.window().invoke_open_serie(id);
+    }));
+    window
+        .global::<StatsData>()
+        .on_move_serie(bind!(app, |app, serie_id, rank_id| {
+            if let Some(crate::navigation::Page::UserStats(page)) = app.current_page() {
+                move_serie(&app, &page, i64::from(serie_id), i64::from(rank_id));
+            }
+        }));
 }
 
 pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {

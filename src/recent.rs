@@ -14,7 +14,7 @@ use manax_library::dto::read::{ContinueReadingDto, ReadDto};
 use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::browse::full_name;
 use crate::images::{decode_to_cover, decode_to_width};
 use crate::models::patch;
@@ -69,30 +69,30 @@ impl Recent {
 
 /// `current` gives the recent tab on screen.
 pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option<Rc<Recent>>) {
-    let weak = Rc::downgrade(app);
-    window.global::<BrowseData>().on_recent_columns_changed(move || {
-        let Some(app) = weak.upgrade() else { return };
-        let Some(recent) = current(&app) else { return };
-        render(&app, &recent);
-    });
-    let weak = Rc::downgrade(app);
-    window.global::<BrowseData>().on_continue_reading(move |chapter_id| {
-        let Some(app) = weak.upgrade() else { return };
-        let Some(recent) = current(&app) else { return };
-        let item = recent
-            .state
-            .borrow()
-            .items
-            .iter()
-            .find(|item| item.chapter.id == chapter_id as i64)
-            .map(|item| (item.chapter.serie_id, item.chapter.id));
-        if let Some((serie_id, chapter_id)) = item {
-            recent.state.borrow_mut().opening = Some((serie_id, chapter_id));
-            app.store().ensure_reads(&app, serie_id);
-            app.store().ensure_chapters(&app, serie_id);
-            open_pending(&app, &recent);
-        }
-    });
+    window
+        .global::<BrowseData>()
+        .on_recent_columns_changed(bind!(app, |app| {
+            let Some(recent) = current(&app) else { return };
+            render(&app, &recent);
+        }));
+    window
+        .global::<BrowseData>()
+        .on_continue_reading(bind!(app, |app, chapter_id| {
+            let Some(recent) = current(&app) else { return };
+            let item = recent
+                .state
+                .borrow()
+                .items
+                .iter()
+                .find(|item| item.chapter.id == chapter_id as i64)
+                .map(|item| (item.chapter.serie_id, item.chapter.id));
+            if let Some((serie_id, chapter_id)) = item {
+                recent.state.borrow_mut().opening = Some((serie_id, chapter_id));
+                app.store().ensure_reads(&app, serie_id);
+                app.store().ensure_chapters(&app, serie_id);
+                open_pending(&app, &recent);
+            }
+        }));
 }
 
 pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {

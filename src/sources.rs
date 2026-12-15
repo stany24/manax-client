@@ -15,7 +15,7 @@ use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::runtime::{background, detach};
 use crate::source_engine::Engine;
 use crate::source_import::{Answer, Event, Failure, Fields, Importer, Matching, Outcome, Overwrite, Plan, Question};
@@ -71,14 +71,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         data.set_candidates(ModelRc::from(state.candidate_rows.clone()));
         data.set_results(ModelRc::from(state.result_rows.clone()));
     }
-    let on = |work: fn(&Rc<App>)| {
-        let weak = Rc::downgrade(app);
-        move || {
-            if let Some(app) = weak.upgrade() {
-                work(&app);
-            }
-        }
-    };
+    let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_import_file(on(import_file));
     data.on_confirm_import(on(confirm_import));
     data.on_cancel_import(on(|app| {
@@ -89,75 +82,57 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_plugin_selected(on(show_supported));
     data.on_cancel(on(cancel));
     data.on_skip(on(|app| answer(app, Answer::Skip)));
-    let weak = Rc::downgrade(app);
-    data.on_delete_plugin(move |id| {
-        if let Some(app) = weak.upgrade() {
-            delete_plugin(&app, id.into());
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_filter_series(move |_| {
-        if let Some(app) = weak.upgrade() {
-            show_series(&app);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_toggle_serie(move |id, selected| {
-        if let Some(app) = weak.upgrade() {
-            let rows = {
-                let mut state = app.sources.state.borrow_mut();
-                if selected {
-                    state.picked.insert(id.into());
-                } else {
-                    state.picked.remove(&i64::from(id));
-                }
-                state.serie_rows.clone()
-            };
-            if let Some(index) = rows.iter().position(|row| row.id == id) {
-                rows.set_row_data(
-                    index,
-                    SourceSerieRow {
-                        selected,
-                        ..rows.row_data(index).unwrap_or_default()
-                    },
-                );
+    data.on_delete_plugin(bind!(app, |app, id| {
+        delete_plugin(&app, id.into());
+    }));
+    data.on_filter_series(bind!(app, |app, _| {
+        show_series(&app);
+    }));
+    data.on_toggle_serie(bind!(app, |app, id, selected| {
+        let rows = {
+            let mut state = app.sources.state.borrow_mut();
+            if selected {
+                state.picked.insert(id.into());
+            } else {
+                state.picked.remove(&i64::from(id));
             }
-            app.window()
-                .global::<SourcesData>()
-                .set_picked_count(int(app.sources.state.borrow().picked.len()));
+            state.serie_rows.clone()
+        };
+        if let Some(index) = rows.iter().position(|row| row.id == id) {
+            rows.set_row_data(
+                index,
+                SourceSerieRow {
+                    selected,
+                    ..rows.row_data(index).unwrap_or_default()
+                },
+            );
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_select_shown(move |selected| {
-        if let Some(app) = weak.upgrade() {
-            {
-                let mut state = app.sources.state.borrow_mut();
-                let shown: Vec<i64> = state.serie_rows.iter().map(|row| row.id.into()).collect();
-                for id in shown {
-                    if selected {
-                        state.picked.insert(id);
-                    } else {
-                        state.picked.remove(&id);
-                    }
-                }
-            }
-            show_series(&app);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_use_candidate(move |id| {
-        if let Some(app) = weak.upgrade() {
-            answer(&app, Answer::Use(id.to_string()));
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_search(move |query| {
-        if let Some(app) = weak.upgrade()
-            && !query.trim().is_empty()
+        app.window()
+            .global::<SourcesData>()
+            .set_picked_count(int(app.sources.state.borrow().picked.len()));
+    }));
+    data.on_select_shown(bind!(app, |app, selected| {
         {
+            let mut state = app.sources.state.borrow_mut();
+            let shown: Vec<i64> = state.serie_rows.iter().map(|row| row.id.into()).collect();
+            for id in shown {
+                if selected {
+                    state.picked.insert(id);
+                } else {
+                    state.picked.remove(&id);
+                }
+            }
+        }
+        show_series(&app);
+    }));
+    data.on_use_candidate(bind!(app, |app, id| {
+        answer(&app, Answer::Use(id.to_string()));
+    }));
+    data.on_search(bind!(app, |app, query| {
+        if !query.trim().is_empty() {
             answer(&app, Answer::Search(query.trim().to_owned()));
         }
-    });
+    }));
 }
 
 /// Whether the tab is there: the owner's, with the `SourcePlugins` feature.

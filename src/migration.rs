@@ -13,7 +13,7 @@ use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
 
-use crate::app::App;
+use crate::app::{App, bind};
 use crate::komga::{self, Komga, Library, User};
 use crate::migrator::{Event, Failure, Migrator, Plan, Step, UserMapping};
 use crate::runtime::{background, detach};
@@ -67,61 +67,39 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         data.set_steps(ModelRc::from(state.step_rows.clone()));
         data.set_created_users(ModelRc::from(state.created_rows.clone()));
     }
-    let on = |work: fn(&Rc<App>)| {
-        let weak = Rc::downgrade(app);
-        move || {
-            if let Some(app) = weak.upgrade() {
-                work(&app);
-            }
-        }
-    };
+    let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_connect(on(connect));
     data.on_start(on(start));
     data.on_cancel(on(|app| {
         app.migration.state.borrow().cancelled.store(true, Ordering::Relaxed)
     }));
-    let weak = Rc::downgrade(app);
-    data.on_select_libraries(move |selected| {
-        if let Some(app) = weak.upgrade() {
-            let rows = app.migration.state.borrow().library_rows.clone();
-            for index in 0..rows.row_count() {
-                toggle_library(&rows, index, selected);
-            }
+    data.on_select_libraries(bind!(app, |app, selected| {
+        let rows = app.migration.state.borrow().library_rows.clone();
+        for index in 0..rows.row_count() {
+            toggle_library(&rows, index, selected);
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_select_users(move |selected| {
-        if let Some(app) = weak.upgrade() {
-            let rows = app.migration.state.borrow().user_rows.clone();
-            for index in 0..rows.row_count() {
-                toggle_user(&rows, index, selected);
-            }
+    }));
+    data.on_select_users(bind!(app, |app, selected| {
+        let rows = app.migration.state.borrow().user_rows.clone();
+        for index in 0..rows.row_count() {
+            toggle_user(&rows, index, selected);
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_toggle_library(move |index, selected| {
-        if let Some(app) = weak.upgrade() {
-            let rows = app.migration.state.borrow().library_rows.clone();
-            toggle_library(&rows, index as usize, selected);
+    }));
+    data.on_toggle_library(bind!(app, |app, index, selected| {
+        let rows = app.migration.state.borrow().library_rows.clone();
+        toggle_library(&rows, index as usize, selected);
+    }));
+    data.on_toggle_user(bind!(app, |app, index, selected| {
+        let rows = app.migration.state.borrow().user_rows.clone();
+        toggle_user(&rows, index as usize, selected);
+    }));
+    data.on_set_user_target(bind!(app, |app, index, target| {
+        let rows = app.migration.state.borrow().user_rows.clone();
+        if let Some(mut row) = rows.row_data(index as usize) {
+            row.target = target;
+            rows.set_row_data(index as usize, row);
         }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_toggle_user(move |index, selected| {
-        if let Some(app) = weak.upgrade() {
-            let rows = app.migration.state.borrow().user_rows.clone();
-            toggle_user(&rows, index as usize, selected);
-        }
-    });
-    let weak = Rc::downgrade(app);
-    data.on_set_user_target(move |index, target| {
-        if let Some(app) = weak.upgrade() {
-            let rows = app.migration.state.borrow().user_rows.clone();
-            if let Some(mut row) = rows.row_data(index as usize) {
-                row.target = target;
-                rows.set_row_data(index as usize, row);
-            }
-        }
-    });
+    }));
 }
 
 fn toggle_library(rows: &VecModel<MigrationLibraryRow>, index: usize, selected: bool) {
