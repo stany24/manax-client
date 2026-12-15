@@ -19,6 +19,7 @@ use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
 use crate::store::{Change, Domain};
+use crate::ui_int::to_ui;
 use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
     collate, notices,
@@ -633,7 +634,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let rows = libraries
         .iter()
         .map(|library| NamedRow {
-            id: library.id as i32,
+            id: to_ui(library.id),
             name: library.name.as_str().into(),
         })
         .collect();
@@ -665,7 +666,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         .iter()
         .flatten()
         .map(|rating| AgeRatingRow {
-            id: rating.id as i32,
+            id: to_ui(rating.id),
             name: rating.name.as_str().into(),
             value: rating.value,
         })
@@ -679,7 +680,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         .iter()
         .flatten()
         .map(|save_point| NamedRow {
-            id: save_point.id as i32,
+            id: to_ui(save_point.id),
             name: save_point.path.as_str().into(),
         })
         .collect();

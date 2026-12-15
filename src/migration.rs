@@ -17,6 +17,7 @@ use crate::app::{App, bind};
 use crate::komga::{self, Komga, Library, User};
 use crate::migrator::{Event, Failure, Migrator, Plan, Step, UserMapping};
 use crate::runtime::{background, detach};
+use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AppWindow, CreatedUserRow, MigrationData, MigrationLibraryRow, MigrationStepRow, MigrationUserRow, Texts, notices,
 };
@@ -87,17 +88,23 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
     data.on_toggle_library(bind!(app, |app, index, selected| {
         let rows = app.migration.state.borrow().library_rows.clone();
-        toggle_library(&rows, index as usize, selected);
+        if let Some(index) = ui_index(index) {
+            toggle_library(&rows, index, selected);
+        }
     }));
     data.on_toggle_user(bind!(app, |app, index, selected| {
         let rows = app.migration.state.borrow().user_rows.clone();
-        toggle_user(&rows, index as usize, selected);
+        if let Some(index) = ui_index(index) {
+            toggle_user(&rows, index, selected);
+        }
     }));
     data.on_set_user_target(bind!(app, |app, index, target| {
         let rows = app.migration.state.borrow().user_rows.clone();
-        if let Some(mut row) = rows.row_data(index as usize) {
+        if let Some(index) = ui_index(index)
+            && let Some(mut row) = rows.row_data(index)
+        {
             row.target = target;
-            rows.set_row_data(index as usize, row);
+            rows.set_row_data(index, row);
         }
     }));
 }
@@ -248,7 +255,7 @@ fn show_loaded(window: &AppWindow, state: &mut State, loaded: Loaded) {
                     .targets
                     .iter()
                     .position(|(_, name)| name.eq_ignore_ascii_case(&user.email))
-                    .map_or(0, |index| index as i32 + 1),
+                    .map_or(0, |index| to_ui(index).saturating_add(1)),
             })
             .collect::<Vec<_>>(),
     );

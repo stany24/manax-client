@@ -14,6 +14,7 @@ use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
 use crate::store::{Change, Domain};
+use crate::ui_int::to_ui;
 use crate::{AppWindow, PopupData, PopupKind, UserRow, UsersData, collate};
 
 pub struct UsersPage {
@@ -49,13 +50,13 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_edit(bind!(app, |app, id| {
-        if let Some(user) = user(&app, id as i64) {
+        if let Some(user) = user(&app, i64::from(id)) {
             edit(&app, &user);
         }
     }));
 
     data.on_delete(bind!(app, |app, id| {
-        let id = id as i64;
+        let id = i64::from(id);
         let Some(user) = user(&app, id) else { return };
         let popup = Popup::new(
             PopupKind::DeleteUser,
@@ -334,7 +335,7 @@ fn render(app: &Rc<App>, page: &Rc<UsersPage>) {
             let rows = users
                 .iter()
                 .map(|user| UserRow {
-                    id: user.id as i32,
+                    id: to_ui(user.id),
                     name: user.username.as_str().into(),
                     role: user.role as i32,
                 })

@@ -20,6 +20,7 @@ use crate::navigation::Page;
 use crate::runtime::background;
 use crate::serie_page::SeriePage;
 use crate::store::{Change, Domain, Store};
+use crate::ui_int::to_ui;
 use crate::{AppWindow, IssueRow, IssuesData, NamedRow, TypeChip, collate, replace};
 
 /// What a type chip does when clicked: any, then included, then excluded, then any again.
@@ -262,7 +263,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<IssuesPage>) {
         data.set_show_series(filters.series);
         data.set_newest_first(filters.newest_first);
         data.set_match_all(filters.match_all);
-        data.set_library(filters.library.map_or(-1, |id| id as i32));
+        data.set_library(filters.library.map_or(-1, to_ui));
         state.scroll
     };
     load(app, page);
@@ -336,7 +337,7 @@ fn render(app: &Rc<App>, page: &Rc<IssuesPage>) {
     let libraries = libraries
         .iter()
         .map(|library| NamedRow {
-            id: library.id as i32,
+            id: to_ui(library.id),
             name: library.name.as_str().into(),
         })
         .collect();

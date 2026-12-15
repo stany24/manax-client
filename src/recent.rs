@@ -23,6 +23,7 @@ use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
 use crate::serie_page::tag_chips;
 use crate::store::Change;
+use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, RecentCard};
 
 const CONTINUE_COUNT: u32 = 30;
@@ -84,7 +85,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option
                 .borrow()
                 .items
                 .iter()
-                .find(|item| item.chapter.id == chapter_id as i64)
+                .find(|item| item.chapter.id == i64::from(chapter_id))
                 .map(|item| (item.chapter.serie_id, item.chapter.id));
             if let Some((serie_id, chapter_id)) = item {
                 recent.state.borrow_mut().opening = Some((serie_id, chapter_id));
@@ -227,7 +228,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     let store = app.store();
     let series = store.series().unwrap_or_default();
     // One full row of each.
-    let columns = app.window().global::<BrowseData>().get_recent_columns().max(1) as usize;
+    let columns = from_ui::<usize>(app.window().global::<BrowseData>().get_recent_columns().max(1));
     let featured = newest(series.clone(), FEATURED_COUNT);
     let updated = updated_series(app, series, columns);
     let updated_unread: Vec<usize> = updated.iter().map(|(serie, _)| unread_of(app, serie.id)).collect();
@@ -255,12 +256,12 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         .iter()
         .zip(updated_unread)
         .map(|((serie, chapter), unread)| RecentCard {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             chapter_count: serie.chapter_count,
-            chapter: *chapter as i32,
+            chapter: to_ui(*chapter),
             poster: poster_of(&state, serie.id),
-            unread: unread as i32,
+            unread: to_ui(unread),
         })
         .collect();
     let continue_cards = continue_cards(&state, &continuing);
@@ -352,7 +353,7 @@ fn featured_cards(app: &Rc<App>, state: &RecentState, featured: &[Rc<SerieDto>])
                 }
             }
             FeaturedCard {
-                id: serie.id as i32,
+                id: to_ui(serie.id),
                 title: serie.title.as_str().into(),
                 description: serie.description.as_str().into(),
                 tags: ModelRc::new(VecModel::from(tag_chips(app, serie))),
@@ -368,11 +369,11 @@ fn continue_cards(state: &RecentState, continuing: &[(Rc<SerieDto>, &ContinueRea
     continuing
         .iter()
         .map(|(serie, item)| ContinueCard {
-            chapter_id: item.chapter.id as i32,
-            serie_id: serie.id as i32,
+            chapter_id: to_ui(item.chapter.id),
+            serie_id: to_ui(serie.id),
             title: serie.title.as_str().into(),
-            number: item.chapter.number as i32,
-            page: item.read.as_ref().map_or(0, |read| read.page as i32 + 1),
+            number: to_ui(item.chapter.number),
+            page: item.read.as_ref().map_or(0, |read| to_ui(read.page).saturating_add(1)),
             poster: poster_of(state, serie.id),
             started: item.read.is_some(),
             progress: item.read.as_ref().map_or(0.0, |read| {

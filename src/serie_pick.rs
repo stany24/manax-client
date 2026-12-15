@@ -16,6 +16,7 @@ use crate::app::{App, bind};
 use crate::popup::{self, Form, Popup};
 use crate::posters::{self, Owner};
 use crate::runtime::background;
+use crate::ui_int::to_ui;
 use crate::{PopupData, PopupKind, SerieLinkRow, SerieOption, UploadSettingsData, cleanup, collate, notices};
 
 const MAX_SEARCH_RESULTS: usize = 50;
@@ -71,7 +72,7 @@ pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<
     match about {
         About::Folder { chapters, first, last } => {
             let number = |number: Option<u32>| number.map_or_else(|| "?".into(), |n| n.to_string());
-            data.set_chapters(chapters as i32);
+            data.set_chapters(to_ui(chapters));
             data.set_first_chapter(number(first).into());
             data.set_last_chapter(number(last).into());
         }
@@ -108,11 +109,11 @@ fn show_options(app: &Rc<App>, candidates: &[SerieLinkCandidateDto], canceled: A
     let options: Vec<SerieOption> = found
         .iter()
         .map(|(serie, candidate)| SerieOption {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             matches_name: candidate.is_some_and(|c| c.matches_name),
             matches_chapter: candidate.is_some_and(|c| c.matches_chapter),
-            last_chapter: candidate.and_then(|c| c.last_chapter).map_or(-1, |n| n as i32),
+            last_chapter: candidate.and_then(|c| c.last_chapter).map_or(-1, to_ui),
             ..Default::default()
         })
         .collect();
@@ -188,7 +189,7 @@ pub fn load_links(app: &Rc<App>) {
                     .map(|link| SerieLinkRow {
                         title: title_of(&app, link.serie_id).into(),
                         directory: link.directory.into(),
-                        serie_id: link.serie_id as i32,
+                        serie_id: to_ui(link.serie_id),
                     })
                     .collect();
                 let window = app.window();

@@ -18,6 +18,7 @@ use crate::models::patch;
 use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
 use crate::store::{Change, Domain};
+use crate::ui_int::{to_ui, ui_index};
 use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, categories, collate};
 
 /// The tab id of the recent tab, and of no tab on the categories page; library and category ids start at 1.
@@ -113,17 +114,18 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         })
     };
 
-    data.on_select_tab(on(|app, page, id| select(app, page, id as i64)));
+    data.on_select_tab(on(|app, page, id| select(app, page, i64::from(id))));
     data.on_cycle_status(on(|app, page, index| {
-        edit(app, page, |grid| grid.with_filter(|f| f.cycle_status(index as usize)));
+        let Some(index) = ui_index(index) else { return };
+        edit(app, page, |grid| grid.with_filter(|f| f.cycle_status(index)));
     }));
     data.on_cycle_tag(on(|app, page, id| {
-        edit(app, page, |grid| grid.with_filter(|f| f.cycle_tag(id as i64)));
+        edit(app, page, |grid| grid.with_filter(|f| f.cycle_tag(i64::from(id))));
     }));
     data.on_clear_status(on(|app, page, index| {
         edit(app, page, |grid| {
             grid.with_filter(|f| {
-                if let Some(choice) = f.statuses.get_mut(index as usize) {
+                if let Some(choice) = ui_index(index).and_then(|index| f.statuses.get_mut(index)) {
                     *choice = Choice::Off;
                 }
             });
@@ -131,7 +133,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
     data.on_clear_tag(on(|app, page, id| {
         edit(app, page, |grid| {
-            grid.with_filter(|f| f.tags.remove(&(id as i64)));
+            grid.with_filter(|f| f.tags.remove(&i64::from(id)));
         });
     }));
     data.on_clear_filters(bind!(app, |app| {
@@ -151,12 +153,12 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         page.state.borrow_mut().person_query.clear();
         app.window().global::<BrowseData>().set_person_query(Default::default());
         edit(app, page, |grid| {
-            grid.with_filter(|f| f.persons.insert(id as i64));
+            grid.with_filter(|f| f.persons.insert(i64::from(id)));
         });
     }));
     data.on_remove_person(on(|app, page, id| {
         edit(app, page, |grid| {
-            grid.with_filter(|f| f.persons.remove(&(id as i64)));
+            grid.with_filter(|f| f.persons.remove(&i64::from(id)));
         });
     }));
 
@@ -234,7 +236,7 @@ fn select(app: &Rc<App>, page: &Rc<BrowsePage>, id: i64) {
 
 fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let selected = page.state.borrow().selected;
-    app.window().global::<BrowseData>().set_selected(selected as i32);
+    app.window().global::<BrowseData>().set_selected(to_ui(selected));
     if selected == RECENT {
         if let Some(recent) = page.recent() {
             recent::opened(app, &recent);
@@ -328,7 +330,7 @@ pub fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let tabs = tabs
         .iter()
         .map(|(id, name)| BrowseTab {
-            id: *id as i32,
+            id: to_ui(*id),
             name: name.as_str().into(),
         })
         .collect();
@@ -362,7 +364,7 @@ fn show_filter(app: &Rc<App>, page: &Rc<BrowsePage>) {
         data.set_descending(filter.descending);
         tags.iter()
             .map(|tag| TagOption {
-                id: tag.id as i32,
+                id: to_ui(tag.id),
                 name: tag.name.as_str().into(),
                 state: state_number(filter.tag(tag.id)),
             })
@@ -399,7 +401,7 @@ fn show_persons(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let chosen = grid.with_filter(|filter| filter.persons.clone());
     let query = page.state.borrow().person_query.trim().to_lowercase();
     let option = |(name, id): &(String, i64)| PersonOption {
-        id: *id as i32,
+        id: to_ui(*id),
         name: name.as_str().into(),
     };
     let selected: Vec<PersonOption> = persons

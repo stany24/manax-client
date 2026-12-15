@@ -14,6 +14,7 @@ use crate::app::{App, bind};
 use crate::browse::{self, BrowsePage};
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
+use crate::ui_int::to_ui;
 use crate::{AppWindow, CategoriesData, PopupData, PopupKind, SplitRow};
 
 /// The categories page shown, if it is.
@@ -197,7 +198,7 @@ pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
                     .iter()
                     .map(|category| SplitRow {
                         serie: category.name.as_str().into(),
-                        number: category.serie_ids.len() as i32,
+                        number: to_ui(category.serie_ids.len()),
                         parts: Default::default(),
                         checked: category.serie_ids.contains(&serie_id),
                     })

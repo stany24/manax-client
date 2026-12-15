@@ -22,6 +22,7 @@ use crate::images::{decode_to_cover, decode_to_width};
 use crate::popup::{self, Form, Popup};
 use crate::prepare;
 use crate::runtime::{background, compute};
+use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AgeOption, AppWindow, InverseRow, Pick, PickGroup, PopupData, PopupKind, SerieEditData, TitleRow, VolumeEditRow,
     collate,
@@ -95,7 +96,7 @@ impl Draft {
             RELATIONS => {
                 // A pair of series stands in one relation at a time.
                 self.relations.retain(|relation| relation.related_serie_id != id);
-                if let Some(&relation_type) = RELATION_TYPES.get(group as usize) {
+                if let Some(&relation_type) = usize::try_from(group).ok().and_then(|group| RELATION_TYPES.get(group)) {
                     self.relations.push(SerieRelationDto {
                         related_serie_id: id,
                         relation_type,
@@ -196,18 +197,20 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let window = app.window();
         let titles = window.global::<SerieEditData>().get_titles();
         if let Some(titles) = titles.as_any().downcast_ref::<VecModel<TitleRow>>()
-            && (index as usize) < titles.row_count()
+            && let Some(index) = ui_index(index)
+            && index < titles.row_count()
         {
-            titles.remove(index as usize);
+            titles.remove(index);
         }
     }));
     data.on_remove_volume(bind!(app, |app, index| {
         let window = app.window();
         let volumes = window.global::<SerieEditData>().get_volumes();
         if let Some(volumes) = volumes.as_any().downcast_ref::<VecModel<VolumeEditRow>>()
-            && (index as usize) < volumes.row_count()
+            && let Some(index) = ui_index(index)
+            && index < volumes.row_count()
         {
-            volumes.remove(index as usize);
+            volumes.remove(index);
         }
         popup::revalidate(&app);
     }));
@@ -306,12 +309,12 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
     let mut libraries = store.libraries().unwrap_or_default();
     libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
-    data.set_library(serie.library_id.map_or(-1, |id| id as i32));
+    data.set_library(serie.library_id.map_or(-1, to_ui));
     data.set_show_age_rating(ratings.is_some());
     let mut ratings = ratings.unwrap_or_default();
     ratings.sort_by_key(|rating| (rating.value, rating.id));
     data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
-    data.set_age_rating(serie.age_rating_id.map_or(-1, |id| id as i32));
+    data.set_age_rating(serie.age_rating_id.map_or(-1, to_ui));
     data.set_age_rating_manual(serie.is_age_rating_manual);
     data.set_show_tags(store.can(Permission::ReadTags));
     data.set_show_related(store.feature(FeatureType::RelatedSeries));
@@ -333,7 +336,7 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
         .iter()
         .flatten()
         .map(|volume| VolumeEditRow {
-            id: volume.id as i32,
+            id: to_ui(volume.id),
             title: volume.title.as_str().into(),
             first: volume.start_index.to_string().into(),
             last: volume.end_index.to_string().into(),
@@ -367,7 +370,7 @@ fn options<'a>(entries: impl Iterator<Item = (i64, &'a String)>) -> ModelRc<AgeO
     model(
         entries
             .map(|(id, name)| AgeOption {
-                id: id as i32,
+                id: to_ui(id),
                 name: name.as_str().into(),
             })
             .collect(),
@@ -378,7 +381,9 @@ impl Edit {
     /// The person role or relation type of a group of a field.
     fn group_key(&self, field: i32, group: i32) -> i64 {
         match field {
-            PERSONS => self.roles.borrow().get(group as usize).map_or(-1, |role| role.0),
+            PERSONS => ui_index(group)
+                .and_then(|group| self.roles.borrow().get(group).map(|role| role.0))
+                .unwrap_or(-1),
             _ => group.into(),
         }
     }
@@ -394,7 +399,7 @@ fn candidates(app: &Rc<App>, edit: &Edit, field: i32) -> Vec<(i64, String, Color
             .unwrap_or_default()
             .iter()
             .map(|tag| {
-                let color = Color::from_argb_encoded(tag.color_argb as u32);
+                let color = Color::from_argb_encoded(tag.color_argb.cast_unsigned());
                 (tag.id, tag.name.clone(), color)
             })
             .collect(),
@@ -432,13 +437,14 @@ fn groups(app: &Rc<App>, edit: &Edit, field: i32) -> Vec<PickGroup> {
     let all = candidates(app, edit, field);
     let keys: Vec<(i64, String)> = match field {
         PERSONS => edit.roles.borrow().clone(),
-        RELATIONS => (0..RELATION_TYPES.len() as i64)
-            .map(|key| (key, String::new()))
+        RELATIONS => (0_i64..)
+            .zip(RELATION_TYPES)
+            .map(|(key, _)| (key, String::new()))
             .collect(),
         _ => vec![(0, String::new())],
     };
     let pick = |(id, name, color): &(i64, String, Color)| Pick {
-        id: *id as i32,
+        id: to_ui(*id),
         name: name.as_str().into(),
         color: *color,
     };
@@ -447,10 +453,10 @@ fn groups(app: &Rc<App>, edit: &Edit, field: i32) -> Vec<PickGroup> {
         .map(|(index, (key, label))| {
             let chosen = edit.draft.borrow().chosen(field, *key);
             let queries = edit.queries.borrow();
-            let query = queries.get(&(field, index as i32)).map_or("", String::as_str);
+            let query = queries.get(&(field, to_ui(index))).map_or("", String::as_str);
             PickGroup {
                 label: label.as_str().into(),
-                relation: if field == RELATIONS { *key as i32 } else { -1 },
+                relation: if field == RELATIONS { to_ui(*key) } else { -1 },
                 // In the order of the names; what is unknown here is kept, unseen.
                 chosen: model(all.iter().filter(|entry| chosen.contains(&entry.0)).map(pick).collect()),
                 matches: model(matches(&all, &chosen, query).map(pick).collect()),

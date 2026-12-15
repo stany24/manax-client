@@ -259,7 +259,8 @@ pub fn apply(window: &AppWindow, appearance: &Appearance) {
 }
 
 fn clamp_title_lines(lines: i32) -> u8 {
-    lines.clamp(PREVIEW_TITLE_LINES.0.into(), PREVIEW_TITLE_LINES.1.into()) as u8
+    u8::try_from(lines.clamp(PREVIEW_TITLE_LINES.0.into(), PREVIEW_TITLE_LINES.1.into()))
+        .unwrap_or(PREVIEW_TITLE_LINES.1)
 }
 
 fn set_preview_width(window: &AppWindow, width: u16) {
@@ -308,7 +309,8 @@ pub fn attach(window: &AppWindow) {
     let (weak, width_file) = (window.as_weak(), file.clone());
     window.global::<CardMetrics>().on_width_chosen(move |width| {
         let Some(window) = weak.upgrade() else { return };
-        let width = width.clamp(PREVIEW_WIDTHS.0.into(), PREVIEW_WIDTHS.1.into()) as u16;
+        let width =
+            u16::try_from(width.clamp(PREVIEW_WIDTHS.0.into(), PREVIEW_WIDTHS.1.into())).unwrap_or(PREVIEW_WIDTHS.1);
         set_preview_width(&window, width);
         save_preview_width(&width_file, width);
     });

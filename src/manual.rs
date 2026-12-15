@@ -14,6 +14,7 @@ use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Shar
 use crate::app::{App, bind};
 use crate::navigation::Page;
 use crate::runtime::{compute, page_permits};
+use crate::ui_int::{to_ui, ui_index};
 use crate::upload::UploadPage;
 use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures, storage};
@@ -223,7 +224,7 @@ fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
             .and_then(|chapter| {
                 state.series.borrow().iter().enumerate().find_map(|(serie, folder)| {
                     let index = folder.chapters.iter().position(|c| c == chapter)?;
-                    Some((serie as i32, index as i32))
+                    Some((to_ui(serie), to_ui(index)))
                 })
             })
             .unwrap_or((-1, -1));
@@ -590,12 +591,15 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
     }));
     data.on_select(bind!(app, |app, serie, chapter| {
         let Some(page) = current(&app) else { return };
+        let (Some(serie), Some(chapter)) = (ui_index(serie), ui_index(chapter)) else {
+            return;
+        };
         let selected = page
             .manual
             .series
             .borrow()
-            .get(serie as usize)
-            .and_then(|serie| serie.chapters.get(chapter as usize).cloned());
+            .get(serie)
+            .and_then(|serie| serie.chapters.get(chapter).cloned());
         if selected.is_some() {
             select(&app, &page, selected);
         }
@@ -630,8 +634,8 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
         let Some(page) = current(&app) else { return };
         let hovered = &page.manual.hovered;
         if inside {
-            hovered.set(Some(index as usize));
-        } else if hovered.get() == Some(index as usize) {
+            hovered.set(ui_index(index));
+        } else if hovered.get() == ui_index(index) {
             hovered.set(None);
         }
     }));
@@ -644,7 +648,7 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
         let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
             let settings = upload_settings::load(&upload_settings::file());
-            let image = usize::try_from(index).ok();
+            let image = ui_index(index);
             if let Some(command) = command_of(&settings, &Shortcut::Button(button), image.is_some()) {
                 run(&app, &page, command, image);
             }
@@ -652,13 +656,16 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
     }));
     data.on_merge(bind!(app, |app, index| {
         let Some(page) = current(&app) else { return };
-        run(&app, &page, Command::Merge, Some(index as usize))
+        let Some(index) = ui_index(index) else { return };
+        run(&app, &page, Command::Merge, Some(index))
     }));
     data.on_remove_to_edit(bind!(app, |app, index| {
         let Some(page) = current(&app) else { return };
         let mut to_edit = page.manual.to_edit.borrow_mut();
-        if (index as usize) < to_edit.len() {
-            to_edit.remove(index as usize);
+        if let Some(index) = ui_index(index)
+            && index < to_edit.len()
+        {
+            to_edit.remove(index);
         }
         drop(to_edit);
         show_to_edit(&page);

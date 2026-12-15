@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use crate::app::App;
 use crate::chapters::{self, name_of};
 use crate::popup::{self, Form, Popup};
+use crate::ui_int::to_ui;
 use crate::{PopupData, PopupKind, SplitRow};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,7 +123,7 @@ pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
         .iter()
         .map(|split| SplitRow {
             serie: split.serie.as_str().into(),
-            number: split.number as i32,
+            number: to_ui(split.number),
             parts: split
                 .parts
                 .iter()

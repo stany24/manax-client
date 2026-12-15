@@ -21,6 +21,7 @@ use crate::posters::{self, Owner};
 use crate::prepare;
 use crate::runtime::background;
 use crate::store::{Change, Domain};
+use crate::ui_int::to_ui;
 use crate::{AppWindow, LinkedCard, PersonData, PopupData, PopupKind, RoleRow};
 
 /// The sizes of the posters, in logical pixels.
@@ -69,7 +70,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_open(bind!(app, |app, id| {
         // From the persons page and the person chips.
-        app.open_page(Page::Person(PersonPage::new(&app, id as i64)));
+        app.open_page(Page::Person(PersonPage::new(&app, i64::from(id))));
     }));
 
     data.on_select_role(bind!(app, |app, role| {
@@ -386,7 +387,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
     let roles = roles
         .iter()
         .map(|id| RoleRow {
-            id: *id as i32,
+            id: to_ui(*id),
             name: names.get(id).cloned().unwrap_or_else(|| id.to_string()).into(),
         })
         .collect();
@@ -396,7 +397,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
     let cards = series
         .iter()
         .map(|serie| LinkedCard {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             poster: state
                 .serie_posters
@@ -413,7 +414,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
     data.set_name(full_name(&person).into());
     data.set_description(person.description.as_str().into());
     data.set_enriching(state.enriching);
-    data.set_selected_role(state.role.unwrap_or(0) as i32);
+    data.set_selected_role(to_ui(state.role.unwrap_or(0)));
     data.set_poster(state.poster.clone().flatten().unwrap_or_default());
 
     let missing: Vec<i64> = series

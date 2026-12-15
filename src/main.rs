@@ -58,6 +58,7 @@ mod storage;
 mod store;
 mod tags;
 mod theme;
+mod ui_int;
 mod upload;
 mod upload_settings;
 mod upload_trash;
