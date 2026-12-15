@@ -1910,12 +1910,6 @@ msgstr "Ch. {} · p. {}"
 msgid "Ch. {}"
 msgstr "Ch. {}"
 
-msgid "Sort: {}"
-msgstr "Tri : {}"
-
-msgid "Status: {}"
-msgstr "Statut : {}"
-
 msgid "All"
 msgstr "Tous"
 
@@ -2178,3 +2172,24 @@ msgstr "Importer les métadonnées des séries depuis des sources externes"
 
 msgid "The persons feature is off: the authors of the series are not migrated."
 msgstr "La fonctionnalité des personnes est désactivée : les auteurs des séries ne sont pas migrés."
+
+msgid "All read"
+msgstr "Tout lu"
+
+msgid "Clear all"
+msgstr "Tout effacer"
+
+msgid "More actions"
+msgstr "Plus d’actions"
+
+msgid "Remove {}"
+msgstr "Retirer {}"
+
+msgid "p. {} of {}"
+msgstr "p. {} sur {}"
+
+msgid "{} of {} read"
+msgstr "{} sur {} lus"
+
+msgid "{} of {} series"
+msgstr "{} séries sur {}"

@@ -21,6 +21,10 @@ export struct SerieCard {
     title: string,
     chapter-count: int,
     poster: image,
+    // Of a serie the user started: the chapters not finished, the part finished, and whether all are.
+    unread: int,
+    progress: float,
+    finished: bool,
 }
 
 export struct SerieRow {
@@ -214,6 +218,9 @@ export struct SeriePageRow {
     read: int,
     // The page reached, from 1.
     page: int,
+    // Of a volume or `no-volume` header: the chapters under it, and how many of them are finished.
+    count: int,
+    finished: int,
     // When the chapter was added, `yyyy-mm-dd`.
     date: string,
 }

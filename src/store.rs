@@ -28,7 +28,7 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonDto;
 use manax_library::dto::person_role::PersonRoleDto;
 use manax_library::dto::rank::RankDto;
-use manax_library::dto::read::ReadDto;
+use manax_library::dto::read::{ReadDto, SerieProgressDto};
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::tag::TagDto;
 use manax_library::dto::user::UserDto;
@@ -98,6 +98,8 @@ pub enum Change {
     Issues,
     /// The key of the error.
     IssuesFailed(String),
+    /// How far the user is in each serie is loaded or changed.
+    Progress,
 }
 
 /// A list of issues or problems of the server: loaded as a whole, then patched.
@@ -203,6 +205,11 @@ pub struct Caches {
     reads_loaded: HashSet<i64>,
     /// Series whose reads arrived or failed to.
     reads_settled: HashSet<i64>,
+    /// By serie, the series the user started; None until loaded.
+    progress: Option<Rc<HashMap<i64, SerieProgressDto>>>,
+    progress_loading: bool,
+    /// Told to reload while loading: the load in flight may predate the change.
+    progress_stale: bool,
     /// Moves when everything is forgotten, so loads started before are dropped.
     generation: u64,
     /// The first `Connected` of a session follows the first loads: nothing was missed yet.
@@ -703,6 +710,15 @@ impl Store {
         self.caches.borrow().serie_problems.items.clone()
     }
 
+    /// The issues of the loaded lists.
+    pub fn issue_count(&self) -> usize {
+        let caches = self.caches.borrow();
+        caches.automatic_chapter_issues.items.as_ref().map_or(0, Vec::len)
+            + caches.automatic_serie_issues.items.as_ref().map_or(0, Vec::len)
+            + caches.reported_chapter_issues.items.as_ref().map_or(0, Vec::len)
+            + caches.reported_serie_issues.items.as_ref().map_or(0, Vec::len)
+    }
+
     /// A chapter some chapter issue is about, once fetched.
     pub fn issue_chapter(&self, id: i64) -> Option<Rc<ChapterDto>> {
         self.caches.borrow().issue_chapters.get(&id).cloned()
@@ -996,6 +1012,68 @@ impl Store {
         });
     }
 
+    /// How far the user is in each serie they started, by serie, once loaded.
+    pub fn progress(&self) -> Option<Rc<HashMap<i64, SerieProgressDto>>> {
+        self.caches.borrow().progress.clone()
+    }
+
+    /// Loads how far the user is in each serie unless loaded or loading, when they may read their reads and the
+    /// chapters; `Progress` follows.
+    pub fn ensure_progress(&self, app: &Rc<App>) {
+        self.load_progress(app, Load::Ensure);
+    }
+
+    fn load_progress(&self, app: &Rc<App>, mode: Load) {
+        if !self.can(Permission::ReadChapterRead) || !self.can(Permission::ReadChapters) {
+            return;
+        }
+        let Some(api) = app.api() else { return };
+        let generation = {
+            let mut caches = self.caches.borrow_mut();
+            if caches.progress_loading {
+                caches.progress_stale |= mode == Load::Reload;
+                return;
+            }
+            if caches.progress.is_some() == (mode == Load::Ensure) {
+                return;
+            }
+            caches.progress_loading = true;
+            caches.generation
+        };
+        let app = app.clone();
+        App::spawn(async move {
+            loop {
+                let result = background({
+                    let api = api.clone();
+                    async move { api.my_progress().await }
+                })
+                .await;
+                let store = app.store();
+                let mut caches = store.caches.borrow_mut();
+                if caches.generation != generation {
+                    return;
+                }
+                if std::mem::take(&mut caches.progress_stale) {
+                    continue;
+                }
+                caches.progress_loading = false;
+                match result {
+                    Ok(items) => {
+                        caches.progress = Some(Rc::new(items.into_iter().map(|item| (item.serie_id, item)).collect()));
+                        drop(caches);
+                        store.dispatch(&app, &[Change::Progress]);
+                    }
+                    // Without it the covers show no progress.
+                    Err(error) => {
+                        drop(caches);
+                        app.failed(&error);
+                    }
+                }
+                return;
+            }
+        });
+    }
+
     /// Loads the series unless they are loaded or loading; `SeriesLoaded` or `SeriesFailed` follows.
     pub fn ensure_series(&self, app: &Rc<App>) {
         let Some(api) = app.api() else { return };
@@ -1113,6 +1191,17 @@ impl Store {
             _ => {}
         }
         upload::follow_uploads(app, &event);
+        // The server counts the chapters finished: asked again when reads or chapters change.
+        if matches!(
+            event,
+            Notification::ReadCreated(_)
+                | Notification::ReadDeleted(_)
+                | Notification::ChapterAdded(_)
+                | Notification::ChapterUpdated(_)
+                | Notification::ChapterRemoved(_)
+        ) {
+            self.load_progress(app, Load::Reload);
+        }
         // The server does not say which issues: the list replaces what was known.
         match &event {
             Notification::AutomaticChapterIssuesChanged(_) => {
@@ -1158,6 +1247,9 @@ impl Store {
             .any(|change| matches!(change, Change::Features | Change::Resync))
         {
             crate::sidebar::refresh(app);
+        }
+        if changes.contains(&Change::Issues) {
+            crate::sidebar::show_issue_count(app);
         }
         if changes.contains(&Change::Features) && self.caches.borrow().catalogs_wanted {
             self.ensure_catalogs(app);

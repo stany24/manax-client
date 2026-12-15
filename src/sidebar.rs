@@ -99,8 +99,18 @@ pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
 pub fn refresh(app: &Rc<App>) {
     let store = app.store();
     store.ensure_features(app);
-    app.window()
-        .set_sidebar_access(access(&store.permissions(), |feature| store.feature(feature)));
+    let access = access(&store.permissions(), |feature| store.feature(feature));
+    // Loaded for the count beside the entry.
+    if access.issues {
+        store.ensure_issues(app);
+    }
+    app.window().set_sidebar_access(access);
+    show_issue_count(app);
+}
+
+/// The issues open on the server, beside the issues entry.
+pub fn show_issue_count(app: &Rc<App>) {
+    app.window().set_issue_count(app.store().issue_count() as i32);
 }
 
 /// The issues, ranks, categories and persons entries also hang on server features, which count as off until they are

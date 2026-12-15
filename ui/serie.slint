@@ -53,26 +53,60 @@ export global SerieData {
     callback edit-categories();
 }
 
-/// A rounded label of the hero: a person of the serie, or outlined, a tag.
+/// A rounded, outlined label of the hero: a tag, with its colour.
 component Label inherits Rectangle {
     in property <string> text;
-    in property <bool> outlined;
+    in property <color> swatch;
 
     height: 26px;
     horizontal-stretch: 0;
     border-radius: self.height / 2;
-    border-width: self.outlined ? 1px : 0px;
+    border-width: 1px;
     border-color: Theme.colors.field-border;
-    background: self.outlined ? transparent : Theme.colors.control;
 
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 3.5px;
+                background: root.swatch;
+            }
+        }
+
         Text {
             text: root.text;
-            color: root.outlined ? Theme.colors.secondary : Theme.colors.foreground;
+            color: Theme.colors.secondary;
             font-size: Theme.font-size;
             vertical-alignment: center;
+        }
+    }
+}
+
+/// A person of the serie in the credits line: their role, then their name, which opens their page.
+component Credit inherits HorizontalLayout {
+    in property <PersonChip> person;
+
+    spacing: 5px;
+    if root.person.role != "": Text {
+        text: root.person.role;
+        color: Theme.colors.muted;
+        font-size: Theme.font-size;
+    }
+    Text {
+        text: root.person.name;
+        color: touch.has-hover ? Theme.colors.accent : Theme.colors.foreground;
+        font-size: Theme.font-size;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                PersonData.open(root.person.id);
+            }
         }
     }
 }
@@ -158,46 +192,26 @@ component Hero inherits VerticalLayout {
                 }
             }
 
-            HorizontalLayout {
-                alignment: start;
-                Text {
-                    text: root.status + " · " + @tr("{n} chapter" | "{n} chapters" % SerieData.chapter-count) + (SerieData.volume-count > 0 ? " · " + @tr("{n} volume" | "{n} volumes" % SerieData.volume-count) : "");
-                    color: Theme.colors.secondary;
-                    font-size: Theme.font-size;
-                }
+            Text {
+                text: root.status + " · " + @tr("{n} chapter" | "{n} chapters" % SerieData.chapter-count) + (SerieData.volume-count > 0 ? " · " + @tr("{n} volume" | "{n} volumes" % SerieData.volume-count) : "");
+                color: Theme.colors.secondary;
+                font-size: Theme.font-size;
+            }
 
-                if SerieData.rank != "": Text {
-                    text: " · ";
-                    color: Theme.colors.secondary;
-                    font-size: Theme.font-size;
-                }
-                if SerieData.rank != "": Text {
-                    text: "★ " + SerieData.rank;
-                    color: Theme.colors.accent;
-                    font-size: Theme.font-size;
+            // The credits, as a line of text: each role, then its person, who opens their page.
+            if SerieData.persons.length > 0: FlexboxLayout {
+                spacing-horizontal: 14px;
+                spacing-vertical: 4px;
+                for person in SerieData.persons: Credit {
+                    person: person;
                 }
             }
 
-            if SerieData.persons.length > 0 || SerieData.tags.length > 0: FlexboxLayout {
+            if SerieData.tags.length > 0: FlexboxLayout {
                 spacing: Theme.spacing-small;
-                for person in SerieData.persons: Label {
-                    text: person.name + " · " + person.role;
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            PersonData.open(person.id);
-                        }
-                    }
-                }
-                if SerieData.persons.length > 0 && SerieData.tags.length > 0: Text {
-                    text: "|";
-                    color: Theme.colors.muted;
-                    height: 26px;
-                    vertical-alignment: center;
-                }
                 for tag in SerieData.tags: Label {
                     text: tag.name;
-                    outlined: true;
+                    swatch: tag.color;
                 }
             }
 
@@ -207,6 +221,7 @@ component Hero inherits VerticalLayout {
                 if SerieData.continue-chapter > 0: InkButton {
                     primary: true;
                     control-height: 38px;
+                    glyph: @image-url("icons/play.svg");
                     text: SerieData.continue-started ? @tr("Continue · Ch. {}", SerieData.continue-number) : @tr("Start · Ch. {}", SerieData.continue-number);
                     clicked => {
                         SerieData.open-chapter(SerieData.continue-chapter);
@@ -214,30 +229,49 @@ component Hero inherits VerticalLayout {
                 }
                 if SerieData.can-rank: InkButton {
                     control-height: 38px;
-                    text: @tr("Rate");
+                    glyph: SerieData.rank != "" ? @image-url("icons/star-filled.svg") : @image-url("icons/star.svg");
+                    text: SerieData.rank != "" ? SerieData.rank : @tr("Rate");
                     clicked => {
                         SerieData.choose-rank();
                     }
                 }
                 if SerieData.can-categories: InkButton {
                     control-height: 38px;
+                    glyph: @image-url("icons/folder.svg");
                     text: @tr("Categories");
                     clicked => {
                         SerieData.edit-categories();
                     }
                 }
-                if SerieData.can-edit: InkButton {
-                    control-height: 38px;
-                    text: @tr("Edit");
-                    clicked => {
-                        SerieData.edit();
+                // The actions used less, in a menu.
+                if SerieData.can-edit || SerieData.can-report: Rectangle {
+                    width: 38px;
+                    height: 38px;
+
+                    actions := ContextMenuArea {
+                        Menu {
+                            if SerieData.can-edit: MenuItem {
+                                title: @tr("Edit");
+                                activated => {
+                                    SerieData.edit();
+                                }
+                            }
+                            if SerieData.can-report: MenuItem {
+                                title: @tr("Report an issue");
+                                activated => {
+                                    SerieData.report-serie();
+                                }
+                            }
+                        }
                     }
-                }
-                if SerieData.can-report: InkButton {
-                    control-height: 38px;
-                    text: @tr("Report an issue");
-                    clicked => {
-                        SerieData.report-serie();
+
+                    InkButton {
+                        side: 38px;
+                        icon: @image-url("icons/more.svg");
+                        label: @tr("More actions");
+                        clicked => {
+                            actions.show({ x: 0px, y: self.height + 4px });
+                        }
                     }
                 }
             }
@@ -319,6 +353,55 @@ component VolumeRow inherits Rectangle {
             font-weight: 700;
             vertical-alignment: center;
         }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        if SerieData.can-read-reads && root.item.count > 0 && root.item.finished > 0: Text {
+            text: root.item.finished == root.item.count ? @tr("All read") : @tr("{} of {} read", root.item.finished, root.item.count);
+            color: root.item.finished == root.item.count ? Theme.colors.success : Theme.colors.muted;
+            font-family: Theme.body-font;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// Where the user is in a chapter: a dot when not read, a ring filled as far as read, a check when finished.
+component ReadMarker inherits Rectangle {
+    in property <int> read;
+    in property <float> progress;
+    // The end of the arc, from the top, clockwise.
+    property <angle> turn: clamp(self.progress, 0.02, 0.999) * 360deg;
+
+    width: 14px;
+    height: 14px;
+    accessible-role: none;
+
+    if root.read == 0: Rectangle {
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.colors.accent;
+    }
+    if root.read == 1: Rectangle {
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: Theme.colors.track;
+    }
+    if root.read == 1: Path {
+        width: 14px;
+        height: 14px;
+        viewbox-width: 14;
+        viewbox-height: 14;
+        stroke: Theme.colors.accent;
+        stroke-width: 2px;
+        commands: "M 7 1 A 6 6 0 " + (root.turn > 180deg ? "1" : "0") + " 1 " + (7 + 6 * Math.sin(root.turn)) + " " + (7 - 6 * Math.cos(root.turn));
+    }
+    if root.read == 2: Image {
+        width: 12px;
+        height: 12px;
+        source: @image-url("icons/check.svg");
+        colorize: Theme.colors.muted;
     }
 }
 
@@ -327,6 +410,8 @@ component ChapterRow inherits Rectangle {
     property <bool> wide: self.width > 640px;
     property <length> side: self.wide ? 36px : 12px;
     property <float> progress: self.item.read == 2 ? 1 : self.item.read == 1 && self.item.pages > 0 ? clamp(self.item.page / self.item.pages, 0, 1) : 0;
+    // Started and not finished, as the user can see.
+    property <bool> started: SerieData.can-read-reads && self.item.read == 1;
 
     height: 46px;
 
@@ -386,6 +471,14 @@ component ChapterRow inherits Rectangle {
 
             HorizontalLayout {
                 spacing: 16px;
+                if SerieData.can-read-reads: VerticalLayout {
+                    alignment: center;
+                    ReadMarker {
+                        read: root.item.read;
+                        progress: root.progress;
+                    }
+                }
+
                 Text {
                     min-width: 64px;
                     text: @tr("Ch. {}", root.item.number);
@@ -398,37 +491,17 @@ component ChapterRow inherits Rectangle {
 
                 Text {
                     text: root.item.title;
-                    color: Theme.colors.secondary;
+                    color: root.item.read == 2 ? Theme.colors.muted : Theme.colors.secondary;
                     font-size: Theme.font-size;
                     vertical-alignment: center;
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
 
-                if SerieData.can-read-reads && root.wide: VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 120px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: Theme.colors.track;
-                        accessible-role: progress-indicator;
-                        accessible-value: root.progress;
-                        accessible-value-maximum: 1;
-
-                        Rectangle {
-                            x: 0px;
-                            width: parent.width * root.progress;
-                            border-radius: 2px;
-                            background: root.item.read == 2 ? Theme.colors.muted.transparentize(0.5) : Theme.colors.accent;
-                        }
-                    }
-                }
-
                 Text {
-                    width: 70px;
-                    text: @tr("{} p.", root.item.pages);
-                    color: Theme.colors.muted;
+                    width: root.started ? 100px : 70px;
+                    text: root.started ? @tr("p. {} of {}", root.item.page, root.item.pages) : @tr("{} p.", root.item.pages);
+                    color: root.started ? Theme.colors.accent : Theme.colors.muted;
                     font-size: Theme.font-size;
                     horizontal-alignment: right;
                     vertical-alignment: center;
@@ -445,13 +518,16 @@ component ChapterRow inherits Rectangle {
 
                 if SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report: dots := Rectangle {
                     width: 30px;
-                    Text {
-                        text: "⋯";
-                        color: Theme.colors.muted;
-                        font-size: Theme.font-size-large;
+                    // Shown with the row's hover; the menu is also on a right click.
+                    Image {
+                        width: 14px;
+                        height: 14px;
+                        source: @image-url("icons/more.svg");
+                        colorize: dots-touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+                        visible: touch.has-hover || dots-touch.has-hover;
                     }
 
-                    TouchArea {
+                    dots-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
                             menu.show({

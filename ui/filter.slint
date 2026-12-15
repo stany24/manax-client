@@ -55,32 +55,78 @@ component Option inherits Rectangle {
     }
 }
 
+/// A filter in use under the bar; a click removes it. Marked when it excludes.
+component FilterChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> excluded;
+    callback clicked();
+
+    height: 26px;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: self.excluded ? Theme.colors.control : Theme.colors.accent-soft;
+    border-width: touch.has-hover ? 1px : 0px;
+    border-color: Theme.colors.field-border;
+    accessible-role: button;
+    accessible-label: @tr("Remove {}", self.text);
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            text: (root.excluded ? "− " : "") + root.text;
+            color: root.excluded ? Theme.colors.secondary : Theme.colors.accent-soft-text;
+            font-size: Theme.font-size-small;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 9px;
+                height: 9px;
+                source: @image-url("icons/close.svg");
+                colorize: root.excluded ? Theme.colors.muted : Theme.colors.accent-soft-text;
+                accessible-role: none;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 /// The filter and order of a library, in one bar over its grid; it wraps on narrow windows.
 export component FilterBar inherits Rectangle {
     property <[string]> sorts: [@tr("Name"), @tr("Random"), @tr("Last updated"), @tr("Date added"), @tr("Chapter count")];
     // In `Status` number order.
     property <[string]> statuses: [@tr("Ongoing"), @tr("Completed"), @tr("Hiatus"), @tr("Cancelled")];
 
-    /// A status as the filter takes it: nothing when off, marked when excluded.
-    pure function chosen-status(index: int) -> string {
-        return BrowseData.status-states[index] == 0 ? "" : (BrowseData.status-states[index] == 2 ? "− " : "") + self.statuses[index];
-    }
-
-    /// The statuses filtered on, comma separated.
-    pure function chosen-statuses() -> string {
+    /// The statuses filtered on.
+    pure function status-count() -> int {
         // No loop in Slint functions: one term per status.
-        return join(join(self.chosen-status(0), self.chosen-status(1)), join(self.chosen-status(2), self.chosen-status(3)));
+        return (BrowseData.status-states[0] != 0 ? 1 : 0) + (BrowseData.status-states[1] != 0 ? 1 : 0)
+            + (BrowseData.status-states[2] != 0 ? 1 : 0) + (BrowseData.status-states[3] != 0 ? 1 : 0);
     }
 
-    pure function join(first: string, second: string) -> string {
-        return first == "" ? second : second == "" ? first : first + ", " + second;
-    }
+    property <bool> filtered: self.status-count() > 0 || BrowseData.chosen-tags.length > 0 || BrowseData.persons.length > 0 || BrowseData.search != "";
 
-    HorizontalLayout {
+    VerticalLayout {
         padding-left: Theme.page-padding;
         padding-right: Theme.page-padding;
         padding-top: 16px;
         padding-bottom: 4px;
+        spacing: Theme.spacing;
 
         FlexboxLayout {
             spacing: Theme.spacing;
@@ -96,7 +142,9 @@ export component FilterBar inherits Rectangle {
             }
 
             InkButton {
-                text: @tr("Sort: {}", root.sorts[BrowseData.sort]) + (BrowseData.descending ? "  ↓" : "  ↑") + "  ▾";
+                glyph: @image-url("icons/sort.svg");
+                text: root.sorts[BrowseData.sort] + (BrowseData.descending ? "  ↓" : "  ↑");
+                menu: true;
                 clicked => {
                     sort-popup.show();
                 }
@@ -119,7 +167,9 @@ export component FilterBar inherits Rectangle {
             }
 
             InkButton {
-                text: @tr("Status: {}", root.chosen-statuses() == "" ? @tr("All") : root.chosen-statuses()) + "  ▾";
+                text: @tr("Status");
+                count: root.status-count();
+                menu: true;
                 clicked => {
                     status-popup.show();
                 }
@@ -144,8 +194,10 @@ export component FilterBar inherits Rectangle {
                 }
             }
 
-            Pill {
-                text: @tr("Tags") + "  ▾";
+            InkButton {
+                text: @tr("Tags");
+                count: BrowseData.chosen-tags.length;
+                menu: true;
                 clicked => {
                     tags-popup.show();
                 }
@@ -206,9 +258,10 @@ export component FilterBar inherits Rectangle {
                 }
             }
 
-            Pill {
-                text: @tr("People") + (BrowseData.persons.length > 0 ? " (" + BrowseData.persons.length + ")" : "") + "  ▾";
-                state: BrowseData.persons.length > 0 ? 1 : 0;
+            InkButton {
+                text: @tr("People");
+                count: BrowseData.persons.length;
+                menu: true;
                 clicked => {
                     persons-popup.show();
                 }
@@ -269,6 +322,83 @@ export component FilterBar inherits Rectangle {
                         }
                     }
                 }
+            }
+        }
+
+        // What the filter holds, each removed by a click, then how many series pass it.
+        if root.filtered: HorizontalLayout {
+            spacing: Theme.spacing;
+            FlexboxLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacing-small;
+                if BrowseData.status-states[0] != 0: FilterChip {
+                    text: root.statuses[0];
+                    excluded: BrowseData.status-states[0] == 2;
+                    clicked => {
+                        BrowseData.clear-status(0);
+                    }
+                }
+                if BrowseData.status-states[1] != 0: FilterChip {
+                    text: root.statuses[1];
+                    excluded: BrowseData.status-states[1] == 2;
+                    clicked => {
+                        BrowseData.clear-status(1);
+                    }
+                }
+                if BrowseData.status-states[2] != 0: FilterChip {
+                    text: root.statuses[2];
+                    excluded: BrowseData.status-states[2] == 2;
+                    clicked => {
+                        BrowseData.clear-status(2);
+                    }
+                }
+                if BrowseData.status-states[3] != 0: FilterChip {
+                    text: root.statuses[3];
+                    excluded: BrowseData.status-states[3] == 2;
+                    clicked => {
+                        BrowseData.clear-status(3);
+                    }
+                }
+                for tag in BrowseData.chosen-tags: FilterChip {
+                    text: tag.name;
+                    excluded: tag.state == 2;
+                    clicked => {
+                        BrowseData.clear-tag(tag.id);
+                    }
+                }
+                for person in BrowseData.persons: FilterChip {
+                    text: person.name;
+                    clicked => {
+                        BrowseData.remove-person(person.id);
+                    }
+                }
+                clear := Text {
+                    height: 26px;
+                    text: @tr("Clear all");
+                    color: clear-touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+                    font-size: Theme.font-size-small;
+                    vertical-alignment: center;
+                    accessible-role: button;
+                    accessible-label: self.text;
+                    accessible-action-default => {
+                        BrowseData.clear-filters();
+                    }
+
+                    clear-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            BrowseData.clear-filters();
+                        }
+                    }
+                }
+            }
+
+            Text {
+                height: 26px;
+                text: @tr("{} of {} series", BrowseData.shown-count, BrowseData.total-count);
+                color: Theme.colors.muted;
+                font-size: Theme.font-size-small;
+                vertical-alignment: center;
             }
         }
     }

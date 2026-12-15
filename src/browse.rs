@@ -11,7 +11,7 @@ use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::App;
-use crate::filter::{Choice, SortMode};
+use crate::filter::{Choice, Filter, SortMode};
 use crate::models::patch;
 use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
@@ -120,6 +120,26 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_cycle_tag(on(|app, page, id| {
         edit(app, page, |grid| grid.with_filter(|f| f.cycle_tag(id as i64)));
     }));
+    data.on_clear_status(on(|app, page, index| {
+        edit(app, page, |grid| {
+            grid.with_filter(|f| {
+                if let Some(choice) = f.statuses.get_mut(index as usize) {
+                    *choice = Choice::Off;
+                }
+            });
+        });
+    }));
+    data.on_clear_tag(on(|app, page, id| {
+        edit(app, page, |grid| {
+            grid.with_filter(|f| f.tags.remove(&(id as i64)));
+        });
+    }));
+    let weak = Rc::downgrade(app);
+    data.on_clear_filters(move || {
+        let Some(app) = weak.upgrade() else { return };
+        let Some(page) = app.current_browse() else { return };
+        edit(&app, &page, |grid| grid.with_filter(Filter::clear));
+    });
     data.on_set_match_all(on(|app, page, all| {
         edit(app, page, |grid| grid.with_filter(|f| f.match_all_tags = all != 0));
     }));
@@ -352,8 +372,10 @@ fn show_filter(app: &Rc<App>, page: &Rc<BrowsePage>) {
                 name: tag.name.as_str().into(),
                 state: state_number(filter.tag(tag.id)),
             })
-            .collect()
+            .collect::<Vec<_>>()
     });
+    let chosen: Vec<TagOption> = tags.iter().filter(|tag| tag.state != 0).cloned().collect();
+    data.set_chosen_tags(ModelRc::from(Rc::new(VecModel::from(chosen))));
     patch(&page.state.borrow().tags, tags, |tag| tag.id);
     show_persons(app, page);
 }
