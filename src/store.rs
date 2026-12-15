@@ -219,128 +219,21 @@ pub struct Caches {
 }
 
 impl Caches {
-    /// Applies an event; returns what changed.
+    /// Applies an event; returns what changed. One method per family of events.
     pub fn apply(&mut self, event: Notification) -> Vec<Change> {
         match event {
-            Notification::Connected => {
-                if !std::mem::replace(&mut self.connected_before, true) {
-                    return Vec::new();
-                }
-                *self = Caches {
-                    generation: self.generation + 1,
-                    connected_before: true,
-                    ..Caches::default()
-                };
-                vec![Change::Resync]
-            }
-            Notification::SerieCreated(serie) | Notification::SerieUpdated(serie) => {
-                let id = serie.id;
-                // An unknown serie may have just become visible (its age rating was lowered): it is added too.
-                if let Series::Loaded(series) = &mut self.series {
-                    series.insert(id, Rc::from(serie));
-                }
-                vec![Change::Serie(id)]
-            }
-            Notification::SerieDeleted(id) => {
-                if let Series::Loaded(series) = &mut self.series {
-                    series.remove(&id);
-                }
-                if let Some(chapters) = self.chapters.remove(&id) {
-                    for chapter in chapters.iter() {
-                        self.chapter_series.remove(&chapter.id);
-                        self.reads.remove(&chapter.id);
-                    }
-                }
-                self.reads_loaded.remove(&id);
-                self.reads_settled.remove(&id);
-                self.volumes.remove(&id);
-                vec![Change::SerieRemoved(id)]
-            }
+            Notification::Connected => self.connected(),
+            Notification::SerieCreated(serie) | Notification::SerieUpdated(serie) => self.serie_changed(*serie),
+            Notification::SerieDeleted(id) => self.serie_deleted(id),
             Notification::PosterUpdated(id) => vec![Change::Poster(id)],
             Notification::BannerUpdated(id) => vec![Change::Banner(id)],
-            Notification::VolumeCreated(volume) | Notification::VolumeUpdated(volume) => {
-                let serie_id = volume.serie_id;
-                // Not loaded: it comes with the load.
-                let Some(volumes) = self.volumes.get(&serie_id) else {
-                    return Vec::new();
-                };
-                let mut volumes: Vec<VolumeDto> = volumes.iter().filter(|v| v.id != volume.id).cloned().collect();
-                volumes.push(volume);
-                self.volumes_loaded(serie_id, volumes);
-                vec![Change::Volumes(serie_id)]
-            }
-            Notification::VolumeDeleted(id) => {
-                let Some((&serie_id, volumes)) = self.volumes.iter().find(|(_, v)| v.iter().any(|v| v.id == id)) else {
-                    return Vec::new();
-                };
-                let volumes = volumes.iter().filter(|v| v.id != id).cloned().collect();
-                self.volumes_loaded(serie_id, volumes);
-                vec![Change::Volumes(serie_id)]
-            }
-            Notification::FeatureModified(feature) => {
-                if let Some(features) = &mut self.features {
-                    features.insert(feature.key, feature.value);
-                }
-                match (feature.key, feature.value) {
-                    // The series come with their credits or without: everything is loaded again, the features kept.
-                    (FeatureType::Persons, _) => {
-                        *self = Caches {
-                            generation: self.generation + 1,
-                            connected_before: self.connected_before,
-                            features: self.features.take(),
-                            ..Caches::default()
-                        };
-                        vec![Change::Features, Change::Resync]
-                    }
-                    (FeatureType::Volumes, false) => {
-                        self.volumes_loading.clear();
-                        let mut changes = vec![Change::Features];
-                        changes.extend(self.volumes.drain().map(|(serie_id, _)| Change::Volumes(serie_id)));
-                        changes
-                    }
-                    (FeatureType::AutomaticIssues, false) => {
-                        self.automatic_chapter_issues.items = None;
-                        self.automatic_serie_issues.items = None;
-                        vec![Change::Features, Change::Issues]
-                    }
-                    (FeatureType::ReportedIssues, false) => {
-                        self.reported_chapter_issues.items = None;
-                        self.reported_serie_issues.items = None;
-                        self.chapter_problems.items = None;
-                        self.serie_problems.items = None;
-                        vec![Change::Features, Change::Issues]
-                    }
-                    _ => vec![Change::Features],
-                }
-            }
+            Notification::VolumeCreated(volume) | Notification::VolumeUpdated(volume) => self.volume_changed(volume),
+            Notification::VolumeDeleted(id) => self.volume_deleted(id),
+            Notification::FeatureModified(feature) => self.feature_modified(feature),
             Notification::ChapterAdded(chapter) | Notification::ChapterUpdated(chapter) => {
-                let serie_id = chapter.serie_id;
-                if let Some(known) = self.issue_chapters.get_mut(&chapter.id) {
-                    *known = Rc::new(chapter.clone());
-                }
-                let Some(chapters) = self.chapters.get(&serie_id) else {
-                    // Not loaded: it comes with the load.
-                    return vec![Change::Chapters(serie_id)];
-                };
-                let mut chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != chapter.id).cloned().collect();
-                self.chapter_series.insert(chapter.id, serie_id);
-                chapters.push(chapter);
-                chapters.sort_by_key(|chapter| chapter.number);
-                self.chapters.insert(serie_id, chapters.into());
-                vec![Change::Chapters(serie_id)]
+                self.chapter_changed(chapter)
             }
-            Notification::ChapterRemoved(id) => {
-                self.reads.remove(&id);
-                self.issue_chapters.remove(&id);
-                let Some(serie_id) = self.chapter_series.remove(&id) else {
-                    return vec![Change::UnknownChapterRemoved];
-                };
-                if let Some(chapters) = self.chapters.get(&serie_id) {
-                    let chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != id).cloned().collect();
-                    self.chapters.insert(serie_id, chapters.into());
-                }
-                vec![Change::Chapters(serie_id)]
-            }
+            Notification::ChapterRemoved(id) => self.chapter_removed(id),
             Notification::ReadCreated(read) => {
                 let chapter_id = read.chapter_id;
                 self.reads.insert(chapter_id, read);
@@ -350,86 +243,246 @@ impl Caches {
                 self.reads.remove(&chapter_id);
                 vec![Change::Read(chapter_id)]
             }
-            Notification::LibraryCreated(library) | Notification::LibraryUpdated(library) => {
-                self.libraries.upsert(library.id, library);
-                vec![Change::Catalog(Domain::Libraries)]
-            }
-            Notification::LibraryDeleted(id) => {
-                self.libraries.remove(id);
-                vec![Change::Catalog(Domain::Libraries)]
-            }
-            Notification::TagCreated(tag) | Notification::TagUpdated(tag) => {
-                self.tags.upsert(tag.id, tag);
-                vec![Change::Catalog(Domain::Tags)]
-            }
-            Notification::TagDeleted(id) => {
-                self.tags.remove(id);
-                vec![Change::Catalog(Domain::Tags)]
-            }
-            Notification::PersonCreated(person) | Notification::PersonUpdated(person) => {
-                self.persons.upsert(person.id, person);
-                vec![Change::Catalog(Domain::Persons)]
-            }
-            Notification::PersonDeleted(id) => {
-                self.persons.remove(id);
-                vec![Change::Catalog(Domain::Persons)]
-            }
-            Notification::PersonRoleCreated(role) | Notification::PersonRoleUpdated(role) => {
-                self.person_roles.upsert(role.id, role);
-                vec![Change::Catalog(Domain::PersonRoles)]
-            }
-            Notification::PersonRoleDeleted(id) => {
-                self.person_roles.remove(id);
-                vec![Change::Catalog(Domain::PersonRoles)]
-            }
-            Notification::UserCreated(user) | Notification::UserUpdated(user) => {
-                self.users.upsert(user.id, user);
-                vec![Change::Catalog(Domain::Users)]
-            }
-            Notification::UserDeleted(id) => {
-                self.users.remove(id);
-                vec![Change::Catalog(Domain::Users)]
-            }
-            Notification::RankCreated(rank) | Notification::RankUpdated(rank) => {
-                self.ranks.upsert(rank.id, rank);
-                vec![Change::Catalog(Domain::Ranks)]
-            }
-            Notification::RankDeleted(id) => {
-                self.ranks.remove(id);
-                vec![Change::Catalog(Domain::Ranks)]
-            }
             Notification::AgeRatingCreated(_)
             | Notification::AgeRatingUpdated(_)
             | Notification::AgeRatingDeleted(_) => vec![Change::AgeRatings],
             Notification::SavePointDeleted(_) => vec![Change::SavePoints],
+            Notification::LibraryCreated(_)
+            | Notification::LibraryUpdated(_)
+            | Notification::LibraryDeleted(_)
+            | Notification::TagCreated(_)
+            | Notification::TagUpdated(_)
+            | Notification::TagDeleted(_)
+            | Notification::PersonCreated(_)
+            | Notification::PersonUpdated(_)
+            | Notification::PersonDeleted(_)
+            | Notification::PersonRoleCreated(_)
+            | Notification::PersonRoleUpdated(_)
+            | Notification::PersonRoleDeleted(_)
+            | Notification::UserCreated(_)
+            | Notification::UserUpdated(_)
+            | Notification::UserDeleted(_)
+            | Notification::RankCreated(_)
+            | Notification::RankUpdated(_)
+            | Notification::RankDeleted(_) => self.catalog_changed(event),
+            Notification::ReportedChapterIssueCreated(_)
+            | Notification::ReportedChapterIssueDeleted(_)
+            | Notification::ReportedSerieIssueCreated(_)
+            | Notification::ReportedSerieIssueDeleted(_) => self.reported_issue_changed(event),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The first `Connected` of a session follows the first loads; each later one forgets everything.
+    fn connected(&mut self) -> Vec<Change> {
+        if !std::mem::replace(&mut self.connected_before, true) {
+            return Vec::new();
+        }
+        *self = Caches {
+            generation: self.generation + 1,
+            connected_before: true,
+            ..Caches::default()
+        };
+        vec![Change::Resync]
+    }
+
+    fn serie_changed(&mut self, serie: SerieDto) -> Vec<Change> {
+        let id = serie.id;
+        // An unknown serie may have just become visible (its age rating was lowered): it is added too.
+        if let Series::Loaded(series) = &mut self.series {
+            series.insert(id, Rc::from(serie));
+        }
+        vec![Change::Serie(id)]
+    }
+
+    fn serie_deleted(&mut self, id: i64) -> Vec<Change> {
+        if let Series::Loaded(series) = &mut self.series {
+            series.remove(&id);
+        }
+        if let Some(chapters) = self.chapters.remove(&id) {
+            for chapter in chapters.iter() {
+                self.chapter_series.remove(&chapter.id);
+                self.reads.remove(&chapter.id);
+            }
+        }
+        self.reads_loaded.remove(&id);
+        self.reads_settled.remove(&id);
+        self.volumes.remove(&id);
+        vec![Change::SerieRemoved(id)]
+    }
+
+    fn volume_changed(&mut self, volume: VolumeDto) -> Vec<Change> {
+        let serie_id = volume.serie_id;
+        // Not loaded: it comes with the load.
+        let Some(volumes) = self.volumes.get(&serie_id) else {
+            return Vec::new();
+        };
+        let mut volumes: Vec<VolumeDto> = volumes.iter().filter(|v| v.id != volume.id).cloned().collect();
+        volumes.push(volume);
+        self.volumes_loaded(serie_id, volumes);
+        vec![Change::Volumes(serie_id)]
+    }
+
+    fn volume_deleted(&mut self, id: i64) -> Vec<Change> {
+        let Some((&serie_id, volumes)) = self.volumes.iter().find(|(_, v)| v.iter().any(|v| v.id == id)) else {
+            return Vec::new();
+        };
+        let volumes = volumes.iter().filter(|v| v.id != id).cloned().collect();
+        self.volumes_loaded(serie_id, volumes);
+        vec![Change::Volumes(serie_id)]
+    }
+
+    fn feature_modified(&mut self, feature: Feature) -> Vec<Change> {
+        if let Some(features) = &mut self.features {
+            features.insert(feature.key, feature.value);
+        }
+        match (feature.key, feature.value) {
+            // The series come with their credits or without: everything is loaded again, the features kept.
+            (FeatureType::Persons, _) => {
+                *self = Caches {
+                    generation: self.generation + 1,
+                    connected_before: self.connected_before,
+                    features: self.features.take(),
+                    ..Caches::default()
+                };
+                vec![Change::Features, Change::Resync]
+            }
+            (FeatureType::Volumes, false) => {
+                self.volumes_loading.clear();
+                let mut changes = vec![Change::Features];
+                changes.extend(self.volumes.drain().map(|(serie_id, _)| Change::Volumes(serie_id)));
+                changes
+            }
+            (FeatureType::AutomaticIssues, false) => {
+                self.automatic_chapter_issues.items = None;
+                self.automatic_serie_issues.items = None;
+                vec![Change::Features, Change::Issues]
+            }
+            (FeatureType::ReportedIssues, false) => {
+                self.reported_chapter_issues.items = None;
+                self.reported_serie_issues.items = None;
+                self.chapter_problems.items = None;
+                self.serie_problems.items = None;
+                vec![Change::Features, Change::Issues]
+            }
+            _ => vec![Change::Features],
+        }
+    }
+
+    fn chapter_changed(&mut self, chapter: ChapterDto) -> Vec<Change> {
+        let serie_id = chapter.serie_id;
+        if let Some(known) = self.issue_chapters.get_mut(&chapter.id) {
+            *known = Rc::new(chapter.clone());
+        }
+        let Some(chapters) = self.chapters.get(&serie_id) else {
+            // Not loaded: it comes with the load.
+            return vec![Change::Chapters(serie_id)];
+        };
+        let mut chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != chapter.id).cloned().collect();
+        self.chapter_series.insert(chapter.id, serie_id);
+        chapters.push(chapter);
+        chapters.sort_by_key(|chapter| chapter.number);
+        self.chapters.insert(serie_id, chapters.into());
+        vec![Change::Chapters(serie_id)]
+    }
+
+    fn chapter_removed(&mut self, id: i64) -> Vec<Change> {
+        self.reads.remove(&id);
+        self.issue_chapters.remove(&id);
+        let Some(serie_id) = self.chapter_series.remove(&id) else {
+            return vec![Change::UnknownChapterRemoved];
+        };
+        if let Some(chapters) = self.chapters.get(&serie_id) {
+            let chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != id).cloned().collect();
+            self.chapters.insert(serie_id, chapters.into());
+        }
+        vec![Change::Chapters(serie_id)]
+    }
+
+    /// A catalog event: created or updated entries replace the cached one, deleted ones go.
+    fn catalog_changed(&mut self, event: Notification) -> Vec<Change> {
+        let domain = match event {
+            Notification::LibraryCreated(library) | Notification::LibraryUpdated(library) => {
+                self.libraries.upsert(library.id, library);
+                Domain::Libraries
+            }
+            Notification::LibraryDeleted(id) => {
+                self.libraries.remove(id);
+                Domain::Libraries
+            }
+            Notification::TagCreated(tag) | Notification::TagUpdated(tag) => {
+                self.tags.upsert(tag.id, tag);
+                Domain::Tags
+            }
+            Notification::TagDeleted(id) => {
+                self.tags.remove(id);
+                Domain::Tags
+            }
+            Notification::PersonCreated(person) | Notification::PersonUpdated(person) => {
+                self.persons.upsert(person.id, person);
+                Domain::Persons
+            }
+            Notification::PersonDeleted(id) => {
+                self.persons.remove(id);
+                Domain::Persons
+            }
+            Notification::PersonRoleCreated(role) | Notification::PersonRoleUpdated(role) => {
+                self.person_roles.upsert(role.id, role);
+                Domain::PersonRoles
+            }
+            Notification::PersonRoleDeleted(id) => {
+                self.person_roles.remove(id);
+                Domain::PersonRoles
+            }
+            Notification::UserCreated(user) | Notification::UserUpdated(user) => {
+                self.users.upsert(user.id, user);
+                Domain::Users
+            }
+            Notification::UserDeleted(id) => {
+                self.users.remove(id);
+                Domain::Users
+            }
+            Notification::RankCreated(rank) | Notification::RankUpdated(rank) => {
+                self.ranks.upsert(rank.id, rank);
+                Domain::Ranks
+            }
+            Notification::RankDeleted(id) => {
+                self.ranks.remove(id);
+                Domain::Ranks
+            }
+            _ => return Vec::new(),
+        };
+        vec![Change::Catalog(domain)]
+    }
+
+    /// A reported issue created replaces the known one of its id; deleted ones go. Not loaded: it comes with the load.
+    fn reported_issue_changed(&mut self, event: Notification) -> Vec<Change> {
+        match event {
             Notification::ReportedChapterIssueCreated(issue) => {
                 if let Some(items) = &mut self.reported_chapter_issues.items {
                     items.retain(|known| known.id != issue.id);
                     items.push(issue);
                 }
-                vec![Change::Issues]
             }
             Notification::ReportedChapterIssueDeleted(id) => {
                 if let Some(items) = &mut self.reported_chapter_issues.items {
                     items.retain(|known| known.id != id);
                 }
-                vec![Change::Issues]
             }
             Notification::ReportedSerieIssueCreated(issue) => {
                 if let Some(items) = &mut self.reported_serie_issues.items {
                     items.retain(|known| known.id != issue.id);
                     items.push(issue);
                 }
-                vec![Change::Issues]
             }
             Notification::ReportedSerieIssueDeleted(id) => {
                 if let Some(items) = &mut self.reported_serie_issues.items {
                     items.retain(|known| known.id != id);
                 }
-                vec![Change::Issues]
             }
-            _ => Vec::new(),
+            _ => return Vec::new(),
         }
+        vec![Change::Issues]
     }
 
     fn series_loaded(&mut self, series: Vec<SerieDto>) {
@@ -1555,6 +1608,230 @@ mod tests {
         assert!(caches.chapter_problems.items.is_some());
         caches.apply(off(FeatureType::ReportedIssues));
         assert!(caches.chapter_problems.items.is_none());
+    }
+
+    #[test]
+    fn every_catalog_follows_its_events() {
+        use manax_library::dto::user::UserDto;
+        let json = |value: serde_json::Value| value;
+        let tag = |id: i64| {
+            serde_json::from_value(json(serde_json::json!({
+                "id": id, "name": "t", "colorArgb": 0, "ageRatingId": null
+            })))
+            .unwrap()
+        };
+        let person = |id: i64| {
+            serde_json::from_value(json(serde_json::json!({
+                "id": id, "firstName": "a", "lastName": "b", "pseudonym": "", "description": ""
+            })))
+            .unwrap()
+        };
+        let role = |id: i64| serde_json::from_value(json(serde_json::json!({ "id": id, "name": "r" }))).unwrap();
+        let user = |id: i64| -> UserDto {
+            serde_json::from_value(json(serde_json::json!({
+                "id": id, "username": "u", "role": 1, "ageRatingId": 1, "creation": "2026-12-09T10:20:30Z"
+            })))
+            .unwrap()
+        };
+        let rank =
+            |id: i64| serde_json::from_value(json(serde_json::json!({ "id": id, "value": 1, "name": "r" }))).unwrap();
+
+        let mut caches = Caches::default();
+        caches.tags.items = Some(Default::default());
+        caches.persons.items = Some(Default::default());
+        caches.person_roles.items = Some(Default::default());
+        caches.users.items = Some(Default::default());
+        caches.ranks.items = Some(Default::default());
+
+        let created = [
+            (Notification::TagCreated(tag(1)), Domain::Tags),
+            (Notification::PersonCreated(person(1)), Domain::Persons),
+            (Notification::PersonRoleCreated(role(1)), Domain::PersonRoles),
+            (Notification::UserCreated(user(1)), Domain::Users),
+            (Notification::RankCreated(rank(1)), Domain::Ranks),
+        ];
+        for (event, domain) in created {
+            assert_eq!(caches.apply(event), [Change::Catalog(domain)]);
+        }
+        assert_eq!(caches.tags.values().unwrap().len(), 1);
+        assert_eq!(caches.persons.values().unwrap().len(), 1);
+        assert_eq!(caches.person_roles.values().unwrap().len(), 1);
+        assert_eq!(caches.users.values().unwrap().len(), 1);
+        assert_eq!(caches.ranks.values().unwrap().len(), 1);
+
+        let updated = [
+            (Notification::TagUpdated(tag(1)), Domain::Tags),
+            (Notification::PersonUpdated(person(1)), Domain::Persons),
+            (Notification::PersonRoleUpdated(role(1)), Domain::PersonRoles),
+            (Notification::UserUpdated(user(1)), Domain::Users),
+            (Notification::RankUpdated(rank(1)), Domain::Ranks),
+        ];
+        for (event, domain) in updated {
+            assert_eq!(caches.apply(event), [Change::Catalog(domain)]);
+        }
+        assert_eq!(caches.tags.values().unwrap().len(), 1, "updated in place");
+
+        let deleted = [
+            (Notification::TagDeleted(1), Domain::Tags),
+            (Notification::PersonDeleted(1), Domain::Persons),
+            (Notification::PersonRoleDeleted(1), Domain::PersonRoles),
+            (Notification::UserDeleted(1), Domain::Users),
+            (Notification::RankDeleted(1), Domain::Ranks),
+        ];
+        for (event, domain) in deleted {
+            assert_eq!(caches.apply(event), [Change::Catalog(domain)]);
+        }
+        assert!(caches.tags.values().unwrap().is_empty());
+        assert!(caches.persons.values().unwrap().is_empty());
+        assert!(caches.person_roles.values().unwrap().is_empty());
+        assert!(caches.users.values().unwrap().is_empty());
+        assert!(caches.ranks.values().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reported_serie_issues_follow_the_events() {
+        let issue = |id: i64| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "createdAt": "2026-12-09T10:20:30Z", "userId": null, "serieId": 5, "problemId": 1
+            }))
+            .unwrap()
+        };
+        let mut caches = Caches::default();
+        assert_eq!(
+            caches.apply(Notification::ReportedSerieIssueCreated(issue(1))),
+            [Change::Issues]
+        );
+        assert!(caches.reported_serie_issues.items.is_none());
+
+        caches.reported_serie_issues.items = Some(Vec::new());
+        caches.apply(Notification::ReportedSerieIssueCreated(issue(1)));
+        caches.apply(Notification::ReportedSerieIssueCreated(issue(1)));
+        caches.apply(Notification::ReportedSerieIssueCreated(issue(2)));
+        assert_eq!(caches.reported_serie_issues.items.as_ref().unwrap().len(), 2);
+        assert_eq!(
+            caches.apply(Notification::ReportedSerieIssueDeleted(1)),
+            [Change::Issues]
+        );
+        assert_eq!(caches.reported_serie_issues.items.as_ref().unwrap()[0].id, 2);
+        assert!(caches.reported_chapter_issues.items.is_none());
+    }
+
+    #[test]
+    fn images_age_ratings_and_save_points_only_report() {
+        use manax_library::dto::save_point::SavePointDeletionDto;
+        let mut caches = loaded();
+        assert_eq!(caches.apply(Notification::PosterUpdated(1)), [Change::Poster(1)]);
+        assert_eq!(caches.apply(Notification::BannerUpdated(2)), [Change::Banner(2)]);
+        assert_eq!(caches.apply(Notification::AgeRatingDeleted(1)), [Change::AgeRatings]);
+        let age_rating = || manax_library::dto::age_rating::AgeRatingDto {
+            id: 1,
+            name: "All".into(),
+            value: 0,
+        };
+        assert_eq!(
+            caches.apply(Notification::AgeRatingCreated(age_rating())),
+            [Change::AgeRatings]
+        );
+        assert_eq!(
+            caches.apply(Notification::AgeRatingUpdated(age_rating())),
+            [Change::AgeRatings]
+        );
+        let deletion = || SavePointDeletionDto {
+            save_point_id: 1,
+            path: String::new(),
+            moved_series: 0,
+            total_series: 0,
+        };
+        assert_eq!(
+            caches.apply(Notification::SavePointDeleted(deletion())),
+            [Change::SavePoints]
+        );
+        assert!(
+            caches
+                .apply(Notification::SavePointDeletionProgress(deletion()))
+                .is_empty()
+        );
+        assert!(caches.apply(Notification::RunningTasks(Default::default())).is_empty());
+        assert!(caches.apply(Notification::PermissionModified(Vec::new())).is_empty());
+        assert!(matches!(caches.series, Series::Loaded(_)));
+        assert_eq!(numbers(&caches, 1), [11, 12]);
+    }
+
+    #[test]
+    fn a_deleted_serie_forgets_what_hangs_on_it() {
+        let mut caches = loaded();
+        caches.reads.insert(
+            11,
+            serde_json::from_value(serde_json::json!({
+                "chapterId": 11, "page": 1, "date": "2026-12-09T10:20:30Z", "userId": 1
+            }))
+            .unwrap(),
+        );
+        caches.reads_loaded.insert(1);
+        caches.reads_settled.insert(1);
+        caches.volumes.insert(1, std::rc::Rc::from(Vec::new()));
+        caches.volumes.insert(2, std::rc::Rc::from(Vec::new()));
+        caches.apply(Notification::SerieDeleted(1));
+        assert!(caches.reads.is_empty());
+        assert!(!caches.reads_loaded.contains(&1) && !caches.reads_settled.contains(&1));
+        assert!(!caches.volumes.contains_key(&1));
+        assert!(caches.volumes.contains_key(&2));
+        let Series::Loaded(series) = &caches.series else {
+            panic!()
+        };
+        assert!(!series.contains_key(&1) && series.contains_key(&2));
+    }
+
+    #[test]
+    fn a_volume_deleted_but_unknown_changes_nothing() {
+        let mut caches = Caches::default();
+        assert!(caches.apply(Notification::VolumeDeleted(9)).is_empty());
+    }
+
+    #[test]
+    fn a_removed_chapter_leaves_the_issue_chapters_and_reads() {
+        let mut caches = loaded();
+        caches.issue_chapters.insert(11, std::rc::Rc::new(chapter(11, 1, 1)));
+        caches.issue_chapters.insert(99, std::rc::Rc::new(chapter(99, 9, 1)));
+        assert_eq!(caches.apply(Notification::ChapterRemoved(11)), [Change::Chapters(1)]);
+        assert!(!caches.issue_chapters.contains_key(&11));
+        assert!(!caches.chapter_series.contains_key(&11));
+        assert_eq!(
+            caches.apply(Notification::ChapterRemoved(99)),
+            [Change::UnknownChapterRemoved]
+        );
+        assert!(caches.issue_chapters.is_empty());
+    }
+
+    #[test]
+    fn an_updated_chapter_refreshes_the_issue_chapter() {
+        let mut caches = loaded();
+        caches.issue_chapters.insert(11, std::rc::Rc::new(chapter(11, 1, 1)));
+        caches.apply(Notification::ChapterUpdated(chapter(11, 1, 7)));
+        assert_eq!(caches.issue_chapters[&11].number, 7);
+        assert!(!caches.issue_chapters.contains_key(&12), "only the known ones");
+    }
+
+    #[test]
+    fn a_feature_changed_is_kept_once_loaded() {
+        use manax_library::dto::feature::{Feature, FeatureType};
+        let event = |key, value| Notification::FeatureModified(Feature { key, value });
+        let mut caches = Caches::default();
+        assert_eq!(caches.apply(event(FeatureType::Ranks, true)), [Change::Features]);
+        assert!(caches.features.is_none(), "not loaded: it comes with the load");
+
+        caches.features = Some(Default::default());
+        assert_eq!(caches.apply(event(FeatureType::Ranks, true)), [Change::Features]);
+        assert!(caches.features.as_ref().unwrap()[&FeatureType::Ranks]);
+        assert_eq!(caches.apply(event(FeatureType::Volumes, true)), [Change::Features]);
+        assert_eq!(
+            caches.apply(event(FeatureType::AutomaticIssues, true)),
+            [Change::Features]
+        );
+        assert_eq!(
+            caches.apply(event(FeatureType::ReportedIssues, true)),
+            [Change::Features]
+        );
     }
 
     #[test]
