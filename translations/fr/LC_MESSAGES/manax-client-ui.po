@@ -2157,3 +2157,24 @@ msgstr "{} mises à jour, {} inchangées, {} sans correspondance sûre, {} pass�
 
 msgid "{}: {}"
 msgstr "{} : {}"
+
+msgid "User categories"
+msgstr "Catégories des utilisateurs"
+
+msgid "Credit authors, artists and other persons on the series"
+msgstr "Créditer les auteurs, artistes et autres personnes sur les séries"
+
+msgid "Group the chapters of series into volumes"
+msgstr "Regrouper les chapitres des séries en volumes"
+
+msgid "Let each user sort series into their own categories"
+msgstr "Permettre à chaque utilisateur de classer les séries dans ses propres catégories"
+
+msgid "Show a wide banner image on top of series"
+msgstr "Afficher une large image de bannière en haut des séries"
+
+msgid "Import series metadata from external sources"
+msgstr "Importer les métadonnées des séries depuis des sources externes"
+
+msgid "The persons feature is off: the authors of the series are not migrated."
+msgstr "La fonctionnalité des personnes est désactivée : les auteurs des séries ne sont pas migrés."

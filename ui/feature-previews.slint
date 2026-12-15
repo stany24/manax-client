@@ -1,0 +1,447 @@
+import { Theme } from "theme.slint";
+
+// Pieces of the previews: a line of text, a cover, a round avatar. Drawn, not real data.
+component Bar inherits Rectangle {
+    in property <color> tone: Theme.colors.border;
+    height: 5px;
+    border-radius: 2.5px;
+    background: root.tone;
+}
+
+component Cover inherits Rectangle {
+    in property <bool> lit;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: Theme.colors.field-border;
+    background: root.lit
+        ? @linear-gradient(160deg, Theme.colors.accent-soft 0%, Theme.colors.accent-fill 100%)
+        : @linear-gradient(160deg, Theme.colors.control 0%, Theme.colors.track 100%);
+}
+
+component Avatar inherits Rectangle {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background: Theme.colors.accent-soft;
+    border-width: 1px;
+    border-color: Theme.colors.accent;
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.colors.accent-fill;
+    in property <color> text-color: Theme.colors.on-accent;
+    height: 14px;
+    width: max(14px, label.preferred-width + 8px);
+    border-radius: 7px;
+    background: root.tone;
+
+    label := Text {
+        text: root.text;
+        color: root.text-color;
+        font-size: Theme.font-size-caption;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component MiniPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    height: 14px;
+    width: 18px;
+    border-radius: 7px;
+    border-width: root.selected ? 0px : 1px;
+    border-color: Theme.colors.field-border;
+    background: root.selected ? Theme.colors.accent-soft : transparent;
+
+    Text {
+        text: root.text;
+        color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.secondary;
+        font-size: Theme.font-size-caption;
+        font-weight: root.selected ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// What a feature shows in the client, drawn small with the colours of the theme; faded while the feature is off.
+/// `key` is the feature's number.
+export component FeaturePreview inherits Rectangle {
+    in property <int> key;
+    in property <bool> on;
+
+    width: 128px;
+    height: 80px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.colors.border;
+    background: Theme.colors.background;
+    clip: true;
+    accessible-role: none;
+
+    // The drawing fades while the feature is off; the frame stays.
+    Rectangle {
+        opacity: root.on ? 1 : 0.35;
+        animate opacity { duration: 150ms; }
+
+        // Ranks: a serie and the rank the reader gave it.
+        if root.key == 0: Rectangle {
+            Cover {
+                x: 12px;
+                y: 12px;
+                width: 36px;
+                height: 56px;
+                lit: true;
+            }
+
+            Bar {
+                x: 58px;
+                y: 16px;
+                width: 54px;
+                tone: Theme.colors.secondary;
+            }
+
+            Bar {
+                x: 58px;
+                y: 27px;
+                width: 38px;
+            }
+
+            for rank[index] in ["S", "A", "B"]: MiniPill {
+                x: 58px + index * 22px;
+                y: 46px;
+                text: rank;
+                selected: index == 1;
+            }
+        }
+
+        // Automatic issues: a page found too small.
+        if root.key == 1: Rectangle {
+            Cover {
+                x: 14px;
+                y: 12px;
+                width: 36px;
+                height: 56px;
+            }
+
+            Rectangle {
+                x: 20px;
+                y: 22px;
+                width: 24px;
+                height: 36px;
+                border-width: 1px;
+                border-color: Theme.colors.warning;
+                border-radius: 2px;
+            }
+
+            Badge {
+                x: 40px;
+                y: 6px;
+                text: "!";
+                tone: Theme.colors.warning;
+                text-color: Theme.colors.background;
+            }
+
+            Bar {
+                x: 62px;
+                y: 22px;
+                width: 50px;
+                tone: Theme.colors.warning;
+            }
+
+            Bar {
+                x: 62px;
+                y: 33px;
+                width: 40px;
+            }
+
+            Bar {
+                x: 62px;
+                y: 44px;
+                width: 46px;
+            }
+        }
+
+        // Reported issues: a reader telling what is wrong.
+        if root.key == 2: Rectangle {
+            Avatar {
+                x: 12px;
+                y: 14px;
+            }
+
+            Rectangle {
+                x: 32px;
+                y: 12px;
+                width: 84px;
+                height: 40px;
+                border-radius: 6px;
+                background: Theme.colors.surface;
+                border-width: 1px;
+                border-color: Theme.colors.border;
+
+                Bar {
+                    x: 8px;
+                    y: 10px;
+                    width: 60px;
+                    tone: Theme.colors.secondary;
+                }
+
+                Bar {
+                    x: 8px;
+                    y: 22px;
+                    width: 44px;
+                }
+            }
+
+            Badge {
+                x: 104px;
+                y: 6px;
+                text: "!";
+                tone: Theme.colors.danger;
+                text-color: Theme.colors.background;
+            }
+
+            Bar {
+                x: 32px;
+                y: 62px;
+                width: 30px;
+                tone: Theme.colors.muted;
+            }
+        }
+
+        // Age rating: a serie hidden from a reader below its rating.
+        if root.key == 3: Rectangle {
+            Cover {
+                x: 14px;
+                y: 12px;
+                width: 36px;
+                height: 56px;
+                lit: true;
+            }
+
+            Cover {
+                x: 58px;
+                y: 12px;
+                width: 36px;
+                height: 56px;
+                lit: true;
+
+                Rectangle {
+                    border-radius: 3px;
+                    background: Theme.scrim;
+                }
+
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("icons/eye-off.svg");
+                    colorize: Theme.caption-title;
+                }
+            }
+
+            Badge {
+                x: 82px;
+                y: 6px;
+                text: "18+";
+                tone: Theme.colors.danger;
+                text-color: Theme.colors.background;
+            }
+        }
+
+        // Related series: a sequel and a similar serie linked to this one.
+        if root.key == 4: Rectangle {
+            for index in 3: Cover {
+                x: 10px + index * 40px;
+                y: 18px;
+                width: 28px;
+                height: 44px;
+                lit: index == 1;
+            }
+
+            for index in 2: Text {
+                x: 39px + index * 40px;
+                y: 30px;
+                width: 10px;
+                text: index == 0 ? "←" : "→";
+                color: Theme.colors.accent;
+                font-size: Theme.font-size-small;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+        }
+
+        // Persons: the credits of a serie.
+        if root.key == 5: Rectangle {
+            Cover {
+                x: 12px;
+                y: 12px;
+                width: 36px;
+                height: 56px;
+                lit: true;
+            }
+
+            for index in 2: Rectangle {
+                x: 56px;
+                y: 14px + index * 28px;
+                width: 62px;
+                height: 22px;
+                border-radius: 5px;
+                background: Theme.colors.control;
+
+                Avatar {
+                    x: 4px;
+                    y: 4px;
+                }
+
+                Bar {
+                    x: 22px;
+                    y: 5px;
+                    width: 34px;
+                    tone: Theme.colors.secondary;
+                }
+
+                Bar {
+                    x: 22px;
+                    y: 13px;
+                    width: 22px;
+                    tone: Theme.colors.muted;
+                }
+            }
+        }
+
+        // Volumes: chapters grouped under their volume.
+        if root.key == 6: Rectangle {
+            for group in 2: Rectangle {
+                x: 10px;
+                y: 8px + group * 36px;
+                width: 108px;
+                height: 30px;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 108px;
+                    height: 12px;
+                    border-radius: 3px;
+                    background: Theme.colors.accent-soft;
+
+                    Text {
+                        x: 6px;
+                        text: group == 0 ? "1–10" : "11–20";
+                        color: Theme.colors.accent-soft-text;
+                        font-size: Theme.font-size-caption;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+
+                for line in 2: Bar {
+                    x: 8px;
+                    y: 16px + line * 8px;
+                    width: line == 0 ? 76px : 60px;
+                }
+            }
+        }
+
+        // User categories: a reader's own shelves.
+        if root.key == 7: Rectangle {
+            for index in 3: Rectangle {
+                x: 10px + index * 37px;
+                y: 8px;
+                width: 33px;
+                height: 12px;
+                border-radius: 6px;
+                background: index == 0 ? Theme.colors.accent-soft : Theme.colors.control;
+
+                Bar {
+                    x: 7px;
+                    y: 3.5px;
+                    width: 19px;
+                    tone: index == 0 ? Theme.colors.accent-soft-text : Theme.colors.muted;
+                }
+            }
+
+            for index in 4: Cover {
+                x: 10px + index * 28px;
+                y: 28px;
+                width: 24px;
+                height: 40px;
+                lit: index != 2;
+            }
+        }
+
+        // Banners: a wide image over the top of a serie.
+        if root.key == 8: Rectangle {
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 128px;
+                height: 40px;
+                background: @linear-gradient(110deg, Theme.colors.accent-fill 0%, Theme.colors.accent-soft 100%);
+            }
+
+            Cover {
+                x: 12px;
+                y: 22px;
+                width: 30px;
+                height: 48px;
+                lit: true;
+            }
+
+            Bar {
+                x: 50px;
+                y: 48px;
+                width: 56px;
+                tone: Theme.colors.secondary;
+            }
+
+            Bar {
+                x: 50px;
+                y: 59px;
+                width: 40px;
+            }
+        }
+
+        // Source plugins: metadata fetched from a site into a serie.
+        if root.key == 9: Rectangle {
+            Rectangle {
+                x: 10px;
+                y: 18px;
+                width: 40px;
+                height: 44px;
+                border-radius: 5px;
+                border-width: 1px;
+                border-color: Theme.colors.field-border;
+                background: Theme.colors.surface;
+
+                for line in 3: Bar {
+                    x: 6px;
+                    y: 9px + line * 10px;
+                    width: line == 1 ? 20px : 28px;
+                    tone: Theme.colors.accent;
+                }
+            }
+
+            Text {
+                x: 54px;
+                y: 30px;
+                width: 18px;
+                text: "→";
+                color: Theme.colors.accent;
+                font-size: Theme.font-size-large;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+
+            Cover {
+                x: 78px;
+                y: 12px;
+                width: 36px;
+                height: 56px;
+                lit: true;
+            }
+        }
+    }
+}

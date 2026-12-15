@@ -8,6 +8,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use manax_library::dto::chapter::ChapterDto;
+use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::read::{ContinueReadingDto, ReadDto};
 use manax_library::dto::serie::SerieDto;
@@ -343,10 +344,11 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     for &id in &missing {
         state.posters.insert(id, None);
     }
+    let banners = app.store().feature(FeatureType::Banners);
     let missing_banners: Vec<i64> = featured
         .iter()
         .map(|serie| serie.id)
-        .filter(|id| !state.banners.contains_key(id))
+        .filter(|id| banners && !state.banners.contains_key(id))
         .collect();
     for &id in &missing_banners {
         state.banners.insert(id, None);
@@ -467,6 +469,13 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             }
         }
         Change::Permissions if recent.state.borrow().shown => refresh(app, recent),
+        // Off, the featured series show their poster.
+        Change::Features => {
+            if !app.store().feature(FeatureType::Banners) {
+                recent.state.borrow_mut().banners.clear();
+            }
+            render(app, recent);
+        }
         _ => {}
     }
 }

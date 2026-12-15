@@ -68,8 +68,8 @@ impl Step {
         }
     }
 
-    /// The steps a migration of these goes through, in order.
-    pub fn all(libraries: bool, users: bool) -> Vec<Step> {
+    /// The steps a migration of these goes through, in order; the persons and their roles only with `persons`.
+    pub fn all(libraries: bool, users: bool, persons: bool) -> Vec<Step> {
         let mut steps = Vec::new();
         if libraries {
             steps.push(Step::Libraries);
@@ -78,11 +78,11 @@ impl Step {
             steps.push(Step::Users);
         }
         if libraries {
+            steps.extend([Step::FetchingSeries, Step::FetchingChapters]);
+            if persons {
+                steps.extend([Step::PersonRoles, Step::Persons]);
+            }
             steps.extend([
-                Step::FetchingSeries,
-                Step::FetchingChapters,
-                Step::PersonRoles,
-                Step::Persons,
                 Step::Tags,
                 Step::Series,
                 Step::Chapters,
@@ -155,6 +155,8 @@ pub struct Plan {
     pub users: Vec<UserMapping>,
     pub max_concurrent_uploads: usize,
     pub override_existing_chapters: bool,
+    /// The `Persons` feature is on: the authors are migrated as persons and credited. Off, they are left out.
+    pub persons: bool,
 }
 
 pub struct Migrator {
@@ -246,8 +248,13 @@ impl Migrator {
         self.complete(Step::FetchingSeries, series.len());
         let books = self.fetch_books().await?;
 
-        let roles = self.create_person_roles(&series).await?;
-        self.create_persons(&series).await?;
+        let roles = if self.plan.persons {
+            let roles = self.create_person_roles(&series).await?;
+            self.create_persons(&series).await?;
+            roles
+        } else {
+            Vec::new()
+        };
         self.create_tags(&series).await?;
 
         let serie_map = self.create_series(&series, &books, &roles).await?;
@@ -510,7 +517,11 @@ impl Migrator {
     ) -> Outcome<HashMap<String, i64>> {
         self.report(Step::Series, 0, series.len());
         let libraries = self.library_map().await?;
-        let persons = self.person_map().await?;
+        let persons = if self.plan.persons {
+            self.person_map().await?
+        } else {
+            HashMap::new()
+        };
         let tags = self.tag_map().await?;
         let mut existing = self.existing_series().await?;
 
@@ -1083,13 +1094,16 @@ mod tests {
 
     #[test]
     fn the_steps_follow_what_is_selected() {
-        assert!(Step::all(false, false).is_empty());
-        assert_eq!(Step::all(false, true), [Step::Users]);
-        let all = Step::all(true, true);
+        assert!(Step::all(false, false, true).is_empty());
+        assert_eq!(Step::all(false, true, true), [Step::Users]);
+        let all = Step::all(true, true, true);
         assert_eq!(all.first(), Some(&Step::Libraries));
         assert_eq!(all[1], Step::Users);
         assert_eq!(all.last(), Some(&Step::Reads));
-        assert_eq!(Step::all(true, false).len(), 10);
+        assert_eq!(Step::all(true, false, true).len(), 10);
+        let without_persons = Step::all(true, false, false);
+        assert_eq!(without_persons.len(), 8);
+        assert!(!without_persons.contains(&Step::Persons) && !without_persons.contains(&Step::PersonRoles));
     }
 
     #[test]
