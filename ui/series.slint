@@ -3,7 +3,7 @@ import { CardMetrics, SerieCard, SerieRow } from "types.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
 
-/// The title of a preview, and its chapter count if the user wants it.
+/// The title of a preview, on as many lines as the user allows, and its chapter count if the user wants it.
 component Caption inherits VerticalLayout {
     in property <SerieCard> card;
     in property <color> title-color;
@@ -14,20 +14,10 @@ component Caption inherits VerticalLayout {
     spacing: 1px;
     alignment: start;
 
-    if CardMetrics.show-chapter-count: Text {
+    Text {
         text: root.card.title;
-        overflow: elide;
-        color: root.title-color;
-        font-family: Theme.body-font;
-        font-size: Theme.font-size;
-        font-weight: 500;
-    }
-
-    // Without the count, the title has its two rows.
-    if !CardMetrics.show-chapter-count: Text {
-        text: root.card.title;
-        max-height: Theme.font-size * 2.6;
-        wrap: word-wrap;
+        max-height: CardMetrics.title-lines * CardMetrics.title-line;
+        wrap: CardMetrics.title-lines > 1 ? word-wrap : no-wrap;
         overflow: elide;
         color: root.title-color;
         font-family: Theme.body-font;

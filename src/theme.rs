@@ -17,6 +17,9 @@ const READABLE: f64 = 4.5;
 /// The widths a serie preview can be given, in logical pixels.
 const PREVIEW_WIDTHS: (u16, u16) = (100, 260);
 
+/// The most lines the title of a serie preview can be given.
+const PREVIEW_TITLE_LINES: (u8, u8) = (1, 5);
+
 /// The accents the settings offer, the first by default; any other colour can be typed.
 pub const ACCENTS: [[u8; 3]; 8] = [
     [0xE5, 0x48, 0x4D],
@@ -49,6 +52,8 @@ pub struct Appearance {
     pub preview_chapter_count: bool,
     /// Whether the title of a serie preview is written over its cover rather than below.
     pub preview_title_over_cover: bool,
+    /// The most lines the title of a serie preview wraps to.
+    pub preview_title_lines: u8,
 }
 
 impl Default for Appearance {
@@ -59,6 +64,7 @@ impl Default for Appearance {
             preview_width: 130,
             preview_chapter_count: true,
             preview_title_over_cover: false,
+            preview_title_lines: 2,
         }
     }
 }
@@ -249,6 +255,11 @@ pub fn apply(window: &AppWindow, appearance: &Appearance) {
     let cards = window.global::<CardMetrics>();
     cards.set_show_chapter_count(appearance.preview_chapter_count);
     cards.set_title_over_cover(appearance.preview_title_over_cover);
+    cards.set_title_lines(i32::from(clamp_title_lines(appearance.preview_title_lines.into())));
+}
+
+fn clamp_title_lines(lines: i32) -> u8 {
+    lines.clamp(PREVIEW_TITLE_LINES.0.into(), PREVIEW_TITLE_LINES.1.into()) as u8
 }
 
 fn set_preview_width(window: &AppWindow, width: u16) {
@@ -305,10 +316,13 @@ pub fn attach(window: &AppWindow) {
     window.global::<CardMetrics>().on_display_chosen(move || {
         let Some(window) = weak.upgrade() else { return };
         let cards = window.global::<CardMetrics>();
+        let lines = clamp_title_lines(cards.get_title_lines());
+        cards.set_title_lines(lines.into());
         save_preview_display(
             &display_file,
             cards.get_show_chapter_count(),
             cards.get_title_over_cover(),
+            lines,
         );
     });
     theme.on_mode_chosen(move |mode| {
@@ -339,12 +353,18 @@ fn save_preview_width(file: &Path, preview_width: u16) {
     );
 }
 
-fn save_preview_display(file: &Path, preview_chapter_count: bool, preview_title_over_cover: bool) {
+fn save_preview_display(
+    file: &Path,
+    preview_chapter_count: bool,
+    preview_title_over_cover: bool,
+    preview_title_lines: u8,
+) {
     save(
         file,
         &Appearance {
             preview_chapter_count,
             preview_title_over_cover,
+            preview_title_lines,
             ..load(file)
         },
     );
@@ -488,6 +508,7 @@ mod tests {
             preview_width: 200,
             preview_chapter_count: false,
             preview_title_over_cover: true,
+            preview_title_lines: 3,
         };
         save(&file, &appearance);
         assert_eq!(load(&file), appearance);
@@ -507,6 +528,7 @@ mod tests {
             preview_width: 200,
             preview_chapter_count: false,
             preview_title_over_cover: true,
+            preview_title_lines: 3,
         };
         save(&file, &appearance);
 
@@ -530,6 +552,7 @@ mod tests {
             preview_width: 200,
             preview_chapter_count: false,
             preview_title_over_cover: true,
+            preview_title_lines: 3,
         };
         save(&file, &appearance);
 

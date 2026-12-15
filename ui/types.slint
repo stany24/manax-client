@@ -243,8 +243,15 @@ export global CardMetrics {
     // What the user picked to see on a preview: the chapter count, and the texts over the cover instead of below.
     in-out property <bool> show-chapter-count: true;
     in-out property <bool> title-over-cover;
-    // The height the texts take under a cover.
-    out property <length> caption-height: self.title-over-cover ? 0px : 39px;
+    // The most lines the title wraps to; the rest is elided.
+    in-out property <int> title-lines: 2;
+    // A line of the title (13px text), and of the chapter count (12px text).
+    out property <length> title-line: 17px;
+    out property <length> count-line: 16px;
+    // The height the texts take under a cover: a gap, the title's lines, then the count.
+    out property <length> caption-height: self.title-over-cover
+        ? 0px
+        : 6px + self.title-lines * self.title-line + (self.show-chapter-count ? 1px + self.count-line : 0px);
     // A cover of 2 by 3, then the texts under it.
     public pure function height(width: length) -> length {
         return width * 1.5 + self.caption-height;
