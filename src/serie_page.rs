@@ -357,7 +357,7 @@ fn chapter_rows(
                 Some(_) if !finished => 1,
                 Some(_) => 2,
             },
-            page: read.map_or(0, |read| to_ui(read.page) + 1),
+            page: read.map_or(0, |read| to_ui(read.page).saturating_add(1)),
             date: chapter.creation.format("%Y-%m-%d").to_string().into(),
             ..row(SerieRowKind::Chapter, chapter.id)
         });

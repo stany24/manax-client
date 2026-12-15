@@ -255,7 +255,7 @@ fn show_loaded(window: &AppWindow, state: &mut State, loaded: Loaded) {
                     .targets
                     .iter()
                     .position(|(_, name)| name.eq_ignore_ascii_case(&user.email))
-                    .map_or(0, |index| to_ui(index) + 1),
+                    .map_or(0, |index| to_ui(index).saturating_add(1)),
             })
             .collect::<Vec<_>>(),
     );

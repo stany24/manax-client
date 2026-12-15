@@ -246,7 +246,7 @@ impl EditableImage {
         }
         self.modified = true;
         self.version += 1;
-        let reach = (tip.width as i64 / 2 + 1, tip.height as i64 / 2 + 1);
+        let reach = (i64::from(tip.width) / 2 + 1, i64::from(tip.height) / 2 + 1);
         let left = (i64::from(from.0.min(to.0)) - reach.0).max(0);
         let top = (i64::from(from.1.min(to.1)) - reach.1).max(0);
         let right = (i64::from(from.0.max(to.0)) + reach.0 + 1).min(i64::from(self.width));

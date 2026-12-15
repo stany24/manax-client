@@ -15,7 +15,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use crate::app::App;
 use crate::popup::{self, Form, Popup};
 use crate::store::Change;
-use crate::ui_int::{from_ui, to_ui};
+use crate::ui_int::{to_ui, ui_index};
 use crate::{PopupData, PopupKind, notices};
 
 /// Whether the user may report issues: the problems are listed with `ReadAllIssues`.
@@ -115,7 +115,7 @@ fn offer(app: &Rc<App>, report: &Rc<Report>) {
     let chosen = report
         .problems
         .borrow()
-        .get(from_ui::<usize>(data.get_problem()))
+        .get(ui_index(data.get_problem()).unwrap_or(usize::MAX))
         .copied();
     let names: Vec<slint::SharedString> = problems.iter().map(|problem| problem.name.as_str().into()).collect();
     *report.problems.borrow_mut() = problems.iter().map(|problem| problem.id).collect();

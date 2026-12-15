@@ -373,7 +373,7 @@ fn continue_cards(state: &RecentState, continuing: &[(Rc<SerieDto>, &ContinueRea
             serie_id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             number: to_ui(item.chapter.number),
-            page: item.read.as_ref().map_or(0, |read| to_ui(read.page) + 1),
+            page: item.read.as_ref().map_or(0, |read| to_ui(read.page).saturating_add(1)),
             poster: poster_of(state, serie.id),
             started: item.read.is_some(),
             progress: item.read.as_ref().map_or(0.0, |read| {

@@ -36,16 +36,17 @@ pub fn decode_to_width(bytes: &[u8], max_width: u32) -> Result<Pixels, DecodeErr
 pub fn decode_to_cover(bytes: &[u8], box_width: u32, box_height: u32) -> Result<Pixels, DecodeError> {
     let image = image::load_from_memory(bytes).map_err(|e| DecodeError(e.to_string()))?;
     let (width, height) = (image.width().max(1), image.height().max(1));
-    let scale = (box_width as f64 / width as f64)
-        .max(box_height as f64 / height as f64)
+    let scale = (f64::from(box_width) / f64::from(width))
+        .max(f64::from(box_height) / f64::from(height))
         .min(1.0);
-    let target_width = ((width as f64 * scale).ceil() as u32).clamp(1, width);
-    let target_height = ((height as f64 * scale).ceil() as u32).clamp(1, height);
+    let target_width = ((f64::from(width) * scale).ceil() as u32).clamp(1, width);
+    let target_height = ((f64::from(height) * scale).ceil() as u32).clamp(1, height);
     convert(image, target_width, target_height)
 }
 
 fn scaled(length: u32, numerator: u32, denominator: u32) -> u32 {
-    ((length as u64 * numerator as u64 + denominator as u64 / 2) / denominator.max(1) as u64).max(1) as u32
+    ((u64::from(length) * u64::from(numerator) + u64::from(denominator) / 2) / u64::from(denominator.max(1))).max(1)
+        as u32
 }
 
 fn convert(image: image::DynamicImage, width: u32, height: u32) -> Result<Pixels, DecodeError> {

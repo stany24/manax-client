@@ -11,6 +11,7 @@ use crate::app::{App, bind};
 use crate::editable::{Area, EditableImage, SaveError, Tip};
 use crate::navigation::Page;
 use crate::runtime::compute;
+use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::upload::UploadPage;
 use crate::upload_settings::{self, BrushShape, Button, Pencil, Shortcut, key_name};
 use crate::{EditorData, EditorEntry, UploadTab, chapters, manual, notices};
@@ -259,13 +260,13 @@ impl Editor {
         if self.crop.is_none() {
             return;
         }
-        let x = (x.max(0) as u32).min(image.width() - 1);
-        let y = (y.max(0) as u32).min(image.height() - 1);
+        let x = from_ui::<u32>(x).min(image.width() - 1);
+        let y = from_ui::<u32>(y).min(image.height() - 1);
         self.crop = Some(Area {
             x,
             y,
-            width: (width.max(1) as u32).min(image.width() - x),
-            height: (height.max(1) as u32).min(image.height() - y),
+            width: from_ui::<u32>(width.max(1)).min(image.width() - x),
+            height: from_ui::<u32>(height.max(1)).min(image.height() - y),
         });
     }
 
@@ -356,7 +357,7 @@ impl Editor {
             Interaction::MovingCrop { from, area } => {
                 let to = self.view.to_image(x, y);
                 let place = |start: u32, delta: f32, room: u32| {
-                    (start as i64 + delta.round() as i64).clamp(0, i64::from(room)) as u32
+                    (i64::from(start) + delta.round() as i64).clamp(0, i64::from(room)) as u32
                 };
                 self.crop = Some(Area {
                     x: place(area.x, to.0 - from.0, size.0.saturating_sub(area.width)),
@@ -446,7 +447,7 @@ impl Editor {
             self.fit_pending = false;
         }
         let image = self.image();
-        data.set_selected(self.selected as i32);
+        data.set_selected(to_ui(self.selected));
         data.set_page(self.page.clone());
         data.set_name(
             self.entries
@@ -456,8 +457,8 @@ impl Editor {
                 .into(),
         );
         data.set_loading(self.entries.get(self.selected).is_some_and(|entry| entry.loading));
-        data.set_image_width(image.map_or(0, |i| i.width() as i32));
-        data.set_image_height(image.map_or(0, |i| i.height() as i32));
+        data.set_image_width(image.map_or(0, |i| to_ui(i.width())));
+        data.set_image_height(image.map_or(0, |i| to_ui(i.height())));
         data.set_zoom(self.view.zoom);
         data.set_origin_x(self.view.x);
         data.set_origin_y(self.view.y);
@@ -478,10 +479,10 @@ impl Editor {
         let crop = self.crop.filter(|_| self.crop_tool);
         data.set_has_crop(crop.is_some());
         let area = crop.unwrap_or_default();
-        data.set_crop_x(area.x as i32);
-        data.set_crop_y(area.y as i32);
-        data.set_crop_width(area.width as i32);
-        data.set_crop_height(area.height as i32);
+        data.set_crop_x(to_ui(area.x));
+        data.set_crop_y(to_ui(area.y));
+        data.set_crop_width(to_ui(area.width));
+        data.set_crop_height(to_ui(area.height));
         let screen = self.view.to_screen(area);
         data.set_selection_x(screen.0);
         data.set_selection_y(screen.1);
@@ -500,8 +501,8 @@ impl Editor {
 
     /// The pencil and the cursor.
     fn bind_pencil(&self, data: &EditorData) {
-        data.set_pencil_size(self.pencil.size as i32);
-        data.set_pencil_height(self.pencil.height as i32);
+        data.set_pencil_size(to_ui(self.pencil.size));
+        data.set_pencil_height(to_ui(self.pencil.height));
         data.set_rectangle(self.pencil.shape == BrushShape::Rectangle);
         let [red, green, blue] = self.pencil.color;
         data.set_color(slint::Color::from_rgb_u8(red, green, blue));
@@ -514,7 +515,7 @@ impl Editor {
         // A stamp of even size is centred on a pixel corner, one of odd size on a pixel centre.
         let tip = self.tip();
         let center = |pixel: i32, size: u32| {
-            let low = -((size as i64 - 1) / 2);
+            let low = -((i64::from(size) - 1) / 2);
             pixel as f32 + low as f32 + (size as f32 - 1.0) / 2.0 + 0.5
         };
         let hover = self
@@ -834,7 +835,8 @@ pub fn attach(app: &Rc<App>, data: EditorData) {
 fn attach_pages(app: &Rc<App>, data: &EditorData) {
     data.on_select(bind!(app, |app, index| {
         let Some(page) = current(&app) else { return };
-        select(&app, &page, index as usize)
+        let Some(index) = ui_index(index) else { return };
+        select(&app, &page, index)
     }));
     data.on_previous(bind!(app, |app| {
         let Some(page) = current(&app) else { return };
@@ -956,8 +958,8 @@ fn attach_tools(app: &Rc<App>, data: &EditorData) {
     data.on_set_pencil_size(bind!(app, |app, size, height| {
         let Some(page) = current(&app) else { return };
         with(&app, &page, |editor| {
-            editor.pencil.size = (size.max(1) as u32).min(MAX_PENCIL);
-            editor.pencil.height = (height.max(1) as u32).min(MAX_PENCIL);
+            editor.pencil.size = from_ui::<u32>(size.max(1)).min(MAX_PENCIL);
+            editor.pencil.height = from_ui::<u32>(height.max(1)).min(MAX_PENCIL);
             editor.save_pencil();
         })
     }));
