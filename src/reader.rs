@@ -20,6 +20,7 @@ use crate::app::{App, bind};
 use crate::images::{DecodeError, Pixels, decode_to_width};
 use crate::runtime::{background, compute, page_permits};
 use crate::store::Change;
+use crate::ui_int::to_ui;
 use crate::{AppWindow, PageSlot};
 
 /// Pages loaded ahead of and behind the ones on screen.
@@ -241,6 +242,7 @@ impl ReaderState {
         if !self.moved || self.slots.is_empty() || is_finished(read, number_of_pages) {
             return None;
         }
+        // A slot per page and pages counted in `u32` by the server, so the index fits.
         let page = self.current as u32;
         if self.saved_page == Some(page) {
             return None;
@@ -413,7 +415,7 @@ fn show_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
     let index = state.chapter_index;
     let chapter = page.chapters.get(index);
     window.set_reader_serie_title(page.serie_title.as_str().into());
-    window.set_reader_chapter_number(chapter.map_or(-1, |chapter| chapter.number as i32));
+    window.set_reader_chapter_number(chapter.map_or(-1, |chapter| to_ui(chapter.number)));
     window.set_reader_chapter_title(
         chapter
             .and_then(|chapter| chapter.title.as_deref())
@@ -676,6 +678,7 @@ fn request(
             let cached = shared.bytes.lock().unwrap().get(&index).cloned();
             let bytes = match cached {
                 Some(bytes) => bytes,
+                // Pages counted in `u32` by the server, so the index fits.
                 None => match api.chapter_page(chapter_id, index as u32).await {
                     Ok(bytes) => {
                         let bytes = Arc::new(bytes);

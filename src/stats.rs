@@ -20,6 +20,7 @@ use crate::models::patch;
 use crate::posters::{self, Owner};
 use crate::runtime::background;
 use crate::store::{Change, Domain};
+use crate::ui_int::to_ui;
 use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData, Tier, notices};
 
 /// The width of a poster of the tier list.
@@ -321,11 +322,11 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     let data = window.global::<StatsData>();
     data.set_status(status(&state).into());
     let Some(stats) = &state.stats else { return };
-    data.set_series_completed(stats.series_completed as i32);
-    data.set_series_in_progress(stats.series_in_progress as i32);
-    data.set_series_remaining(stats.series_remaining() as i32);
-    data.set_chapters_read(stats.chapters_read as i32);
-    data.set_chapters_remaining(stats.chapters_remaining() as i32);
+    data.set_series_completed(to_ui(stats.series_completed));
+    data.set_series_in_progress(to_ui(stats.series_in_progress));
+    data.set_series_remaining(to_ui(stats.series_remaining()));
+    data.set_chapters_read(to_ui(stats.chapters_read));
+    data.set_chapters_remaining(to_ui(stats.chapters_remaining()));
 
     // From the ranks given once known, so that the tier list's changes show.
     let counts = match (app.store().ranks(), page.tiers.given.borrow().as_ref()) {
@@ -357,7 +358,7 @@ fn distribution(ranks: &[Rc<RankDto>], given: &HashMap<i64, i64>) -> Vec<(String
         .iter()
         .map(|rank| {
             let count = given.values().filter(|id| **id == rank.id).count();
-            (rank.name.clone(), count as i64)
+            (rank.name.clone(), i64::try_from(count).unwrap_or(i64::MAX))
         })
         .filter(|(_, count)| *count > 0)
         .collect()
@@ -407,7 +408,7 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
 
     let mut posters = tiers.posters.borrow_mut();
     let card = |serie: &SerieDto| StatSerie {
-        id: serie.id as i32,
+        id: to_ui(serie.id),
         title: serie.title.as_str().into(),
         chapter_count: serie.chapter_count,
         poster: posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
@@ -420,7 +421,7 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
             let model = models.entry(rank.id).or_default().clone();
             patch(&model, list.iter().map(|serie| card(serie)).collect(), |row| row.id);
             Tier {
-                id: rank.id as i32,
+                id: to_ui(rank.id),
                 name: rank.name.as_str().into(),
                 series: ModelRc::from(model),
             }
@@ -547,12 +548,12 @@ fn reads_series(stats: &UserStatsDto, period: Period) -> ReadsSeries {
         .iter()
         .map(|(label, count)| PeriodReads {
             label: label.as_str().into(),
-            count: *count as i32,
+            count: to_ui(*count),
         })
         .collect();
     ReadsSeries {
-        most: counts.iter().map(|(_, count)| *count).max().unwrap_or(0) as i32,
-        default_cap: cap(&counts) as i32,
+        most: to_ui(counts.iter().map(|(_, count)| *count).max().unwrap_or(0)),
+        default_cap: to_ui(cap(&counts)),
         rows: ModelRc::new(VecModel::from(rows)),
     }
 }
@@ -617,7 +618,7 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
     let rows = never
         .iter()
         .map(|serie| StatSerie {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             chapter_count: serie.chapter_count,
             poster: posters.get(&serie.id).cloned().flatten().unwrap_or_default(),

@@ -14,6 +14,7 @@ use crate::editor::{self, Editor};
 use crate::manual::{self, ManualState};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
+use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
     AppWindow, AutoSerie, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData,
@@ -172,8 +173,9 @@ fn attach_settings(app: &Rc<App>, settings: &UploadSettingsData) {
     }));
     settings.on_remove_source(bind!(app, |app, index| {
         change_settings(&app, |settings| {
-            let index = index as usize;
-            if index < settings.source_folders.len() {
+            if let Some(index) = ui_index(index)
+                && index < settings.source_folders.len()
+            {
                 settings.source_folders.remove(index);
             }
         });
@@ -190,8 +192,9 @@ fn attach_settings(app: &Rc<App>, settings: &UploadSettingsData) {
     }));
     settings.on_remove_format(bind!(app, |app, index| {
         change_settings(&app, |settings| {
-            let index = index as usize;
-            if index < settings.formats_to_delete.len() {
+            if let Some(index) = ui_index(index)
+                && index < settings.formats_to_delete.len()
+            {
                 settings.formats_to_delete.remove(index);
             }
         });
@@ -200,15 +203,15 @@ fn attach_settings(app: &Rc<App>, settings: &UploadSettingsData) {
         let window = app.window();
         let data = window.global::<UploadSettingsData>();
         change_settings(&app, |settings| {
-            settings.small_image_height = data.get_small_image_height().max(0) as u32;
+            settings.small_image_height = from_ui(data.get_small_image_height());
             settings.zoom_mode = if data.get_zoom_mode() == 1 {
                 ZoomMode::Width
             } else {
                 ZoomMode::Count
             };
-            settings.zoom_columns = data.get_zoom_columns().max(1) as u32;
-            settings.zoom_image_width = data.get_zoom_width().max(1) as u32;
-            settings.scroll_step = data.get_scroll_step().max(1) as u32;
+            settings.zoom_columns = from_ui(data.get_zoom_columns().max(1));
+            settings.zoom_image_width = from_ui(data.get_zoom_width().max(1));
+            settings.scroll_step = from_ui(data.get_scroll_step().max(1));
             settings.show_merge_button = data.get_show_merge_button();
         });
     }));
@@ -245,18 +248,18 @@ pub(crate) fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     data.set_tab(page.tab.get());
     data.set_busy(page.busy.get());
     let (done, total) = page.auto.compressed.get();
-    data.set_compressed(done as i32);
-    data.set_to_compress(total as i32);
+    data.set_compressed(to_ui(done));
+    data.set_to_compress(to_ui(total));
     let (done, total) = page.auto.processed.get();
-    data.set_processed(done as i32);
-    data.set_to_upload(total as i32);
+    data.set_processed(to_ui(done));
+    data.set_to_upload(to_ui(total));
     data.set_status(if page.failed.get() { "FetchFailed" } else { "" }.into());
     let (done, total) = page.archives.get();
-    data.set_archives_done(done as i32);
-    data.set_archives(total as i32);
+    data.set_archives_done(to_ui(done));
+    data.set_archives(to_ui(total));
     let (done, total) = page.images.get();
-    data.set_images_done(done as i32);
-    data.set_images(total as i32);
+    data.set_images_done(to_ui(done));
+    data.set_images(to_ui(total));
     match page.tab.get() {
         UploadTab::ManualCleanup => manual::show(app, page),
         UploadTab::ImageEditor => editor::show(app, page),
@@ -396,8 +399,8 @@ fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
     App::spawn(async move {
         while let Some((row, moved, count)) = progress.recv().await {
             if let Some(mut source) = page.sources.row_data(row) {
-                source.moved = moved as i32;
-                source.count = count as i32;
+                source.moved = to_ui(moved);
+                source.count = to_ui(count);
                 page.sources.set_row_data(row, source);
             }
         }
@@ -427,11 +430,11 @@ fn bind_settings(app: &App, settings: &UploadSettings) {
         .collect();
     data.set_sources(ModelRc::new(VecModel::from(sources)));
     data.set_processing_folder(settings.processing_folder.display().to_string().into());
-    data.set_small_image_height(settings.small_image_height as i32);
+    data.set_small_image_height(to_ui(settings.small_image_height));
     data.set_zoom_mode(i32::from(settings.zoom_mode == ZoomMode::Width));
-    data.set_zoom_columns(settings.zoom_columns as i32);
-    data.set_zoom_width(settings.zoom_image_width as i32);
-    data.set_scroll_step(settings.scroll_step as i32);
+    data.set_zoom_columns(to_ui(settings.zoom_columns));
+    data.set_zoom_width(to_ui(settings.zoom_image_width));
+    data.set_scroll_step(to_ui(settings.scroll_step));
     let formats: Vec<SharedString> = settings.formats_to_delete.iter().map(Into::into).collect();
     data.set_formats(ModelRc::new(VecModel::from(formats)));
     data.set_show_merge_button(settings.show_merge_button);

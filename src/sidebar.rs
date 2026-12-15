@@ -16,6 +16,7 @@ use crate::runtime::background;
 use crate::server_settings::ServerSettingsPage;
 use crate::stats::{ServerStatsPage, UserStatsPage};
 use crate::tags::TagsPage;
+use crate::ui_int::to_ui;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{AppWindow, Section, SidebarAccess};
@@ -102,7 +103,7 @@ pub fn refresh(app: &Rc<App>) {
 
 /// The issues open on the server, beside the issues entry.
 pub fn show_issue_count(app: &Rc<App>) {
-    app.window().set_issue_count(app.store().issue_count() as i32);
+    app.window().set_issue_count(to_ui(app.store().issue_count()));
 }
 
 /// The issues, ranks, categories and persons entries also hang on server features, which count as off until they are

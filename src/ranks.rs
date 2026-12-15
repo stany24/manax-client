@@ -13,6 +13,7 @@ use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
+use crate::ui_int::to_ui;
 use crate::{AppWindow, PopupData, PopupKind, RankRow, RanksData, notices};
 
 /// The level of a new rank.
@@ -153,7 +154,7 @@ pub fn choose(app: &Rc<App>, serie_id: i64, current: Option<i64>) {
     data.set_problem(
         current
             .and_then(|id| ids.iter().position(|rank| *rank == id))
-            .map_or(-1, |index| index as i32),
+            .map_or(-1, to_ui),
     );
     popup::revalidate(app);
 }
@@ -201,7 +202,7 @@ fn render(app: &Rc<App>, page: &Rc<RanksPage>) {
             let rows = ranks
                 .iter()
                 .map(|rank| RankRow {
-                    id: rank.id as i32,
+                    id: to_ui(rank.id),
                     name: rank.name.as_str().into(),
                     value: rank.value,
                 })

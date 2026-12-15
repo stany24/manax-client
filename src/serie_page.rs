@@ -26,6 +26,7 @@ use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
 use crate::store::{Change, Domain, Store};
+use crate::ui_int::to_ui;
 use crate::{
     AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, categories, collate,
     ranks, replace, report, serie_edit,
@@ -94,7 +95,7 @@ impl SeriePage {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     window.on_open_serie(bind!(app, |app, id| {
         // From the grids, the recent tab and the linked series of a serie.
-        let id = id as i64;
+        let id = i64::from(id);
         let Some(title) = app.store().serie(id).map(|serie| serie.title.clone()) else {
             return;
         };
@@ -146,7 +147,7 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
         let Some(chapters) = app.store().chapters(page.serie_id) else {
             return;
         };
-        if let Some(index) = chapters.iter().position(|chapter| chapter.id == id as i64) {
+        if let Some(index) = chapters.iter().position(|chapter| chapter.id == i64::from(id)) {
             let title = page.state.borrow().title.clone();
             app.open_page(Page::Reader(ReaderPage::new(&app, title, chapters, index)));
         }
@@ -155,19 +156,19 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
     data.on_replace(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
         let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
-        if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == id as i64) {
+        if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == i64::from(id)) {
             replace::open(&app, chapter);
         }
     }));
 
     data.on_report_chapter(bind!(app, |app, id| {
-        report::chapter(&app, id as i64);
+        report::chapter(&app, i64::from(id));
     }));
 
     data.on_mark_read(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
         let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
-        let Some(chapter) = chapters.iter().find(|chapter| chapter.id == id as i64) else {
+        let Some(chapter) = chapters.iter().find(|chapter| chapter.id == i64::from(id)) else {
             return;
         };
         let read = ReadCreateDto {
@@ -181,12 +182,15 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
 
     data.on_mark_unread(bind!(app, |app, id| {
         tracing::info!(chapter = id, "mark as unread");
-        send(&app, |api| async move { api.mark_as_unread(id as i64).await });
+        send(&app, |api| async move { api.mark_as_unread(i64::from(id)).await });
     }));
 
     data.on_mark_previous_read(bind!(app, |app, id| {
         tracing::info!(chapter = id, "mark previous as read");
-        send(&app, |api| async move { api.mark_previous_as_read(id as i64).await });
+        send(
+            &app,
+            |api| async move { api.mark_previous_as_read(i64::from(id)).await },
+        );
     }));
 }
 
@@ -297,7 +301,7 @@ fn load_my_rank(app: &Rc<App>, page: &Rc<SeriePage>) {
 fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
     SeriePageRow {
         kind,
-        id: id as i32,
+        id: to_ui(id),
         ..SeriePageRow::default()
     }
 }
@@ -328,8 +332,8 @@ fn chapter_rows(
                 rows.push(match volume {
                     Some(volume) => SeriePageRow {
                         title: volume.title.trim().into(),
-                        first: volume.start_index as i32,
-                        last: volume.end_index as i32,
+                        first: to_ui(volume.start_index),
+                        last: to_ui(volume.end_index),
                         ..row(SerieRowKind::Volume, volume.id)
                     },
                     None => row(SerieRowKind::NoVolume, chapter.id),
@@ -345,15 +349,15 @@ fn chapter_rows(
             rows[header].finished += i32::from(finished);
         }
         rows.push(SeriePageRow {
-            number: chapter.number as i32,
+            number: to_ui(chapter.number),
             title: chapter.title.as_deref().unwrap_or_default().into(),
-            pages: chapter.number_of_pages as i32,
+            pages: to_ui(chapter.number_of_pages),
             read: match &read {
                 None => 0,
                 Some(_) if !finished => 1,
                 Some(_) => 2,
             },
-            page: read.map_or(0, |read| read.page as i32 + 1),
+            page: read.map_or(0, |read| to_ui(read.page) + 1),
             date: chapter.creation.format("%Y-%m-%d").to_string().into(),
             ..row(SerieRowKind::Chapter, chapter.id)
         });
@@ -406,7 +410,7 @@ fn linked_cards(state: &SerieState, linked: &[(Rc<SerieDto>, i32)]) -> Vec<Linke
     linked
         .iter()
         .map(|(serie, relation)| LinkedCard {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             poster: state.posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
             relation: *relation,
@@ -479,7 +483,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
             .map_or_else(Default::default, |rank| rank.name.as_str().into()),
     );
     data.set_tab(state.tab);
-    data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| volumes.len() as i32));
+    data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| to_ui(volumes.len())));
     set_continue(store, &data, page.serie_id, chapters.as_deref());
 
     let rows = page_rows(store, page.serie_id, &state, removed, chapters.as_deref());
@@ -539,10 +543,10 @@ fn set_continue(store: &Store, data: &SerieData, serie_id: i64, chapters: Option
     let next = chapters
         .filter(|_| store.reads_settled(serie_id))
         .and_then(|chapters| next_chapter(chapters, |id| store.read(id)));
-    data.set_continue_chapter(next.map_or(0, |(chapter, _)| chapter.id as i32));
-    data.set_continue_number(next.map_or(0, |(chapter, _)| chapter.number as i32));
+    data.set_continue_chapter(next.map_or(0, |(chapter, _)| to_ui(chapter.id)));
+    data.set_continue_number(next.map_or(0, |(chapter, _)| to_ui(chapter.number)));
     data.set_continue_started(next.is_some_and(|(_, started)| started));
-    data.set_chapter_count(chapters.map_or(0, |chapters| chapters.len() as i32));
+    data.set_chapter_count(chapters.map_or(0, |chapters| to_ui(chapters.len())));
 }
 
 /// The rows of the list: the hero and the tabs, then what the tab shows.
@@ -596,7 +600,7 @@ fn person_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<PersonChip> {
         .iter()
         .filter_map(|credit| {
             Some(PersonChip {
-                id: credit.person_id as i32,
+                id: to_ui(credit.person_id),
                 name: persons.get(&credit.person_id)?.as_str().into(),
                 role: roles.get(&credit.person_role_id)?.as_str().into(),
             })
@@ -611,7 +615,7 @@ pub fn tag_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<TagChip> {
     tags.iter()
         .map(|tag| TagChip {
             name: tag.name.as_str().into(),
-            color: Color::from_argb_encoded(tag.color_argb as u32),
+            color: Color::from_argb_encoded(tag.color_argb.cast_unsigned()),
         })
         .collect()
 }

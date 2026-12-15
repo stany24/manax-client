@@ -18,6 +18,7 @@ use crate::filter::Filter;
 use crate::images::{Pixels, decode_to_cover};
 use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
+use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, SerieCard, SerieRow};
 
 const MAX_POSTERS: usize = 600;
@@ -148,7 +149,7 @@ impl SeriesState {
         let serie = &self.series[position];
         let (unread, progress, finished) = marks(self.progress.get(&serie.id));
         SerieCard {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             chapter_count: serie.chapter_count,
             unread,
@@ -240,6 +241,7 @@ impl SeriesState {
         if self.series.is_empty() || row_height <= 0.0 {
             return 0..0;
         }
+        // A float `as` an integer saturates (NaN gives 0), so a scroll past either end stays in range.
         let first_row = (self.offset / row_height).floor().max(0.0) as usize;
         let last_row = ((self.offset + self.height.max(row_height)) / row_height).ceil() as usize;
         let start = first_row.saturating_sub(ROW_MARGIN) * self.columns;
@@ -253,7 +255,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_series() else { return };
         {
             let mut state = page.state.borrow_mut();
-            let columns = columns.max(1) as usize;
+            let columns = from_ui::<usize>(columns.max(1));
             if state.columns == columns {
                 return;
             }
@@ -282,7 +284,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
         window.set_serie_rows(ModelRc::from(state.rows.clone()));
         window.set_series_status(state.status.as_str().into());
         show_counts(app, &state);
-        let columns = window.get_series_columns().max(1) as usize;
+        let columns = from_ui::<usize>(window.get_series_columns().max(1));
         if state.columns != columns {
             state.columns = columns;
             state.rebuild_rows();
@@ -335,7 +337,7 @@ fn marks(progress: Option<&SerieProgressDto>) -> (i32, f32, bool) {
                 progress.chapters - progress.finished
             };
             (
-                unread as i32,
+                to_ui(unread),
                 (progress.finished as f32 / progress.chapters as f32).min(1.0),
                 finished,
             )
@@ -362,8 +364,8 @@ fn show_progress(app: &Rc<App>, page: &Rc<SeriesPage>) {
 fn show_counts(app: &Rc<App>, state: &SeriesState) {
     let window = app.window();
     let data = window.global::<BrowseData>();
-    data.set_shown_count(state.series.len() as i32);
-    data.set_total_count(state.total as i32);
+    data.set_shown_count(to_ui(state.series.len()));
+    data.set_total_count(to_ui(state.total));
 }
 
 fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {

@@ -20,6 +20,7 @@ use crate::runtime::{background, detach};
 use crate::source_engine::Engine;
 use crate::source_import::{Answer, Event, Failure, Fields, Importer, Matching, Outcome, Overwrite, Plan, Question};
 use crate::store::Change;
+use crate::ui_int::to_ui;
 use crate::{
     AppWindow, SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow, SourcesData,
     collate, notices,
@@ -263,7 +264,7 @@ fn show_plugins(app: &Rc<App>) {
         .plugins
         .iter()
         .map(|plugin| SourcePluginRow {
-            id: plugin.id as i32,
+            id: to_ui(plugin.id),
             name: plugin.definition.name.as_str().into(),
             version: i32::try_from(plugin.definition.version).unwrap_or(i32::MAX),
             description: plugin.definition.description.as_str().into(),
@@ -390,7 +391,7 @@ fn show_series(app: &Rc<App>) {
         .iter()
         .take(MAX_SHOWN)
         .map(|serie| SourceSerieRow {
-            id: serie.id as i32,
+            id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             selected: state.picked.contains(&serie.id),
         })

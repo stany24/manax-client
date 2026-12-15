@@ -20,6 +20,7 @@ use crate::chapters::{self, name_of};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
+use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
 use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split, upload_settings};
 
@@ -197,7 +198,7 @@ async fn run(app: &Rc<App>, page: &Rc<UploadPage>, api: Arc<ManaxApi>) -> Result
             .map(|serie| AutoSerie {
                 name: serie.name.as_str().into(),
                 status: "Pending".into(),
-                total: serie.chapters.len() as i32,
+                total: to_ui(serie.chapters.len()),
                 ..Default::default()
             })
             .collect::<Vec<_>>(),

@@ -11,6 +11,7 @@ use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
+use crate::ui_int::to_ui;
 use crate::{AppWindow, PopupKind, TagRow, TagsData, collate};
 
 /// The color of a new tag, blue.
@@ -54,19 +55,19 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         });
         let form = Form {
             name: name.into(),
-            color_argb: NEW_COLOR as i32,
+            color_argb: NEW_COLOR.cast_signed(),
             ..Form::default()
         };
         popup::open(&app, popup, form);
     }));
 
     data.on_edit(bind!(app, |app, id| {
-        let Some(tag) = tag(&app, id as i64) else { return };
+        let Some(tag) = tag(&app, i64::from(id)) else { return };
         edit(&app, &tag);
     }));
 
     data.on_delete(bind!(app, |app, id| {
-        let id = id as i64;
+        let id = i64::from(id);
         let Some(tag) = tag(&app, id) else { return };
         let popup = Popup::new(
             PopupKind::DeleteTag,
@@ -150,9 +151,9 @@ fn render(app: &Rc<App>, page: &Rc<TagsPage>) {
             let rows = tags
                 .iter()
                 .map(|tag| TagRow {
-                    id: tag.id as i32,
+                    id: to_ui(tag.id),
                     name: tag.name.as_str().into(),
-                    color: Color::from_argb_encoded(tag.color_argb as u32),
+                    color: Color::from_argb_encoded(tag.color_argb.cast_unsigned()),
                 })
                 .collect();
             patch(&state.rows, rows, |row| row.id);

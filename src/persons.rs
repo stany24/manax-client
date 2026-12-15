@@ -17,6 +17,7 @@ use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::posters::{self, Owner};
 use crate::store::{Change, Domain};
+use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, PersonCard, PersonRow, PersonsData, PopupKind, RoleRow, collate};
 
 /// In logical pixels.
@@ -106,7 +107,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_columns_changed(bind!(app, |app, columns| {
         let Some(page) = app.current_persons() else { return };
-        page.state.borrow_mut().columns = columns.max(1) as usize;
+        page.state.borrow_mut().columns = from_ui::<usize>(columns.max(1));
         render(&app, &page);
     }));
 
@@ -141,7 +142,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_edit_role(bind!(app, |app, id| {
-        let id = id as i64;
+        let id = i64::from(id);
         let Some(role) = role(&app, id) else { return };
         let popup = Popup::new(PopupKind::Role, move |api, form| async move {
             let role = PersonRoleUpdateDto { name: form.name };
@@ -155,7 +156,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_delete_role(bind!(app, |app, id| {
-        let id = id as i64;
+        let id = i64::from(id);
         let Some(role) = role(&app, id) else { return };
         let popup = Popup::new(PopupKind::DeleteRole, move |api, _| async move {
             api.delete_person_role(id).await
@@ -179,7 +180,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonsPage>) {
         state.shown = true;
         state.canceled = Arc::default();
         let window = app.window();
-        state.columns = window.get_persons_columns().max(1) as usize;
+        state.columns = from_ui::<usize>(window.get_persons_columns().max(1));
         let data = window.global::<PersonsData>();
         data.set_rows(ModelRc::from(state.rows.clone()));
         data.set_roles(ModelRc::from(state.roles.clone()));
@@ -231,7 +232,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     let roles = roles
         .iter()
         .map(|role| RoleRow {
-            id: role.id as i32,
+            id: to_ui(role.id),
             name: role.name.as_str().into(),
         })
         .collect();
@@ -244,7 +245,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
         data.set_status(state.error.as_deref().unwrap_or("Loading").into());
         return;
     };
-    data.set_count(persons.len() as i32);
+    data.set_count(to_ui(persons.len()));
     data.set_status(if persons.is_empty() {
         "NoPersons".into()
     } else {
@@ -253,7 +254,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     let mut cards: Vec<PersonCard> = persons
         .iter()
         .map(|person| PersonCard {
-            id: person.id as i32,
+            id: to_ui(person.id),
             name: full_name(person).into(),
             poster: state.posters.get(&person.id).cloned().flatten().unwrap_or_default(),
         })

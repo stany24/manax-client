@@ -16,6 +16,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::runtime::background;
 use crate::serie_edit;
+use crate::ui_int::to_ui;
 use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
 
 /// The fields of the forms; each kind uses some.
@@ -130,7 +131,7 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     let popup = Rc::new(popup);
     let window = app.window();
     let data = window.global::<PopupData>();
-    let color = Color::from_argb_encoded(form.color_argb as u32);
+    let color = Color::from_argb_encoded(form.color_argb.cast_unsigned());
     data.set_name(form.name.as_str().into());
     data.set_color(color);
     data.set_hex(hex(color).into());
@@ -138,7 +139,7 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_last_name(form.last_name.as_str().into());
     data.set_pseudonym(form.pseudonym.as_str().into());
     data.set_description(form.description.as_str().into());
-    data.set_age_rating(form.age_rating_id.map_or(-1, |id| id as i32));
+    data.set_age_rating(form.age_rating_id.map_or(-1, to_ui));
     data.set_age_ratings(ModelRc::default());
     data.set_problems(ModelRc::default());
     data.set_problem(-1);
@@ -157,7 +158,7 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_delete_permissions(ModelRc::default());
     data.set_other_permissions(ModelRc::default());
     data.set_value(form.value.as_str().into());
-    data.set_candidate(form.candidate.map_or(-1, |index| index as i32));
+    data.set_candidate(form.candidate.map_or(-1, to_ui));
     data.set_candidates(ModelRc::default());
     data.set_preview(0);
     data.set_folder(Default::default());
@@ -194,7 +195,7 @@ fn read(app: &App) -> Form {
     let trimmed = |text: slint::SharedString| text.trim().to_owned();
     Form {
         name: trimmed(data.get_name()),
-        color_argb: data.get_color().as_argb_encoded() as i32,
+        color_argb: data.get_color().as_argb_encoded().cast_signed(),
         age_rating_id: Some(i64::from(data.get_age_rating())).filter(|id| *id >= 0),
         first_name: trimmed(data.get_first_name()),
         last_name: trimmed(data.get_last_name()),
@@ -353,7 +354,7 @@ pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -
                 let options: Vec<AgeOption> = ratings
                     .iter()
                     .map(|rating| AgeOption {
-                        id: rating.id as i32,
+                        id: to_ui(rating.id),
                         name: rating.name.as_str().into(),
                     })
                     .collect();
