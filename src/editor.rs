@@ -32,15 +32,14 @@ struct View {
 }
 
 impl View {
+    /// Fits the image in the view, never past 100%.
     fn fit(image: (u32, u32), view: (f32, f32)) -> Self {
         let (width, height) = (image.0.max(1) as f32, image.1.max(1) as f32);
         let available = (
             (view.0 - 2.0 * FIT_MARGIN).max(1.0),
             (view.1 - 2.0 * FIT_MARGIN).max(1.0),
         );
-        let zoom = (available.0 / width)
-            .min(available.1 / height)
-            .clamp(MIN_ZOOM, MAX_ZOOM);
+        let zoom = (available.0 / width).min(available.1 / height).clamp(MIN_ZOOM, 1.0);
         Self {
             zoom,
             x: (view.0 - width * zoom) / 2.0,
@@ -985,7 +984,16 @@ mod tests {
         assert_eq!(
             view,
             View {
-                zoom: 2.0,
+                zoom: 1.0,
+                x: 98.0,
+                y: 148.0
+            }
+        );
+        let large = View::fit((400, 800), (296.0, 496.0));
+        assert_eq!(
+            large,
+            View {
+                zoom: 0.5,
                 x: 48.0,
                 y: 48.0
             }
