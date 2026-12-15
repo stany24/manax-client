@@ -297,40 +297,52 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>, rescroll: bool) {
         if rescroll {
             apply_scroll(&app, &page);
         }
-        for (row, path, stamp) in missing {
-            let page = page.clone();
-            App::spawn(async move {
-                let Some(source) = decode(&page, generation, path, stamp).await else {
-                    return;
-                };
-                if let Some(mut shown) = page.manual.rows.row_data(row) {
-                    shown.source = source;
-                    page.manual.rows.set_row_data(row, shown);
-                }
-            });
-        }
-        // Then the neighbours, after the chapter shown since the permits are taken in turn.
-        for neighbour in neighbours {
-            let page = page.clone();
-            App::spawn(async move {
-                let Ok(images) = compute(move || list(&neighbour)).await else {
-                    return;
-                };
-                for image in images {
-                    if page.manual.generation.get() != generation {
-                        return;
-                    }
-                    if cached(&page.manual, &image).is_some() {
-                        continue;
-                    }
-                    let page = page.clone();
-                    App::spawn(async move {
-                        decode(&page, generation, image.path, image.stamp).await;
-                    });
-                }
-            });
-        }
+        decode_rows(&page, generation, missing);
+        decode_neighbours(&page, generation, neighbours);
     });
+}
+
+/// A row without preview: its place, its file and the file's stamp.
+type Missing = (usize, PathBuf, Option<(SystemTime, u64)>);
+
+/// Decodes the previews of the rows without one, each into its row.
+fn decode_rows(page: &Rc<UploadPage>, generation: u64, missing: Vec<Missing>) {
+    for (row, path, stamp) in missing {
+        let page = page.clone();
+        App::spawn(async move {
+            let Some(source) = decode(&page, generation, path, stamp).await else {
+                return;
+            };
+            if let Some(mut shown) = page.manual.rows.row_data(row) {
+                shown.source = source;
+                page.manual.rows.set_row_data(row, shown);
+            }
+        });
+    }
+}
+
+/// Then the neighbours, after the chapter shown since the permits are taken in turn.
+fn decode_neighbours(page: &Rc<UploadPage>, generation: u64, neighbours: Vec<PathBuf>) {
+    for neighbour in neighbours {
+        let page = page.clone();
+        App::spawn(async move {
+            let Ok(images) = compute(move || list(&neighbour)).await else {
+                return;
+            };
+            for image in images {
+                if page.manual.generation.get() != generation {
+                    return;
+                }
+                if cached(&page.manual, &image).is_some() {
+                    continue;
+                }
+                let page = page.clone();
+                App::spawn(async move {
+                    decode(&page, generation, image.path, image.stamp).await;
+                });
+            }
+        });
+    }
 }
 
 fn apply_scroll(app: &Rc<App>, page: &Rc<UploadPage>) {
@@ -623,6 +635,11 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
             hovered.set(None);
         }
     }));
+    attach_actions(app, &data);
+}
+
+/// The mouse buttons, the merge and edit buttons and the keys of the manual cleanup.
+fn attach_actions(app: &Rc<App>, data: &ManualData) {
     data.on_pressed(bind!(app, |app, index, button| {
         let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {

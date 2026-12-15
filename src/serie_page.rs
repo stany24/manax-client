@@ -25,7 +25,7 @@ use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::{background, compute, poster_permits};
-use crate::store::{Change, Domain};
+use crate::store::{Change, Domain, Store};
 use crate::{
     AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, categories, collate,
     ranks, replace, report, serie_edit,
@@ -102,6 +102,12 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     let data = window.global::<SerieData>();
+    attach_page(app, &data);
+    attach_chapters(app, &data);
+}
+
+/// The tabs and the buttons of the serie.
+fn attach_page(app: &Rc<App>, data: &SerieData) {
     data.on_select_tab(bind!(app, |app, tab| {
         let Some(page) = app.current_serie() else { return };
         page.state.borrow_mut().tab = tab;
@@ -113,6 +119,28 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         serie_edit::open(&app, page.serie_id);
     }));
 
+    data.on_choose_rank(bind!(app, |app| {
+        if let Some(page) = app.current_serie() {
+            let current = page.state.borrow().my_rank;
+            ranks::choose(&app, page.serie_id, current);
+        }
+    }));
+
+    data.on_edit_categories(bind!(app, |app| {
+        if let Some(page) = app.current_serie() {
+            categories::edit_serie(&app, page.serie_id);
+        }
+    }));
+
+    data.on_report_serie(bind!(app, |app| {
+        if let Some(page) = app.current_serie() {
+            report::serie(&app, page.serie_id);
+        }
+    }));
+}
+
+/// The chapters: opening, replacing, reporting and the read marks.
+fn attach_chapters(app: &Rc<App>, data: &SerieData) {
     data.on_open_chapter(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
         let Some(chapters) = app.store().chapters(page.serie_id) else {
@@ -134,25 +162,6 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_report_chapter(bind!(app, |app, id| {
         report::chapter(&app, id as i64);
-    }));
-
-    data.on_report_serie(bind!(app, |app| {
-        if let Some(page) = app.current_serie() {
-            report::serie(&app, page.serie_id);
-        }
-    }));
-
-    data.on_choose_rank(bind!(app, |app| {
-        if let Some(page) = app.current_serie() {
-            let current = page.state.borrow().my_rank;
-            ranks::choose(&app, page.serie_id, current);
-        }
-    }));
-
-    data.on_edit_categories(bind!(app, |app| {
-        if let Some(page) = app.current_serie() {
-            categories::edit_serie(&app, page.serie_id);
-        }
     }));
 
     data.on_mark_read(bind!(app, |app, id| {
@@ -371,6 +380,40 @@ fn next_chapter(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) 
         .map(|chapter| (chapter, true))
 }
 
+/// A serie linked to this one, with the relation it has (-1 for a similar one).
+type Linked = Vec<(Rc<SerieDto>, i32)>;
+
+/// The related series and the similar ones, with the `RelatedSeries` feature.
+fn linked_series(store: &Store, serie: Option<&SerieDto>) -> (Linked, Linked) {
+    match serie {
+        Some(serie) if store.feature(FeatureType::RelatedSeries) => (
+            serie
+                .relations
+                .iter()
+                .filter_map(|relation| Some((store.serie(relation.related_serie_id)?, relation.relation_type as i32)))
+                .collect(),
+            serie
+                .similar_serie_ids
+                .iter()
+                .filter_map(|id| Some((store.serie(*id)?, -1)))
+                .collect(),
+        ),
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
+fn linked_cards(state: &SerieState, linked: &[(Rc<SerieDto>, i32)]) -> Vec<LinkedCard> {
+    linked
+        .iter()
+        .map(|(serie, relation)| LinkedCard {
+            id: serie.id as i32,
+            title: serie.title.as_str().into(),
+            poster: state.posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
+            relation: *relation,
+        })
+        .collect()
+}
+
 /// Brings the view in step with the store.
 fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     if !page.state.borrow().shown {
@@ -385,21 +428,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
         .as_deref()
         .map(|serie| person_chips(app, serie))
         .unwrap_or_default();
-    let (relations, similar) = match &serie {
-        Some(serie) if store.feature(FeatureType::RelatedSeries) => (
-            serie
-                .relations
-                .iter()
-                .filter_map(|relation| Some((store.serie(relation.related_serie_id)?, relation.relation_type as i32)))
-                .collect(),
-            serie
-                .similar_serie_ids
-                .iter()
-                .filter_map(|id| Some((store.serie(*id)?, -1)))
-                .collect(),
-        ),
-        _ => (Vec::new(), Vec::<(Rc<SerieDto>, i32)>::new()),
-    };
+    let (relations, similar) = linked_series(store, serie.as_deref());
     let chapters = store.chapters(page.serie_id);
 
     let mut state = page.state.borrow_mut();
@@ -432,97 +461,28 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
         state.title = serie.title.clone();
     }
     let poster = |id: i64| state.posters.get(&id).cloned().flatten().unwrap_or_default();
-    let cards = |linked: &[(Rc<SerieDto>, i32)]| -> Vec<LinkedCard> {
-        linked
-            .iter()
-            .map(|(serie, relation)| LinkedCard {
-                id: serie.id as i32,
-                title: serie.title.as_str().into(),
-                poster: poster(serie.id),
-                relation: *relation,
-            })
-            .collect()
-    };
-    patch(&state.relations, cards(&relations), |card| card.id);
-    patch(&state.similar, cards(&similar), |card| card.id);
+    patch(&state.relations, linked_cards(&state, &relations), |card| card.id);
+    patch(&state.similar, linked_cards(&state, &similar), |card| card.id);
     patch(&state.persons, persons, |chip| (chip.name.clone(), chip.role.clone()));
 
     data.set_known(serie.is_some());
     data.set_can_edit(serie.is_some() && store.can(Permission::WriteSeries));
     if let Some(serie) = &serie {
-        data.set_title(serie.title.as_str().into());
-        data.set_description(serie.description.as_str().into());
-        data.set_status(serie.status as i32);
-        data.set_poster(poster(serie.id));
-        patch(
-            &state.other_titles,
-            serie
-                .alternative_titles
-                .iter()
-                .map(|title| OtherTitle {
-                    name: title.name.as_str().into(),
-                    language: title.language.as_str().into(),
-                })
-                .collect(),
-            |title| (title.name.clone(), title.language.clone()),
-        );
-        patch(&state.tags, tag_chips(app, serie), |tag| tag.name.clone());
+        set_details(app, &data, &state, serie, poster(serie.id));
     }
     data.set_banner(state.banner.clone().flatten().unwrap_or_default());
-
-    let can_read = store.can(Permission::ReadChapterRead);
-    data.set_can_read_reads(can_read);
-    data.set_can_write_reads(can_read && store.can(Permission::WriteChapterRead));
-    // The file is downloaded first, which needs the second.
-    data.set_can_report(report::allowed(app));
-    data.set_can_rank(ranks_allowed(app) && store.can(Permission::SetMyRank));
+    set_permissions(app, &data);
     data.set_rank(
         state
             .my_rank
             .and_then(|id| store.ranks()?.into_iter().find(|rank| rank.id == id))
             .map_or_else(Default::default, |rank| rank.name.as_str().into()),
     );
-    data.set_can_categories(
-        store.feature(FeatureType::UserCategories)
-            && store.can(Permission::ReadMyCategories)
-            && store.can(Permission::WriteMyCategories),
-    );
-    data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
     data.set_tab(state.tab);
     data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| volumes.len() as i32));
-    // Not offered before the reads are known: it would jump from the first chapter to another.
-    let next = chapters
-        .as_deref()
-        .filter(|_| store.reads_settled(page.serie_id))
-        .and_then(|chapters| next_chapter(chapters, |id| store.read(id)));
-    data.set_continue_chapter(next.map_or(0, |(chapter, _)| chapter.id as i32));
-    data.set_continue_number(next.map_or(0, |(chapter, _)| chapter.number as i32));
-    data.set_continue_started(next.is_some_and(|(_, started)| started));
-    data.set_chapter_count(chapters.as_ref().map_or(0, |chapters| chapters.len() as i32));
+    set_continue(store, &data, page.serie_id, chapters.as_deref());
 
-    let status = |key: &str| SeriePageRow {
-        title: key.into(),
-        ..row(SerieRowKind::Status, 0)
-    };
-    let rows = if removed {
-        vec![status("SerieDoesNotExist")]
-    } else {
-        let mut rows = vec![row(SerieRowKind::Hero, 0), row(SerieRowKind::Tabs, 0)];
-        match state.tab {
-            PERSONS => rows.push(row(SerieRowKind::Persons, 0)),
-            RELATIONS => rows.push(row(SerieRowKind::Relations, 0)),
-            SIMILAR => rows.push(row(SerieRowKind::Similar, 0)),
-            _ => match &chapters {
-                Some(chapters) if chapters.is_empty() => rows.push(status("NoChapters")),
-                Some(chapters) => {
-                    let volumes = store.volumes(page.serie_id).unwrap_or_default();
-                    rows.extend(chapter_rows(chapters, &volumes, |id| store.read(id)));
-                }
-                None => rows.push(status(state.error.as_deref().unwrap_or("Loading"))),
-            },
-        }
-        rows
-    };
+    let rows = page_rows(store, page.serie_id, &state, removed, chapters.as_deref());
     patch(&state.rows, rows, |row| (row.kind, row.id));
     drop(state);
 
@@ -533,6 +493,88 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     if banner_missing {
         load_image(app, page, Picture::Banner, window.window().size().width as f32, 0.0);
     }
+}
+
+/// The texts, the status, the other titles and the tags of the serie.
+fn set_details(app: &Rc<App>, data: &SerieData, state: &SerieState, serie: &SerieDto, poster: slint::Image) {
+    data.set_title(serie.title.as_str().into());
+    data.set_description(serie.description.as_str().into());
+    data.set_status(serie.status as i32);
+    data.set_poster(poster);
+    patch(
+        &state.other_titles,
+        serie
+            .alternative_titles
+            .iter()
+            .map(|title| OtherTitle {
+                name: title.name.as_str().into(),
+                language: title.language.as_str().into(),
+            })
+            .collect(),
+        |title| (title.name.clone(), title.language.clone()),
+    );
+    patch(&state.tags, tag_chips(app, serie), |tag| tag.name.clone());
+}
+
+/// What the user may do on the page, except editing it.
+fn set_permissions(app: &Rc<App>, data: &SerieData) {
+    let store = app.store();
+    let can_read = store.can(Permission::ReadChapterRead);
+    data.set_can_read_reads(can_read);
+    data.set_can_write_reads(can_read && store.can(Permission::WriteChapterRead));
+    // The file is downloaded first, which needs the second.
+    data.set_can_report(report::allowed(app));
+    data.set_can_rank(ranks_allowed(app) && store.can(Permission::SetMyRank));
+    data.set_can_categories(
+        store.feature(FeatureType::UserCategories)
+            && store.can(Permission::ReadMyCategories)
+            && store.can(Permission::WriteMyCategories),
+    );
+    data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
+}
+
+/// The "Continue" button and the chapter count.
+fn set_continue(store: &Store, data: &SerieData, serie_id: i64, chapters: Option<&[ChapterDto]>) {
+    // Not offered before the reads are known: it would jump from the first chapter to another.
+    let next = chapters
+        .filter(|_| store.reads_settled(serie_id))
+        .and_then(|chapters| next_chapter(chapters, |id| store.read(id)));
+    data.set_continue_chapter(next.map_or(0, |(chapter, _)| chapter.id as i32));
+    data.set_continue_number(next.map_or(0, |(chapter, _)| chapter.number as i32));
+    data.set_continue_started(next.is_some_and(|(_, started)| started));
+    data.set_chapter_count(chapters.map_or(0, |chapters| chapters.len() as i32));
+}
+
+/// The rows of the list: the hero and the tabs, then what the tab shows.
+fn page_rows(
+    store: &Store,
+    serie_id: i64,
+    state: &SerieState,
+    removed: bool,
+    chapters: Option<&[ChapterDto]>,
+) -> Vec<SeriePageRow> {
+    let status = |key: &str| SeriePageRow {
+        title: key.into(),
+        ..row(SerieRowKind::Status, 0)
+    };
+    if removed {
+        return vec![status("SerieDoesNotExist")];
+    }
+    let mut rows = vec![row(SerieRowKind::Hero, 0), row(SerieRowKind::Tabs, 0)];
+    match state.tab {
+        PERSONS => rows.push(row(SerieRowKind::Persons, 0)),
+        RELATIONS => rows.push(row(SerieRowKind::Relations, 0)),
+        SIMILAR => rows.push(row(SerieRowKind::Similar, 0)),
+        _ => match chapters {
+            Some([]) => rows.push(status("NoChapters")),
+            Some(chapters) => {
+                let volumes = store.volumes(serie_id).unwrap_or_default();
+                rows.extend(chapter_rows(chapters, &volumes, |id| store.read(id)));
+            }
+            None => rows.push(status(state.error.as_deref().unwrap_or("Loading"))),
+        },
+    }
+    rows
 }
 
 fn person_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<PersonChip> {

@@ -104,7 +104,16 @@ impl UploadPage {
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let data = window.global::<UploadData>();
+    attach_tabs(app, window.global::<UploadData>());
+    manual::attach(app, window.global::<ManualData>());
+    editor::attach(app, window.global::<EditorData>());
+    serie_pick::attach_links(app, window.global::<UploadSettingsData>());
+    attach_shortcuts(app, &window.global::<UploadSettingsData>());
+    attach_settings(app, &window.global::<UploadSettingsData>());
+}
+
+/// The buttons of the tabs of the upload page.
+fn attach_tabs(app: &Rc<App>, data: UploadData) {
     data.on_fetch(bind!(app, |app| {
         if let Some(Page::Upload(page)) = app.current_page() {
             fetch_all(&app, &page);
@@ -131,12 +140,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             auto_upload::start(&app, &page);
         }
     }));
+}
 
-    manual::attach(app, window.global::<ManualData>());
-    editor::attach(app, window.global::<EditorData>());
-
-    let settings = window.global::<UploadSettingsData>();
-    serie_pick::attach_links(app, window.global::<UploadSettingsData>());
+/// The shortcuts of the upload settings: a key or a mouse button.
+fn attach_shortcuts(app: &Rc<App>, settings: &UploadSettingsData) {
     settings.on_bind_key(bind!(app, |app, index, text| {
         let Some(key) = key_name(&text) else {
             return false;
@@ -153,6 +160,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         bind_shortcut(&app, index, Shortcut::Button(button));
     }));
+}
+
+/// The folders, the formats to delete and the sizes of the upload settings.
+fn attach_settings(app: &Rc<App>, settings: &UploadSettingsData) {
     settings.on_add_sources(bind!(app, |app| {
         add_sources(&app);
     }));

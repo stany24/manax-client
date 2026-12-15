@@ -6,9 +6,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::issue::{IssueChapterAutomaticType, IssueSerieAutomaticType};
 use manax_library::dto::permission::Permission;
+use manax_library::dto::serie::SerieDto;
+use manax_library::dto::user::UserDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
@@ -376,13 +379,46 @@ fn date(created_at: &impl std::fmt::Display) -> SharedString {
 
 fn collect(app: &Rc<App>) -> Vec<Issue> {
     let store = app.store();
-    let mut issues = Vec::new();
-    let library_of_serie = |serie_id: i64| store.serie(serie_id).and_then(|serie| serie.library_id);
-    // The serie of a chapter issue, and its number, once the chapter is fetched.
-    let chapter_of = |chapter_id: i64| store.issue_chapter(chapter_id);
+    let mut issues = automatic_chapter_issues(store);
+    issues.extend(automatic_serie_issues(store));
+    let users = store.users();
+    issues.extend(reported_chapter_issues(store, users.as_deref()));
+    issues.extend(reported_serie_issues(store, users.as_deref()));
+    issues
+}
 
+fn library_of_serie(store: &Store, serie_id: i64) -> Option<i64> {
+    store.serie(serie_id).and_then(|serie| serie.library_id)
+}
+
+/// The number of a chapter, once the chapter is fetched.
+fn chapter_number(chapter: Option<&ChapterDto>) -> SharedString {
+    chapter
+        .map(|chapter| chapter.number.to_string())
+        .unwrap_or_default()
+        .into()
+}
+
+fn serie_title(serie: Option<&SerieDto>) -> SharedString {
+    serie.map(|serie| serie.title.as_str()).unwrap_or_default().into()
+}
+
+/// None while the reporter is not known; `Some(None)` when the user was deleted.
+fn reporter_of(users: Option<&[Rc<UserDto>]>, user_id: Option<i64>) -> Option<Option<String>> {
+    match user_id {
+        None => Some(None),
+        Some(id) => users?
+            .iter()
+            .find(|user| user.id == id)
+            .map(|user| Some(user.username.clone())),
+    }
+}
+
+fn automatic_chapter_issues(store: &Store) -> Vec<Issue> {
+    let mut issues = Vec::new();
     for issue in store.automatic_chapter_issues().unwrap_or_default() {
-        let chapter = chapter_of(issue.chapter_id);
+        // The serie of a chapter issue, and its number, once the chapter is fetched.
+        let chapter = store.issue_chapter(issue.chapter_id);
         let type_id = format!("ac:{}", issue.problem as i32);
         // One row per problem: a chapter can have several.
         let key = format!("ac:{}:{}", issue.chapter_id, issue.problem as i32);
@@ -392,7 +428,9 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 type_id,
                 automatic: true,
                 about_chapter: true,
-                library: chapter.as_ref().and_then(|chapter| library_of_serie(chapter.serie_id)),
+                library: chapter
+                    .as_ref()
+                    .and_then(|chapter| library_of_serie(store, chapter.serie_id)),
                 created_at: issue.created_at.timestamp_millis(),
             },
             row: IssueRow {
@@ -400,11 +438,7 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 automatic: true,
                 problem_key: chapter_problem_key(issue.problem).into(),
                 subject_kind: if chapter.is_some() { 1 } else { 0 },
-                subject: chapter
-                    .as_ref()
-                    .map(|chapter| chapter.number.to_string())
-                    .unwrap_or_default()
-                    .into(),
+                subject: chapter_number(chapter.as_deref()),
                 date: date(&issue.created_at.format(DATE)),
                 ..IssueRow::default()
             },
@@ -414,7 +448,11 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
             },
         });
     }
+    issues
+}
 
+fn automatic_serie_issues(store: &Store) -> Vec<Issue> {
+    let mut issues = Vec::new();
     for issue in store.automatic_serie_issues().unwrap_or_default() {
         let serie = store.serie(issue.serie_id);
         // One row per problem: a serie can have several.
@@ -433,11 +471,7 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 automatic: true,
                 problem_key: serie_problem_key(issue.problem).into(),
                 subject_kind: if serie.is_some() { 2 } else { 0 },
-                subject: serie
-                    .as_ref()
-                    .map(|serie| serie.title.as_str())
-                    .unwrap_or_default()
-                    .into(),
+                subject: serie_title(serie.as_deref()),
                 date: date(&issue.created_at.format(DATE)),
                 ..IssueRow::default()
             },
@@ -447,25 +481,16 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
             },
         });
     }
+    issues
+}
 
+fn reported_chapter_issues(store: &Store, users: Option<&[Rc<UserDto>]>) -> Vec<Issue> {
     let can_close = store.can(Permission::DeleteIssues);
-    let users = store.users();
-    // None while the reporter is not known; `Some(None)` when the user was deleted.
-    let reporter = |user_id: Option<i64>| -> Option<Option<String>> {
-        match user_id {
-            None => Some(None),
-            Some(id) => users
-                .as_ref()?
-                .iter()
-                .find(|user| user.id == id)
-                .map(|user| Some(user.username.clone())),
-        }
-    };
-
     let problems = store.chapter_problems().unwrap_or_default();
+    let mut issues = Vec::new();
     for issue in store.reported_chapter_issues().unwrap_or_default() {
-        let chapter = chapter_of(issue.chapter_id);
-        let reporter = reporter(issue.user_id);
+        let chapter = store.issue_chapter(issue.chapter_id);
+        let reporter = reporter_of(users, issue.user_id);
         let known = chapter.is_some() && reporter.is_some();
         let key = format!("rc:{}", issue.id);
         issues.push(Issue {
@@ -474,7 +499,9 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 type_id: format!("rc:{}", issue.problem_id),
                 automatic: false,
                 about_chapter: true,
-                library: chapter.as_ref().and_then(|chapter| library_of_serie(chapter.serie_id)),
+                library: chapter
+                    .as_ref()
+                    .and_then(|chapter| library_of_serie(store, chapter.serie_id)),
                 created_at: issue.created_at.timestamp_millis(),
             },
             row: IssueRow {
@@ -482,11 +509,7 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 closable: can_close,
                 problem: problem_name(&problems, issue.problem_id).into(),
                 subject_kind: if known { 1 } else { 0 },
-                subject: chapter
-                    .as_ref()
-                    .map(|chapter| chapter.number.to_string())
-                    .unwrap_or_default()
-                    .into(),
+                subject: chapter_number(chapter.as_deref()),
                 reporter_deleted: matches!(reporter, Some(None)),
                 reporter: reporter.flatten().unwrap_or_default().into(),
                 date: date(&issue.created_at.format(DATE)),
@@ -498,11 +521,16 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
             },
         });
     }
+    issues
+}
 
+fn reported_serie_issues(store: &Store, users: Option<&[Rc<UserDto>]>) -> Vec<Issue> {
+    let can_close = store.can(Permission::DeleteIssues);
     let problems = store.serie_problems().unwrap_or_default();
+    let mut issues = Vec::new();
     for issue in store.reported_serie_issues().unwrap_or_default() {
         let serie = store.serie(issue.serie_id);
-        let reporter = reporter(issue.user_id);
+        let reporter = reporter_of(users, issue.user_id);
         let known = serie.is_some() && reporter.is_some();
         let key = format!("rs:{}", issue.id);
         issues.push(Issue {
@@ -519,11 +547,7 @@ fn collect(app: &Rc<App>) -> Vec<Issue> {
                 closable: can_close,
                 problem: problem_name(&problems, issue.problem_id).into(),
                 subject_kind: if known { 2 } else { 0 },
-                subject: serie
-                    .as_ref()
-                    .map(|serie| serie.title.as_str())
-                    .unwrap_or_default()
-                    .into(),
+                subject: serie_title(serie.as_deref()),
                 reporter_deleted: matches!(reporter, Some(None)),
                 reporter: reporter.flatten().unwrap_or_default().into(),
                 date: date(&issue.created_at.format(DATE)),
