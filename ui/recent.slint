@@ -314,23 +314,6 @@ export component RecentView inherits ScrollView {
             spacing: 28px;
             alignment: start;
 
-            if BrowseData.continuing.length > 0: VerticalLayout {
-                spacing: 12px;
-                Heading {
-                    text: @tr("Continue reading");
-                }
-
-                FlexboxLayout {
-                    spacing: root.gap;
-                    for card in BrowseData.continuing: ReadingCard {
-                        width: root.reading-width;
-                        card: card;
-                        clicked => {
-                            BrowseData.continue-reading(card.chapter-id);
-                        }
-                    }
-                }
-            }
             if BrowseData.updated.length > 0: VerticalLayout {
                 spacing: 12px;
                 Heading {
@@ -353,6 +336,23 @@ export component RecentView inherits ScrollView {
                         unread: card.unread;
                         clicked => {
                             root.open-serie(card.id);
+                        }
+                    }
+                }
+            }
+            if BrowseData.continuing.length > 0: VerticalLayout {
+                spacing: 12px;
+                Heading {
+                    text: @tr("Continue reading");
+                }
+
+                FlexboxLayout {
+                    spacing: root.gap;
+                    for card in BrowseData.continuing: ReadingCard {
+                        width: root.reading-width;
+                        card: card;
+                        clicked => {
+                            BrowseData.continue-reading(card.chapter-id);
                         }
                     }
                 }
