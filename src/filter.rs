@@ -95,6 +95,14 @@ impl Filter {
         self.tags.insert(id, next);
     }
 
+    /// Turns off what narrows the series down: the search, statuses, tags and persons. The order stays.
+    pub fn clear(&mut self) {
+        self.search.clear();
+        self.statuses = Default::default();
+        self.tags.clear();
+        self.persons.clear();
+    }
+
     /// The series passing the filter, in its order.
     pub fn apply(&self, mut series: Vec<Rc<SerieDto>>) -> Vec<Rc<SerieDto>> {
         let search = self.search.trim().to_lowercase();
@@ -186,6 +194,24 @@ mod tests {
             }))
             .unwrap(),
         )
+    }
+
+    #[test]
+    fn clearing_turns_every_filter_off_but_the_order() {
+        let mut filter = Filter {
+            search: "salt".into(),
+            persons: [1].into(),
+            ..Filter::default()
+        };
+        filter.cycle_status(0);
+        filter.cycle_tag(3);
+        filter.sort_by(SortMode::ChapterCount);
+        filter.clear();
+        assert!(filter.search.is_empty());
+        assert_eq!(filter.statuses, [Choice::Off; 4]);
+        assert_eq!(filter.tag(3), Choice::Off);
+        assert!(filter.persons.is_empty());
+        assert!(filter.sort == SortMode::ChapterCount, "the order stays");
     }
 
     fn all() -> Vec<Rc<SerieDto>> {

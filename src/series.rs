@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ApiError;
+use manax_library::dto::read::SerieProgressDto;
 use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -17,7 +18,7 @@ use crate::filter::Filter;
 use crate::images::{Pixels, decode_to_cover};
 use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
-use crate::{AppWindow, CardMetrics, SerieCard, SerieRow};
+use crate::{AppWindow, BrowseData, CardMetrics, SerieCard, SerieRow};
 
 const MAX_POSTERS: usize = 600;
 /// Rows above and below the screen whose posters are loaded too.
@@ -113,6 +114,10 @@ pub struct SeriesState {
     tick: u64,
     /// The width the posters were decoded at, in physical pixels.
     poster_width: u32,
+    /// The series of the source, before the filter.
+    total: usize,
+    /// How far the user is in the series they started, by serie.
+    progress: Rc<HashMap<i64, SerieProgressDto>>,
 }
 
 impl Default for SeriesState {
@@ -132,6 +137,8 @@ impl Default for SeriesState {
             posters: HashMap::new(),
             tick: 0,
             poster_width: 0,
+            total: 0,
+            progress: Rc::default(),
         }
     }
 }
@@ -139,10 +146,14 @@ impl Default for SeriesState {
 impl SeriesState {
     fn card(&self, position: usize) -> SerieCard {
         let serie = &self.series[position];
+        let (unread, progress, finished) = marks(self.progress.get(&serie.id));
         SerieCard {
             id: serie.id as i32,
             title: serie.title.as_str().into(),
             chapter_count: serie.chapter_count,
+            unread,
+            progress,
+            finished,
             poster: match self.posters.get(&serie.id) {
                 Some(Poster::Loaded { image, .. }) => image.clone(),
                 _ => slint::Image::default(),
@@ -274,6 +285,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
         let mut state = page.state.borrow_mut();
         window.set_serie_rows(ModelRc::from(state.rows.clone()));
         window.set_series_status(state.status.as_str().into());
+        show_counts(app, &state);
         let columns = window.get_series_columns().max(1) as usize;
         if state.columns != columns {
             state.columns = columns;
@@ -315,6 +327,49 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriesPage>) {
     }
 }
 
+/// What a cover shows of a serie: the chapters not finished, the part finished and whether all are; nothing for a
+/// serie not started or without chapters.
+fn marks(progress: Option<&SerieProgressDto>) -> (i32, f32, bool) {
+    match progress {
+        Some(progress) if progress.chapters > 0 => {
+            let finished = progress.finished >= progress.chapters;
+            let unread = if finished {
+                0
+            } else {
+                progress.chapters - progress.finished
+            };
+            (
+                unread as i32,
+                (progress.finished as f32 / progress.chapters as f32).min(1.0),
+                finished,
+            )
+        }
+        _ => (0, 0.0, false),
+    }
+}
+
+/// Marks the covers with how far the user is in their series, as the store holds it.
+fn show_progress(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    let Some(progress) = app.store().progress() else { return };
+    let mut state = page.state.borrow_mut();
+    if Rc::ptr_eq(&state.progress, &progress) {
+        return;
+    }
+    state.progress = progress;
+    let ids: Vec<i64> = state.series.iter().map(|serie| serie.id).collect();
+    for id in ids {
+        state.refresh_card(id);
+    }
+}
+
+/// How many series pass the filter, of all those of the tab.
+fn show_counts(app: &Rc<App>, state: &SeriesState) {
+    let window = app.window();
+    let data = window.global::<BrowseData>();
+    data.set_shown_count(state.series.len() as i32);
+    data.set_total_count(state.total as i32);
+}
+
 fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {
     if is_current(app, page) {
         app.window().set_series_status(status.as_str().into());
@@ -325,6 +380,8 @@ fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {
 /// Builds the grid from the store, or asks it for the series; `SeriesLoaded` builds it then.
 fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
     page.state.borrow_mut().load = Load::Loading;
+    app.store().ensure_progress(app);
+    show_progress(app, page);
     match app.store().series() {
         Some(_) => build(app, page),
         None => {
@@ -343,6 +400,7 @@ fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let empty = series.is_empty();
     {
         let mut state = page.state.borrow_mut();
+        state.total = series.len();
         let entries = state
             .filter
             .apply(series)
@@ -355,6 +413,9 @@ fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
             .collect();
         state.load = Load::Done;
         state.show(entries);
+        if is_current(app, page) {
+            show_counts(app, &state);
+        }
     }
     set_status(app, page, if empty { "NoSeries".into() } else { String::new() });
     if is_current(app, page) {
@@ -400,6 +461,7 @@ fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
             set_status(app, page, key.clone());
         }
         Change::Serie(_) | Change::SerieRemoved(_) if done => build(app, page),
+        Change::Progress => show_progress(app, page),
         Change::Poster(id) => {
             {
                 let mut state = page.state.borrow_mut();
@@ -549,7 +611,24 @@ fn poster_loaded(app: &Rc<App>, page: &Weak<SeriesPage>, id: i64, result: Poster
 mod tests {
     use slint::Model;
 
-    use super::{SerieEntry, SeriesState};
+    use manax_library::dto::read::SerieProgressDto;
+
+    use super::{SerieEntry, SeriesState, marks};
+
+    #[test]
+    fn a_cover_shows_the_chapters_left_or_a_check() {
+        let progress = |chapters, finished| SerieProgressDto {
+            serie_id: 1,
+            chapters,
+            finished,
+        };
+        assert_eq!(marks(None), (0, 0.0, false));
+        assert_eq!(marks(Some(&progress(0, 0))), (0, 0.0, false));
+        assert_eq!(marks(Some(&progress(4, 1))), (3, 0.25, false));
+        assert_eq!(marks(Some(&progress(4, 0))), (4, 0.0, false));
+        assert_eq!(marks(Some(&progress(4, 4))), (0, 1.0, true));
+        assert_eq!(marks(Some(&progress(3, 5))), (0, 1.0, true));
+    }
 
     fn entry(id: i64, title: &str) -> SerieEntry {
         SerieEntry {

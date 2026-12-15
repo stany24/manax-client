@@ -15,6 +15,8 @@ export global BrowseData {
     // By `Status` number: 0 off, 1 included, 2 excluded.
     in property <[int]> status-states: [0, 0, 0, 0];
     in property <[TagOption]> tags;
+    // The tags included or excluded, for the chips under the bar.
+    in property <[TagOption]> chosen-tags;
     in property <bool> match-all;
     // A `SortMode` number.
     in property <int> sort;
@@ -26,6 +28,14 @@ export global BrowseData {
     callback search-edited(string);
     callback cycle-status(int);
     callback cycle-tag(int);
+    // Turns a status or a tag off, whatever its state.
+    callback clear-status(int);
+    callback clear-tag(int);
+    // Turns every filter off but the order.
+    callback clear-filters();
+    // The series of the tab passing the filter, and all of them.
+    in property <int> shown-count;
+    in property <int> total-count;
     // 1 for all, 0 for any.
     callback set-match-all(int);
     callback sort-by(int);

@@ -331,6 +331,8 @@ fn chapter_rows(
 ) -> Vec<SeriePageRow> {
     let mut rows = Vec::with_capacity(chapters.len() + volumes.len());
     let mut previous = None;
+    // The header of the chapters being added.
+    let mut header: Option<usize> = None;
     for (index, chapter) in chapters.iter().enumerate() {
         if !volumes.is_empty() {
             let before = volumes.partition_point(|volume| volume.start_index <= chapter.number);
@@ -348,17 +350,23 @@ fn chapter_rows(
                     },
                     None => row(SerieRowKind::NoVolume, chapter.id),
                 });
+                header = Some(rows.len() - 1);
             }
             previous = id;
         }
         let read = read(chapter.id);
+        let finished = read.as_ref().is_some_and(|read| read.page >= last_page(chapter));
+        if let Some(header) = header {
+            rows[header].count += 1;
+            rows[header].finished += i32::from(finished);
+        }
         rows.push(SeriePageRow {
             number: chapter.number as i32,
             title: chapter.title.as_deref().unwrap_or_default().into(),
             pages: chapter.number_of_pages as i32,
             read: match &read {
                 None => 0,
-                Some(read) if read.page < last_page(chapter) => 1,
+                Some(_) if !finished => 1,
                 Some(_) => 2,
             },
             page: read.map_or(0, |read| read.page as i32 + 1),
@@ -732,6 +740,32 @@ mod tests {
                 (Chapter, 106),
             ]
         );
+    }
+
+    #[test]
+    fn a_header_counts_its_chapters_and_the_finished_ones() {
+        let chapters: Vec<ChapterDto> = (1..=4).map(chapter).collect();
+        let read = |chapter_id: i64| {
+            let page = match chapter_id {
+                101 => 9,
+                102 => 3,
+                103 => 9,
+                _ => return None,
+            };
+            Some(ReadDto {
+                chapter_id,
+                page,
+                date: Default::default(),
+                user_id: 1,
+            })
+        };
+        let rows = chapter_rows(&chapters, &[volume(1, 1, 3)], read);
+        let headers: Vec<_> = rows
+            .iter()
+            .filter(|row| row.kind != Chapter)
+            .map(|row| (row.kind, row.count, row.finished))
+            .collect();
+        assert_eq!(headers, [(Volume, 3, 2), (NoVolume, 1, 0)]);
     }
 
     #[test]

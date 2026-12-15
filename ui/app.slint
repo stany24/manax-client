@@ -189,6 +189,8 @@ export component AppWindow inherits Window {
 
     in property <Section> section;
     in property <SidebarAccess> sidebar-access;
+    // The issues open on the server, beside their entry; none at 0.
+    in property <int> issue-count;
     // The signed-in user, shown at the bottom of the sidebar; a `UserRole` number.
     in property <string> account-name;
     in property <string> account-initial;
@@ -259,6 +261,7 @@ export component AppWindow inherits Window {
         if root.sidebar-visible: Sidebar {
             selected: root.section;
             access: root.sidebar-access;
+            issue-count: root.issue-count;
             username: root.account-name;
             initial: root.account-initial;
             role: root.account-role;

@@ -6,21 +6,74 @@ import { Section, Sections, SidebarAccess } from "types.slint";
 component SidebarEntry inherits Rectangle {
     in property <Section> section;
     in property <bool> selected;
+    // Beside the label, as the issues open; none at 0.
+    in property <int> count;
+    // Shown in the warning colour.
+    in property <bool> alert;
     callback clicked();
+    property <image> icon: self.section == Section.home ? @image-url("icons/home.svg")
+        : self.section == Section.tags ? @image-url("icons/tag.svg")
+        : self.section == Section.persons ? @image-url("icons/person.svg")
+        : self.section == Section.categories ? @image-url("icons/folder.svg")
+        : self.section == Section.issues ? @image-url("icons/alert.svg")
+        : self.section == Section.upload ? @image-url("icons/upload.svg")
+        : self.section == Section.users ? @image-url("icons/users.svg")
+        : self.section == Section.ranks ? @image-url("icons/star.svg")
+        : self.section == Section.user-stats ? @image-url("icons/bars.svg")
+        : self.section == Section.server-stats ? @image-url("icons/trend.svg")
+        : self.section == Section.app-settings ? @image-url("icons/sliders.svg")
+        : @image-url("icons/server.svg");
 
     height: 32px;
     border-radius: Theme.radius-small;
     background: root.selected ? Theme.colors.accent-soft : touch.has-hover ? Theme.colors.control : transparent;
 
-    Text {
-        x: Theme.spacing;
-        width: parent.width - 2 * Theme.spacing;
-        text: Sections.label(root.section);
-        color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.secondary;
-        font-size: Theme.font-size;
-        font-weight: root.selected ? 600 : 400;
-        vertical-alignment: center;
-        overflow: elide;
+    HorizontalLayout {
+        padding-left: Theme.spacing;
+        padding-right: Theme.spacing;
+        spacing: Theme.spacing;
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 16px;
+                height: 16px;
+                source: root.icon;
+                colorize: root.selected ? Theme.colors.accent-soft-text : Theme.colors.muted;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: Sections.label(root.section);
+            color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.secondary;
+            font-size: Theme.font-size;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.count > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                min-width: 22px;
+                border-radius: 9px;
+                background: root.alert ? Theme.colors.warning.transparentize(0.82) : Theme.colors.control;
+                HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+                    Text {
+                        text: root.count > 999 ? "999+" : root.count;
+                        color: root.alert ? Theme.colors.warning : Theme.colors.secondary;
+                        font-size: 11px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
     }
 
     touch := TouchArea {
@@ -148,6 +201,7 @@ component Account inherits Rectangle {
 export component Sidebar inherits Rectangle {
     in property <Section> selected;
     in property <SidebarAccess> access;
+    in property <int> issue-count;
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
     in property <string> username;
@@ -262,6 +316,8 @@ export component Sidebar inherits Rectangle {
                 }
                 if root.access.issues: SidebarEntry {
                     section: Section.issues;
+                    count: root.issue-count;
+                    alert: true;
                     selected: root.selected == self.section;
                     clicked => {
                         root.open-section(self.section);
