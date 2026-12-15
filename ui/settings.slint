@@ -153,6 +153,21 @@ export component SettingsView inherits Rectangle {
                                         wrap: word-wrap;
                                     }
 
+                                    InkText {
+                                        text: @tr("Lines of the title");
+                                    }
+
+                                    InkSpinBox {
+                                        label: @tr("Lines of the title");
+                                        minimum: 1;
+                                        maximum: 5;
+                                        value: CardMetrics.title-lines;
+                                        edited(lines) => {
+                                            CardMetrics.title-lines = lines;
+                                            CardMetrics.display-chosen();
+                                        }
+                                    }
+
                                     InkCheckBox {
                                         text: @tr("Show the chapter count");
                                         checked <=> CardMetrics.show-chapter-count;

@@ -1960,6 +1960,9 @@ msgstr "Largeur"
 msgid "Grids adjust it by up to 10% to fill their width."
 msgstr "Les grilles l’ajustent de 10 % au plus pour remplir leur largeur."
 
+msgid "Lines of the title"
+msgstr "Lignes du titre"
+
 msgid "Show the chapter count"
 msgstr "Afficher le nombre de chapitres"
 
