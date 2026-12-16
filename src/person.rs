@@ -1,10 +1,10 @@
 //! The page of a person: poster, description, and the series they worked on, filtered by role.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::{PersonDto, PersonSerieDto, PersonUpdateDto};
@@ -419,35 +419,25 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
         .iter()
         .map(|serie| Picture::Poster(serie.id))
         .chain([Picture::PersonPoster(page.person_id)])
-        .filter_map(|picture| Some((picture, state.posters.ask(picture)?)))
         .collect();
     drop(state);
 
-    for (picture, load) in loads {
-        load_poster(app, page, picture, load);
+    for picture in loads {
+        let size = if let Picture::PersonPoster(_) = picture {
+            POSTER
+        } else {
+            SERIE_POSTER
+        };
+        artwork::want(
+            app,
+            page,
+            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
+            picture,
+            Decode::cover(app, size),
+            |_, image| image,
+            |app, page, _| render(app, page),
+        );
     }
-}
-
-fn load_poster(app: &Rc<App>, page: &Rc<PersonPage>, picture: Picture, load: Arc<AtomicBool>) {
-    let size = if let Picture::PersonPoster(_) = picture {
-        POSTER
-    } else {
-        SERIE_POSTER
-    };
-    let weak_app = Rc::downgrade(app);
-    let page = Rc::downgrade(page);
-    artwork::fetch(app, picture, Decode::cover(app, size), load.clone(), move |fetched| {
-        let (Some(app), Some(page)) = (weak_app.upgrade(), page.upgrade()) else {
-            return;
-        };
-        let changed = {
-            let mut state = page.state.borrow_mut();
-            state.posters.finish(picture, &load, fetched) && state.posters.get(picture).is_some()
-        };
-        if changed {
-            render(&app, &page);
-        }
-    });
 }
 
 impl View for PersonPage {

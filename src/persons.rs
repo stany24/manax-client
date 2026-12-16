@@ -1,10 +1,8 @@
 //! The persons page: every person with their poster, and the person roles.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::rc::Rc;
 
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonCreateDto;
@@ -12,7 +10,7 @@ use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto, Person
 use slint::{ComponentHandle, Model, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Fetched, Picture, Slots};
+use crate::artwork::{self, Decode, Picture, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
@@ -71,12 +69,9 @@ impl PersonsState {
         self.rows.set_vec(rows);
     }
 
-    fn set_poster(&mut self, id: i64, load: &Arc<AtomicBool>, fetched: Fetched<slint::Image>) {
-        let picture = Picture::PersonPoster(id);
-        // Closed or changed meanwhile.
-        if !self.posters.finish(picture, load, fetched) {
-            return;
-        }
+    /// Gives the card of the person the poster that arrived.
+    fn set_poster(&mut self, picture: Picture) {
+        let Picture::PersonPoster(id) = picture else { return };
         let (Some(image), Some(&position)) = (self.posters.get(picture).cloned(), self.positions.get(&id)) else {
             return;
         };
@@ -285,19 +280,17 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     cards.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     state.show(cards);
 
-    let loads: Vec<_> = persons
-        .iter()
-        .filter_map(|person| Some((person.id, state.posters.ask(Picture::PersonPoster(person.id))?)))
-        .collect();
     drop(state);
-    for (id, load) in loads {
-        let page: Weak<PersonsPage> = Rc::downgrade(page);
-        let picture = Picture::PersonPoster(id);
-        artwork::fetch(app, picture, Decode::cover(app, POSTER), load.clone(), move |fetched| {
-            if let Some(page) = page.upgrade() {
-                page.state.borrow_mut().set_poster(id, &load, fetched);
-            }
-        });
+    for person in &persons {
+        artwork::want(
+            app,
+            page,
+            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
+            Picture::PersonPoster(person.id),
+            Decode::cover(app, POSTER),
+            |_, image| image,
+            |_, page, picture| page.state.borrow_mut().set_poster(picture),
+        );
     }
 }
 

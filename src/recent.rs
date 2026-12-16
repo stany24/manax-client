@@ -1,12 +1,10 @@
 //! The recent tab: the series added last, one at a time over their banner, then the ones the
 //! user is reading and the ones that got a chapter last, with the number of their chapters left to read.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::rc::Rc;
 use std::time::Duration;
 
 use manax_library::dto::chapter::ChapterDto;
@@ -281,11 +279,27 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
                 .filter(|_| banners)
                 .map(|serie| Picture::Banner(serie.id)),
         )
-        .filter_map(|picture| Some((picture, state.pictures.ask(picture)?)))
         .collect();
     drop(state);
-    for (picture, load) in loads {
-        load_image(app, Rc::downgrade(recent), picture, load);
+    for picture in loads {
+        // Posters at the size of the featured one; a banner as wide as the window, already in physical pixels.
+        let window = app.window();
+        let window = window.window();
+        let decode = if let Picture::Banner(_) = picture {
+            Decode::Width(window.size().width)
+        } else {
+            let width = (poster_width(app) * window.scale_factor()).round() as u32;
+            Decode::Cover(width, width * 3 / 2)
+        };
+        artwork::want(
+            app,
+            recent,
+            |recent| RefMut::map(recent.state.borrow_mut(), |state| &mut state.pictures),
+            picture,
+            decode,
+            |_, image| image,
+            |app, recent, _| render(app, recent),
+        );
     }
 }
 
@@ -381,31 +395,6 @@ fn continue_cards(state: &RecentState, continuing: &[(Rc<SerieDto>, &ContinueRea
 /// Wide enough for the featured poster and for a serie preview.
 fn poster_width(app: &App) -> f32 {
     POSTER_WIDTH.max(app.window().global::<CardMetrics>().get_max_width())
-}
-
-/// Fetches a poster at the size of the featured one, or a banner as wide as the window.
-fn load_image(app: &Rc<App>, recent: Weak<Recent>, picture: Picture, load: Arc<AtomicBool>) {
-    let window = app.window();
-    let decode = if let Picture::Banner(_) = picture {
-        // Already in physical pixels.
-        Decode::Width(window.window().size().width)
-    } else {
-        let width = (poster_width(app) * window.window().scale_factor()).round() as u32;
-        Decode::Cover(width, width * 3 / 2)
-    };
-    let weak = Rc::downgrade(app);
-    artwork::fetch(app, picture, decode, load.clone(), move |fetched| {
-        let (Some(app), Some(recent)) = (weak.upgrade(), recent.upgrade()) else {
-            return;
-        };
-        let changed = {
-            let mut state = recent.state.borrow_mut();
-            state.pictures.finish(picture, &load, fetched) && state.pictures.get(picture).is_some()
-        };
-        if changed {
-            render(&app, &recent);
-        }
-    });
 }
 
 /// Follows the store: the series and what their cards show, and what changes the series in progress.
