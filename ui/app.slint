@@ -247,6 +247,14 @@ export component AppWindow inherits Window {
     callback reader-previous();
     callback reader-next();
     callback reader-viewport-changed(length, length, length);
+    in property <bool> reader-paged;
+    in property <bool> reader-right-to-left;
+    in property <int> reader-page;
+    in property <int> reader-serie-mode;
+    in property <int> reader-default-mode;
+    callback reader-turn(bool);
+    callback reader-serie-mode-picked(int);
+    callback reader-default-mode-picked(int);
 
     out property <int> series-columns: browse.columns;
     out property <int> persons-columns: persons.columns;
@@ -356,6 +364,20 @@ export component AppWindow inherits Window {
                 has-previous: root.reader-has-previous;
                 has-next: root.reader-has-next;
                 viewport-y <=> root.reader-viewport-y;
+                paged: root.reader-paged;
+                right-to-left: root.reader-right-to-left;
+                page: root.reader-page;
+                serie-mode: root.reader-serie-mode;
+                default-mode: root.reader-default-mode;
+                turn(forward) => {
+                    root.reader-turn(forward);
+                }
+                serie-mode-picked(index) => {
+                    root.reader-serie-mode-picked(index);
+                }
+                default-mode-picked(index) => {
+                    root.reader-default-mode-picked(index);
+                }
                 back => {
                     root.reader-back();
                 }

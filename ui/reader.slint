@@ -1,10 +1,11 @@
 import { ScrollView } from "std-widgets.slint";
 import { PageSlot } from "types.slint";
 import { Texts } from "texts.slint";
-import { InkButton, InkMuted, InkText } from "ink.slint";
+import { InkButton, InkComboBox, InkMuted, InkText } from "ink.slint";
 import { Theme } from "theme.slint";
 
-/// The continuous (vertical) reader. Every page has its final place from the start; the images come in later.
+/// The reader: a long strip, or one page at a time when `paged`. Every page has its final place from the start; the
+/// images come in later.
 export component ReaderView inherits Rectangle {
     in property <[PageSlot]> pages;
     in property <length> content-height;
@@ -18,15 +19,40 @@ export component ReaderView inherits Rectangle {
     in property <bool> has-previous;
     in property <bool> has-next;
     in-out property <length> viewport-y <=> scroll.content-y;
+    in property <bool> paged;
+    in property <bool> right-to-left;
+    // The page shown when paged.
+    in property <int> page;
+    // 0 follows the default; then the modes, in the order of `default-mode`.
+    in property <int> serie-mode;
+    in property <int> default-mode;
     // The room the pages are shown in.
-    out property <length> view-width: scroll.visible-width;
-    out property <length> view-height: scroll.visible-height;
+    out property <length> view-width: root.paged ? area.width : scroll.visible-width;
+    out property <length> view-height: root.paged ? area.height : scroll.visible-height;
+    property <bool> modes-open;
+    // Wheel distance not yet turned into a page.
+    property <length> wheel;
     callback back();
     callback previous-chapter();
     callback next-chapter();
     callback viewport-changed(length, length, length);
+    // In the paged modes: forward or back.
+    callback turn(bool);
+    callback serie-mode-picked(int);
+    callback default-mode-picked(int);
 
     background: Theme.colors.background;
+
+    changed view-width => {
+        if root.paged {
+            root.viewport-changed(0px, root.view-width, root.view-height);
+        }
+    }
+    changed view-height => {
+        if root.paged {
+            root.viewport-changed(0px, root.view-width, root.view-height);
+        }
+    }
 
     function scroll-by(distance: length) {
         scroll.content-y = min(0px, max(scroll.visible-height - root.content-height, scroll.content-y - distance));
@@ -38,6 +64,25 @@ export component ReaderView inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if root.paged {
+                if event.text == Key.PageDown || event.text == " " || event.text == Key.DownArrow {
+                    root.turn(true);
+                    return accept;
+                }
+                if event.text == Key.PageUp || event.text == Key.UpArrow {
+                    root.turn(false);
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    root.turn(!root.right-to-left);
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    root.turn(root.right-to-left);
+                    return accept;
+                }
+                return reject;
+            }
             if event.text == Key.PageDown || event.text == " " {
                 root.scroll-by(scroll.visible-height * 0.9);
                 return accept;
@@ -96,6 +141,14 @@ export component ReaderView inherits Rectangle {
                     }
 
                     InkButton {
+                        text: @tr("Reading mode");
+                        clicked => {
+                            root.modes-open = !root.modes-open;
+                            keys.focus();
+                        }
+                    }
+
+                    InkButton {
                         text: @tr("Previous");
                         enabled: root.has-previous;
                         clicked => {
@@ -113,29 +166,131 @@ export component ReaderView inherits Rectangle {
                 }
             }
 
-            scroll := ScrollView {
-                content-width: self.visible-width;
-                content-height: root.content-height;
-                changed content-y => {
-                    root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
-                }
-                changed visible-width => {
-                    root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
-                }
-                changed visible-height => {
-                    root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+            area := Rectangle {
+                clip: true;
+
+                scroll := ScrollView {
+                    width: 100%;
+                    height: 100%;
+                    visible: !root.paged;
+                    content-width: self.visible-width;
+                    content-height: root.content-height;
+                    changed content-y => {
+                        if !root.paged {
+                            root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+                        }
+                    }
+                    changed visible-width => {
+                        if !root.paged {
+                            root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+                        }
+                    }
+                    changed visible-height => {
+                        if !root.paged {
+                            root.viewport-changed(-self.content-y, self.visible-width, self.visible-height);
+                        }
+                    }
+
+                    for page in root.pages: Rectangle {
+                        x: page.x;
+                        y: page.y;
+                        width: page.width;
+                        height: page.height;
+                        background: Theme.colors.surface;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: page.image;
+                        }
+                    }
                 }
 
-                for page in root.pages: Rectangle {
-                    x: page.x;
-                    y: page.y;
-                    width: page.width;
-                    height: page.height;
+                if root.paged && root.page < root.pages.length: Rectangle {
+                    x: root.pages[root.page].x;
+                    y: root.pages[root.page].y;
+                    width: root.pages[root.page].width;
+                    height: root.pages[root.page].height;
                     background: Theme.colors.surface;
                     Image {
                         width: parent.width;
                         height: parent.height;
-                        source: page.image;
+                        source: root.pages[root.page].image;
+                    }
+                }
+
+                // The halves of the screen turn the page, mirrored from right to left.
+                if root.paged: TouchArea {
+                    clicked => {
+                        keys.focus();
+                        root.turn((self.mouse-x < self.width / 2) == root.right-to-left);
+                    }
+                    scroll-event(event) => {
+                        root.wheel += event.delta-y;
+                        if root.wheel <= -40px || root.wheel >= 40px {
+                            root.turn(root.wheel < 0px);
+                            root.wheel = 0px;
+                        }
+                        accept
+                    }
+                }
+
+                if root.modes-open: Rectangle {
+                    x: parent.width - self.width - Theme.spacing;
+                    y: Theme.spacing;
+                    width: 280px;
+                    height: modes.preferred-height;
+                    border-radius: Theme.radius-large;
+                    border-width: 1px;
+                    border-color: Theme.colors.border;
+                    background: Theme.colors.surface;
+
+                    // Keeps clicks between the choices from turning the page.
+                    TouchArea { }
+
+                    modes := VerticalLayout {
+                        padding: 16px;
+                        spacing: Theme.spacing;
+
+                        InkMuted {
+                            text: @tr("This series");
+                        }
+
+                        InkComboBox {
+                            label: @tr("This series");
+                            model: [
+                                @tr("Default"),
+                                @tr("Auto"),
+                                @tr("Paged, left to right"),
+                                @tr("Paged, right to left"),
+                                @tr("Paged, vertical"),
+                                @tr("Long strip"),
+                                @tr("Long strip with gaps"),
+                            ];
+                            current-index: root.serie-mode;
+                            selected => {
+                                root.serie-mode-picked(self.current-index);
+                            }
+                        }
+
+                        InkMuted {
+                            text: @tr("Default for all series");
+                        }
+
+                        InkComboBox {
+                            label: @tr("Default for all series");
+                            model: [
+                                @tr("Auto"),
+                                @tr("Paged, left to right"),
+                                @tr("Paged, right to left"),
+                                @tr("Paged, vertical"),
+                                @tr("Long strip"),
+                                @tr("Long strip with gaps"),
+                            ];
+                            current-index: root.default-mode;
+                            selected => {
+                                root.default-mode-picked(self.current-index);
+                            }
+                        }
                     }
                 }
             }
