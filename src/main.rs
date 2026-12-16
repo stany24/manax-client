@@ -39,6 +39,7 @@ mod popup;
 mod prepare;
 mod ranks;
 mod reader;
+mod reader_settings;
 mod reading_history;
 mod recent;
 mod replace;

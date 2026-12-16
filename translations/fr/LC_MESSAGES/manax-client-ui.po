@@ -2226,3 +2226,33 @@ msgstr "Toutes les séries quittent votre historique. Vos lectures et votre temp
 
 msgid "Nothing read yet."
 msgstr "Rien lu pour l’instant."
+
+msgid "Reading mode"
+msgstr "Mode de lecture"
+
+msgid "This series"
+msgstr "Cette série"
+
+msgid "Default for all series"
+msgstr "Par défaut pour toutes les séries"
+
+msgid "Default"
+msgstr "Par défaut"
+
+msgid "Auto"
+msgstr "Automatique"
+
+msgid "Paged, left to right"
+msgstr "Pages, de gauche à droite"
+
+msgid "Paged, right to left"
+msgstr "Pages, de droite à gauche"
+
+msgid "Paged, vertical"
+msgstr "Pages, verticalement"
+
+msgid "Long strip"
+msgstr "Bande continue"
+
+msgid "Long strip with gaps"
+msgstr "Bande continue avec espaces"

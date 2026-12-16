@@ -1,4 +1,4 @@
-//! The continuous reader. A chapter is laid out from its page sizes before any image loads, so nothing moves while
+//! The reader, a long strip or one page at a time ([`ReadingMode`]). A chapter is laid out from its page sizes before any image loads, so nothing moves while
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
 //! the width they are shown at, and released once far from the screen. A chapter opens at the page it was left at,
 //! and how far the reader got is saved once they moved, with the time spent reading ([`ReadingTime`]).
@@ -18,9 +18,10 @@ use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{App, bind};
 use crate::images::{DecodeError, Pixels, decode_to_width};
+use crate::reader_settings::{self, ReadingMode};
 use crate::runtime::{background, compute, page_permits};
 use crate::store::Change;
-use crate::ui_int::to_ui;
+use crate::ui_int::{to_ui, ui_index};
 use crate::{AppWindow, PageSlot};
 
 /// Pages loaded ahead of and behind the ones on screen.
@@ -34,6 +35,8 @@ const BYTES_AHEAD: usize = 30;
 const BYTES_BEHIND: usize = 15;
 /// Height over width of a page whose size the server could not read.
 const UNKNOWN_RATIO: f32 = 1.5;
+/// Between two pages of the long strip with gaps.
+const PAGE_GAP: f32 = 24.0;
 /// How long the reader stays still before the place is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(1500);
 /// How long without input before the reader is no longer counted as reading.
@@ -87,6 +90,8 @@ struct Slot {
     y: f32,
     width: f32,
     height: f32,
+    /// Paged: how far down its screen the page is, to be centered.
+    inset: f32,
 }
 
 struct Decoded {
@@ -167,6 +172,11 @@ struct ReaderState {
     width: f32,
     height: f32,
     current: usize,
+    /// How the chapter is laid out: never auto. In the paged modes each page has a screen of its own, one below
+    /// the other, and `offset` is that of the screen shown.
+    mode: ReadingMode,
+    /// The chapter was entered by turning back from the one after it: it opens at its last page.
+    from_end: bool,
     decoded: HashMap<usize, Decoded>,
     in_flight: HashSet<usize>,
     failed: HashSet<usize>,
@@ -196,6 +206,8 @@ impl Default for ReaderState {
             width: 0.0,
             height: 0.0,
             current: 0,
+            mode: ReadingMode::LongStrip,
+            from_end: false,
             decoded: HashMap::new(),
             in_flight: HashSet::new(),
             failed: HashSet::new(),
@@ -231,35 +243,103 @@ impl ReaderState {
         self.content_height = 0.0;
         self.offset = 0.0;
         self.current = 0;
+        self.from_end = false;
         self.failed.clear();
         self.model.set_vec(Vec::new());
         self.generation
     }
 
-    /// Pages are shrunk to the width of the reader, never enlarged, and centered.
+    /// Pages are shrunk to the width of the reader, and in the paged modes to its height too, never enlarged, and
+    /// centered.
     fn layout(&mut self) {
+        let paged = self.mode.is_paged();
+        let gap = if self.mode == ReadingMode::LongStripGaps {
+            PAGE_GAP
+        } else {
+            0.0
+        };
+        // Never zero, so each page keeps a screen of its own.
+        let screen = self.height.max(1.0);
         let mut y = 0.0;
         self.slots = self
             .sizes
             .iter()
             .map(|size| {
-                let (width, height) = if size.width == 0 || size.height == 0 {
+                let (mut width, mut height) = if size.width == 0 || size.height == 0 {
                     (self.width, self.width * UNKNOWN_RATIO)
                 } else {
                     let width = (size.width as f32).min(self.width);
                     (width, size.height as f32 * width / size.width as f32)
                 };
+                if paged && height > screen {
+                    width *= screen / height;
+                    height = screen;
+                }
                 let slot = Slot {
                     x: ((self.width - width) / 2.0).max(0.0),
                     y,
                     width,
                     height,
+                    inset: if paged { (screen - height) / 2.0 } else { 0.0 },
                 };
-                y += height;
+                y += if paged { screen } else { height + gap };
                 slot
             })
             .collect();
-        self.content_height = y;
+        self.content_height = (y - gap).max(0.0);
+    }
+
+    /// How far down the current page the top of the long strip is, from 0 to 1.
+    fn within_page(&self) -> f32 {
+        match self.slots.get(self.current) {
+            Some(slot) if !self.mode.is_paged() && slot.height > 0.0 => {
+                ((self.offset - slot.y) / slot.height).clamp(0.0, 1.0)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Lays the chapter out again, keeping the current page where it was.
+    fn relayout(&mut self, within: f32) {
+        self.layout();
+        let Some(slot) = self.slots.get(self.current) else {
+            return;
+        };
+        self.offset = if self.mode.is_paged() {
+            slot.y
+        } else {
+            (slot.y + within * slot.height).min((self.content_height - self.height).max(0.0))
+        };
+    }
+
+    fn set_mode(&mut self, mode: ReadingMode) {
+        if mode != self.mode {
+            let within = self.within_page();
+            self.mode = mode;
+            self.relayout(within);
+        }
+    }
+
+    /// Goes one page on or back, if the chapter has one there.
+    fn turn(&mut self, forward: bool) -> Turn {
+        if !self.loaded || self.slots.is_empty() {
+            return Turn::Nothing;
+        }
+        let target = if forward {
+            Some(self.current + 1).filter(|&page| page < self.slots.len())
+        } else {
+            self.current.checked_sub(1)
+        };
+        match target {
+            Some(page) => {
+                self.current = page;
+                self.offset = self.slots[page].y;
+                self.moved = true;
+                Turn::Page
+            }
+            None if forward => Turn::NextChapter,
+            None => Turn::PreviousChapter,
+        }
     }
 
     /// Lays the chapter out and goes to the page where the reader left it: `read` is the page of its read.
@@ -270,9 +350,19 @@ impl ReaderState {
         if self.slots.is_empty() {
             return;
         }
-        let start = start_page(read, number_of_pages).min(self.slots.len() - 1);
-        self.offset = self.slots[start].y.min((self.content_height - self.height).max(0.0));
-        self.update_current();
+        let last = self.slots.len() - 1;
+        let start = if self.from_end {
+            last
+        } else {
+            start_page(read, number_of_pages).min(last)
+        };
+        if self.mode.is_paged() {
+            self.current = start;
+            self.offset = self.slots[start].y;
+        } else {
+            self.offset = self.slots[start].y.min((self.content_height - self.height).max(0.0));
+            self.update_current();
+        }
     }
 
     /// Whether a new viewport is the reader scrolling, rather than a navigation or a change of layout.
@@ -305,7 +395,7 @@ impl ReaderState {
         let slot = self.slots[index];
         PageSlot {
             x: slot.x,
-            y: slot.y,
+            y: if self.mode.is_paged() { slot.inset } else { slot.y },
             width: slot.width,
             height: slot.height,
             image: self.decoded.get(&index).map(|d| d.image.clone()).unwrap_or_default(),
@@ -365,6 +455,15 @@ impl ReaderState {
     }
 }
 
+/// What turning a page came to.
+#[derive(Debug, PartialEq, Eq)]
+enum Turn {
+    Page,
+    NextChapter,
+    PreviousChapter,
+    Nothing,
+}
+
 /// Where a chapter opens: an unread or finished one starts over.
 fn start_page(read: Option<u32>, number_of_pages: u32) -> usize {
     match read {
@@ -389,29 +488,149 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     window.on_reader_previous(bind!(app, |app| {
-        let Some(page) = app.current_reader() else { return };
-        let index = page.state.borrow().chapter_index;
-        if index > 0 {
-            save_progress(&app, &page, true);
-            load_chapter(&app, &page, index - 1);
+        if let Some(page) = app.current_reader() {
+            previous_chapter(&app, &page, false);
         }
     }));
 
     window.on_reader_next(bind!(app, |app| {
-        let Some(page) = app.current_reader() else { return };
-        let index = page.state.borrow().chapter_index + 1;
-        if index < page.chapters.len() {
-            {
-                // Moving on from the last page finishes the chapter, even one too short to be scrolled.
-                let mut state = page.state.borrow_mut();
-                if state.current + 1 == state.slots.len() {
-                    state.moved = true;
-                }
-            }
-            save_progress(&app, &page, true);
-            load_chapter(&app, &page, index);
+        if let Some(page) = app.current_reader() {
+            next_chapter(&app, &page);
         }
     }));
+
+    window.on_reader_turn(bind!(app, |app, forward| {
+        if let Some(page) = app.current_reader() {
+            turn(&app, &page, forward);
+        }
+    }));
+
+    // Index 0 follows the default, the modes come after it.
+    window.on_reader_serie_mode_picked(bind!(app, |app, index| {
+        let Some(page) = app.current_reader() else { return };
+        let mode = ui_index(index - 1).and_then(|index| ReadingMode::ALL.get(index).copied());
+        pick_mode(&app, &page, |settings, server| {
+            settings.set_serie_mode(server, page.serie_id, mode)
+        });
+    }));
+
+    window.on_reader_default_mode_picked(bind!(app, |app, index| {
+        let Some(page) = app.current_reader() else { return };
+        let Some(mode) = ui_index(index).and_then(|index| ReadingMode::ALL.get(index).copied()) else {
+            return;
+        };
+        pick_mode(&app, &page, |settings, _| settings.default_mode = mode);
+    }));
+}
+
+fn previous_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, at_end: bool) {
+    let index = page.state.borrow().chapter_index;
+    if index > 0 {
+        save_progress(app, page, true);
+        load_chapter(app, page, index - 1, at_end);
+    }
+}
+
+fn next_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let index = page.state.borrow().chapter_index + 1;
+    if index >= page.chapters.len() {
+        return;
+    }
+    {
+        // Moving on from the last page finishes the chapter, even one too short to be scrolled. Not one only seen
+        // by turning back into it.
+        let mut state = page.state.borrow_mut();
+        if state.current + 1 == state.slots.len() && !state.from_end {
+            state.moved = true;
+        }
+    }
+    save_progress(app, page, true);
+    load_chapter(app, page, index, false);
+}
+
+/// Turns a page of the paged modes, going on to the next or previous chapter at the ends.
+fn turn(app: &Rc<App>, page: &Rc<ReaderPage>, forward: bool) {
+    let turned = page.state.borrow_mut().turn(forward);
+    match turned {
+        Turn::Page => {
+            let position = {
+                let state = page.state.borrow();
+                present(app, &state);
+                state.position_text()
+            };
+            set_position(app, page, position);
+            save_later(app, page);
+            schedule(app, page);
+        }
+        Turn::NextChapter => next_chapter(app, page),
+        Turn::PreviousChapter => previous_chapter(app, page, true),
+        Turn::Nothing => {}
+    }
+}
+
+/// The mode chosen for the serie on the server signed in to.
+fn chosen_mode(app: &App, serie_id: i64) -> ReadingMode {
+    let server = app.api().map(|api| api.authority()).unwrap_or_default();
+    reader_settings::load(&reader_settings::file()).mode_of(&server, serie_id)
+}
+
+/// Saves a choice of mode and shows the chapter in it.
+fn pick_mode(app: &Rc<App>, page: &Rc<ReaderPage>, pick: impl FnOnce(&mut reader_settings::ReaderSettings, &str)) {
+    let Some(api) = app.api() else { return };
+    let file = reader_settings::file();
+    let mut settings = reader_settings::load(&file);
+    pick(&mut settings, &api.authority());
+    reader_settings::save(&file, &settings);
+    show_modes(app, page.serie_id);
+    apply_mode(app, page);
+}
+
+/// Sets the pickers to what is saved.
+fn show_modes(app: &App, serie_id: i64) {
+    let Some(api) = app.api() else { return };
+    let settings = reader_settings::load(&reader_settings::file());
+    let serie = settings
+        .serie_mode(&api.authority(), serie_id)
+        .map_or(0, |mode| mode.index() + 1);
+    let window = app.window();
+    window.set_reader_serie_mode(to_ui(serie));
+    window.set_reader_default_mode(to_ui(settings.default_mode.index()));
+}
+
+/// Hands the layout and the place to the view.
+fn present(app: &App, state: &ReaderState) {
+    let window = app.window();
+    let paged = state.mode.is_paged();
+    window.set_reader_paged(paged);
+    window.set_reader_right_to_left(state.mode == ReadingMode::PagedRightToLeft);
+    window.set_reader_page(to_ui(state.current));
+    // The strip is hidden in the paged modes, where only the current page is drawn.
+    window.set_reader_content_height(if paged { 0.0 } else { state.content_height });
+    if !paged {
+        window.set_reader_viewport_y(-state.offset);
+    }
+}
+
+/// Shows a chapter already laid out in the mode now chosen, at the same page.
+fn apply_mode(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let chosen = chosen_mode(app, page.serie_id);
+    let window = app.window();
+    {
+        let mut state = page.state.borrow_mut();
+        let mode = chosen.resolve(&state.sizes);
+        // The same mode: a resize meanwhile is left to `viewport_changed`.
+        if !state.loaded || mode == state.mode {
+            return;
+        }
+        // The strip leaves room for its scroll bar, so the width goes with the mode.
+        window.set_reader_paged(mode.is_paged());
+        state.width = window.get_reader_view_width();
+        state.height = window.get_reader_view_height();
+        state.set_mode(mode);
+        state.push_layout();
+        present(app, &state);
+    }
+    schedule(app, page);
 }
 
 /// The user did something: they are still reading.
@@ -424,20 +643,21 @@ pub fn input(app: &App) {
 /// Binds the page to the reader view at the place it was left, and resumes loading the pages around it.
 pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
     let window = app.window();
-    let (loaded, index) = {
+    let (loaded, index, from_end) = {
         let mut state = page.state.borrow_mut();
         state.suspended = false;
         window.set_reader_pages(ModelRc::from(state.model.clone()));
-        window.set_reader_content_height(state.content_height);
-        window.set_reader_viewport_y(-state.offset);
+        present(app, &state);
         if state.loaded {
             state.reading.start(Instant::now());
         }
-        (state.loaded, state.chapter_index)
+        (state.loaded, state.chapter_index, state.from_end)
     };
+    show_modes(app, page.serie_id);
     if loaded {
         show_chapter(app, page);
-        // The window may have been resized meanwhile.
+        // The mode may have been changed and the window resized meanwhile.
+        apply_mode(app, page);
         let offset = page.state.borrow().offset;
         viewport_changed(
             app,
@@ -447,7 +667,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
             window.get_reader_view_height(),
         );
     } else {
-        load_chapter(app, page, index);
+        load_chapter(app, page, index, from_end);
     }
 }
 
@@ -498,8 +718,8 @@ fn set_status(app: &Rc<App>, page: &Rc<ReaderPage>, status: String) {
     page.state.borrow_mut().status = status;
 }
 
-/// Opens the chapter at `index` of the serie's chapters, from its top.
-fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
+/// Opens the chapter at `index` of the serie's chapters, at its last page if `at_end`.
+fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize, at_end: bool) {
     let Some(api) = app.api() else { return };
     let Some(chapter_id) = page.chapters.get(index).map(|chapter| chapter.id) else {
         return;
@@ -510,6 +730,7 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
         let generation = state.reset();
         state.chapter_index = index;
         state.chapter_id = chapter_id;
+        state.from_end = at_end;
         state.position = String::new();
         state.status = "Loading".into();
         generation
@@ -564,6 +785,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
     if !app.store().reads_settled(page.serie_id) {
         return;
     }
+    let chosen = chosen_mode(app, page.serie_id);
     let window = app.window();
     let position = {
         let mut state = page.state.borrow_mut();
@@ -573,6 +795,11 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
         let Some(chapter) = page.chapters.get(state.chapter_index) else {
             return;
         };
+        state.mode = chosen.resolve(&state.sizes);
+        if is_current(app, page) {
+            // The view's size goes with the mode.
+            window.set_reader_paged(state.mode.is_paged());
+        }
         state.width = window.get_reader_view_width();
         state.height = window.get_reader_view_height();
         let read = app.store().read(chapter.id).map(|read| read.page);
@@ -580,8 +807,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
         state.push_layout();
         if is_current(app, page) {
             state.reading.start(Instant::now());
-            window.set_reader_content_height(state.content_height);
-            window.set_reader_viewport_y(-state.offset);
+            present(app, &state);
         }
         state.position_text()
     };
@@ -632,36 +858,41 @@ fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>, leaving: bool) {
     });
 }
 
+/// The view was scrolled or resized; `offset` means nothing in the paged modes, which do not scroll.
 fn viewport_changed(app: &Rc<App>, page: &Rc<ReaderPage>, offset: f32, width: f32, height: f32) {
     let window = app.window();
     let (position, moved) = {
         let mut state = page.state.borrow_mut();
-        if state.scrolled_by_user(offset, width, height) {
-            state.moved = true;
-        }
-        state.offset = offset;
-        state.height = height;
-        if (width - state.width).abs() >= 0.5 {
-            state.width = width;
-            if !state.slots.is_empty() {
-                // Keeps the page on top where it was, as the heights above it change.
-                let anchor = state.slots[state.current];
-                let within = if anchor.height > 0.0 {
-                    ((offset - anchor.y) / anchor.height).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                let current = state.current;
-                state.layout();
-                state.push_layout();
-                window.set_reader_content_height(state.content_height);
-                let slot = state.slots[current];
-                let offset = (slot.y + within * slot.height).min((state.content_height - height).max(0.0));
-                state.offset = offset;
-                window.set_reader_viewport_y(-offset);
+        let resized_width = (width - state.width).abs() >= 0.5;
+        if state.mode.is_paged() {
+            if resized_width || (height - state.height).abs() >= 0.5 {
+                state.width = width;
+                state.height = height;
+                if !state.slots.is_empty() {
+                    state.relayout(0.0);
+                    state.push_layout();
+                    present(app, &state);
+                }
             }
+        } else {
+            if state.scrolled_by_user(offset, width, height) {
+                state.moved = true;
+            }
+            state.offset = offset;
+            state.height = height;
+            if resized_width {
+                // Keeps the page on top where it was, as the heights above it change.
+                let within = state.within_page();
+                state.width = width;
+                if !state.slots.is_empty() {
+                    state.relayout(within);
+                    state.push_layout();
+                    window.set_reader_content_height(state.content_height);
+                    window.set_reader_viewport_y(-state.offset);
+                }
+            }
+            state.update_current();
         }
-        state.update_current();
         (state.position_text(), state.moved)
     };
     if page.state.borrow().loaded {
@@ -833,6 +1064,58 @@ mod tests {
         state.moved |= state.scrolled_by_user(offset, state.width, state.height);
         state.offset = offset;
         state.update_current();
+    }
+
+    #[test]
+    fn a_change_of_mode_keeps_the_place() {
+        use ReadingMode::{LongStrip, LongStripGaps, PagedRightToLeft};
+        let mut state = opened(Some(3));
+        scroll(&mut state, 3500.0);
+        state.set_mode(LongStripGaps);
+        // Halfway down the fourth page still, three gaps further.
+        assert_eq!((state.current, state.offset), (3, 3500.0 + 3.0 * PAGE_GAP));
+        state.set_mode(PagedRightToLeft);
+        assert_eq!((state.current, state.offset), (3, 3.0 * 800.0));
+        assert_eq!(state.visible(), 3..4);
+        state.set_mode(LongStrip);
+        assert_eq!((state.current, state.offset), (3, 3000.0));
+    }
+
+    #[test]
+    fn a_paged_page_fits_the_screen() {
+        let mut state = opened(None);
+        state.set_mode(ReadingMode::PagedLeftToRight);
+        let slot = state.page_slot(1);
+        assert_eq!((slot.x, slot.y, slot.width, slot.height), (50.0, 0.0, 400.0, 800.0));
+        // A short one is centered.
+        state.height = 1200.0;
+        state.relayout(0.0);
+        assert_eq!(state.page_slot(1).y, 100.0);
+    }
+
+    #[test]
+    fn pages_turn_up_to_the_ends_of_the_chapter() {
+        let mut state = opened(Some(8));
+        state.set_mode(ReadingMode::PagedLeftToRight);
+        assert_eq!(state.turn(true), Turn::Page);
+        assert_eq!(state.take_progress(false, Instant::now()), Some((9, 0)));
+        assert_eq!(state.turn(true), Turn::NextChapter);
+        assert_eq!(state.turn(false), Turn::Page);
+        assert_eq!(state.current, 8);
+        state.current = 0;
+        assert_eq!(state.turn(false), Turn::PreviousChapter);
+    }
+
+    #[test]
+    fn a_chapter_turned_back_into_opens_at_its_last_page() {
+        for mode in [ReadingMode::PagedRightToLeft, ReadingMode::LongStrip] {
+            let mut state = opened(None);
+            state.from_end = true;
+            state.mode = mode;
+            state.open_at(Some(3), 10);
+            assert_eq!(state.current, 9);
+            assert_eq!(state.take_progress(true, Instant::now()), None);
+        }
     }
 
     #[test]
