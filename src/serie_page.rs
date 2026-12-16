@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::action::Action;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
@@ -539,12 +540,12 @@ fn set_permissions(app: &Rc<App>, data: &SerieData) {
     let store = app.store();
     let can_read = store.can(Permission::ReadChapterRead);
     data.set_can_read_reads(can_read);
-    data.set_can_write_reads(can_read && store.can(Permission::WriteChapterRead));
-    // The file is downloaded first, which needs the second.
+    data.set_can_write_reads(store.allows_action(Action::WriteReads));
     data.set_can_report(report::allowed(app));
     data.set_can_rank(ranks_allowed(app) && store.allows(Permission::SetMyRank));
     data.set_can_categories(store.allows(Permission::ReadMyCategories) && store.allows(Permission::WriteMyCategories));
-    data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
+    // The file is downloaded first, which needs `ReadChapters`.
+    data.set_can_replace(store.allows_action(Action::ReplaceChapter));
 }
 
 /// The "Continue" button and the chapter count.

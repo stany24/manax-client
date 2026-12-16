@@ -7,9 +7,8 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
-use manax_library::dto::feature::FeatureType;
+use manax_library::dto::action::Action;
 use manax_library::dto::issue::{IssueChapterReportedCreateDto, IssueReportedTypeDto, IssueSerieReportedCreateDto};
-use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::App;
@@ -20,10 +19,7 @@ use crate::{PopupData, PopupKind, notices};
 
 /// Whether the user may report issues: the problems are listed with `ReadAllIssues`.
 pub fn allowed(app: &App) -> bool {
-    let store = app.store();
-    store.feature(FeatureType::ReportedIssues)
-        && store.can(Permission::WriteIssues)
-        && store.can(Permission::ReadAllIssues)
+    app.store().allows_action(Action::ReportIssue)
 }
 
 /// What the open report popup offers.

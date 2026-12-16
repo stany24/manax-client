@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ManaxApi;
+use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
-use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
 
@@ -49,7 +49,7 @@ struct State {
 
 /// Who may start a migration: it creates series and uploads chapters.
 pub fn allowed(app: &App) -> bool {
-    app.store().can(Permission::WriteSeries) && app.store().can(Permission::UploadChapter)
+    app.store().allows_action(Action::Migrate)
 }
 
 /// Warns that the authors are left out while the `Persons` feature is off.

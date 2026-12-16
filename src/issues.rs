@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use manax_library::dto::action::Action;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::issue::{IssueChapterAutomaticType, IssueSerieAutomaticType};
@@ -233,7 +234,7 @@ fn open_chapter(app: &Rc<App>, chapter_id: i64) {
     let Some(chapter) = store.issue_chapter(chapter_id) else {
         return;
     };
-    if store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters) {
+    if store.allows_action(Action::ReplaceChapter) {
         replace::open(app, &chapter);
     } else {
         open_serie(app, chapter.serie_id);
