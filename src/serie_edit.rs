@@ -7,7 +7,6 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
-use manax_library::dto::age_rating::AgeRatingDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::serie::{
@@ -22,6 +21,7 @@ use crate::browse::full_name;
 use crate::popup::{self, Form, Popup};
 use crate::prepare;
 use crate::runtime::background;
+use crate::store::{Change, Stage};
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AgeOption, AppWindow, InverseRow, Pick, PickGroup, PopupData, PopupKind, SerieEditData, TitleRow, VolumeEditRow,
@@ -224,34 +224,27 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
     }
     let Some(api) = app.api() else { return };
     let wants_volumes = store.allows(Permission::WriteVolumes) && store.allows(Permission::ReadVolumes);
-    let wants_ratings = store.allows(Permission::ReadAgeRatings);
     app.serie_edit.opening.set(true);
     let app = app.clone();
     App::spawn(async move {
-        let (volumes, ratings) = background(async move {
-            let volumes = match wants_volumes {
+        let volumes = background(async move {
+            match wants_volumes {
                 true => Some(api.serie_volumes(serie_id).await),
                 false => None,
-            };
-            let ratings = match wants_ratings {
-                true => Some(api.age_ratings().await),
-                false => None,
-            };
-            (volumes, ratings)
+            }
         })
         .await;
         app.serie_edit.opening.set(false);
         // What could not be loaded is left out of the form, and kept as it is.
         let volumes = volumes.and_then(|result| result.map_err(|error| app.failed(&error)).ok());
-        let ratings = ratings.and_then(|result| result.map_err(|error| app.failed(&error)).ok());
         // Left meanwhile.
         if app.current_serie().is_some_and(|page| page.serie_id() == serie_id) {
-            show(&app, serie_id, volumes, ratings);
+            show(&app, serie_id, volumes);
         }
     });
 }
 
-fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: Option<Vec<AgeRatingDto>>) {
+fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     let store = app.store();
     let Some(serie) = store.serie(serie_id) else { return };
     let mut roles: Vec<(i64, String)> = store
@@ -308,10 +301,8 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
     libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
     data.set_library(serie.library_id.map_or(-1, to_ui));
-    data.set_show_age_rating(ratings.is_some());
-    let mut ratings = ratings.unwrap_or_default();
-    ratings.sort_by_key(|rating| (rating.value, rating.id));
-    data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
+    // Offered once they are loaded.
+    data.set_show_age_rating(false);
     data.set_age_rating(serie.age_rating_id.map_or(-1, to_ui));
     data.set_age_rating_manual(serie.is_age_rating_manual);
     data.set_show_tags(store.can(Permission::ReadTags));
@@ -353,7 +344,16 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
     for field in [TAGS, PERSONS, RELATIONS, SIMILAR] {
         set_field(app, &edit, field);
     }
-    popup::open(app, popup, Form::default());
+    let popup = popup::open(app, popup, Form::default());
+    if store.allows(Permission::ReadAgeRatings) {
+        store.subscribe(&popup, |app, popup, change| {
+            if *change == Change::AgeRatings {
+                show_age_ratings(app, popup);
+            }
+        });
+        show_age_ratings(app, &popup);
+        store.ensure_age_ratings(app);
+    }
     load_image(app, &edit, Picture::Poster);
     if store.feature(FeatureType::Banners) {
         load_image(app, &edit, Picture::Banner);
@@ -362,6 +362,20 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
 
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(rows)))
+}
+
+/// Puts the age ratings in the form, once loaded; the one chosen stays.
+fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>) {
+    let Stage::Ready(ratings) = app.store().age_ratings() else {
+        return;
+    };
+    if !popup::is_open(app, popup) {
+        return;
+    }
+    let window = app.window();
+    let data = window.global::<SerieEditData>();
+    data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
+    data.set_show_age_rating(true);
 }
 
 fn options<'a>(entries: impl Iterator<Item = (i64, &'a String)>) -> ModelRc<AgeOption> {

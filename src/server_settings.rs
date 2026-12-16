@@ -1,7 +1,7 @@
 //! The server settings page: features, libraries, age ratings and save points, then the
 //! settings of `settings.json`, each tab applying its own.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 
 use manax_library::api::ApiError;
@@ -18,7 +18,7 @@ use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
-use crate::store::{Change, Domain};
+use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
@@ -38,45 +38,12 @@ struct State {
     shown: bool,
     tab: ServerSettingsTab,
     /// The fields of the form, kept while the page is closed; `None` until loaded.
-    settings: Option<SettingsDataDto>,
-    settings_error: Option<String>,
+    settings: Load<SettingsDataDto>,
     /// The switches as shown, and what the server has.
     features: Rc<VecModel<FeatureRow>>,
     stored_features: Vec<bool>,
     libraries: Rc<VecModel<NamedRow>>,
-    libraries_error: Option<String>,
-    age_ratings: List<AgeRatingDto>,
-    save_points: List<SavePointDto>,
-}
-
-/// A list the page loads itself.
-struct List<T> {
-    items: Option<Vec<T>>,
-    error: Option<String>,
-    /// Only the last load started is shown: an older one may still list what was deleted since.
-    loads: u64,
-}
-
-impl<T> Default for List<T> {
-    fn default() -> Self {
-        Self {
-            items: None,
-            error: None,
-            loads: 0,
-        }
-    }
-}
-
-impl<T> List<T> {
-    /// A key of `Texts`.
-    fn status(&self, empty: &str) -> slint::SharedString {
-        match (&self.items, &self.error) {
-            (_, Some(error)) => error.as_str().into(),
-            (None, None) => "Loading".into(),
-            (Some(items), None) if items.is_empty() => empty.into(),
-            _ => Default::default(),
-        }
-    }
+    save_points: Load<Vec<SavePointDto>>,
 }
 
 impl ServerSettingsPage {
@@ -174,13 +141,13 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
     }));
     data.on_delete_library(on_id(|app, _, id| delete_library(app, id)));
-    data.on_create_age_rating(on(|app, page| edit_age_rating(app, page, None)));
-    data.on_edit_age_rating(on_id(|app, page, id| {
-        if let Some(rating) = age_rating(page, id) {
-            edit_age_rating(app, page, Some(rating));
+    data.on_create_age_rating(on(|app, _| edit_age_rating(app, None)));
+    data.on_edit_age_rating(on_id(|app, _, id| {
+        if let Some(rating) = age_rating(app, id) {
+            edit_age_rating(app, Some(rating));
         }
     }));
-    data.on_delete_age_rating(on_id(delete_age_rating));
+    data.on_delete_age_rating(on_id(|app, _, id| delete_age_rating(app, id)));
     data.on_create_save_point(on(create_save_point));
     data.on_delete_save_point(on_id(delete_save_point));
 }
@@ -304,14 +271,15 @@ fn delete_library(app: &Rc<App>, id: i64) {
     popup::open(app, popup, form);
 }
 
-fn age_rating(page: &ServerSettingsPage, id: i64) -> Option<AgeRatingDto> {
-    let state = page.state.borrow();
-    state.age_ratings.items.as_ref()?.iter().find(|r| r.id == id).cloned()
+fn age_rating(app: &App, id: i64) -> Option<AgeRatingDto> {
+    match app.store().age_ratings() {
+        Stage::Ready(ratings) => ratings.iter().find(|r| r.id == id).cloned(),
+        _ => None,
+    }
 }
 
-fn edit_age_rating(app: &Rc<App>, page: &Rc<ServerSettingsPage>, rating: Option<AgeRatingDto>) {
+fn edit_age_rating(app: &Rc<App>, rating: Option<AgeRatingDto>) {
     let id = rating.as_ref().map(|rating| rating.id);
-    let weak = Rc::downgrade(page);
     let valid = |form: &Form| age_rating_of(form).is_some_and(|rating| rating.is_valid());
     let popup = Popup::checked(PopupKind::AgeRating, valid, move |api, form| async move {
         // Only confirmed with a rating.
@@ -325,11 +293,7 @@ fn edit_age_rating(app: &Rc<App>, page: &Rc<ServerSettingsPage>, rating: Option<
         }
     })
     // Without waiting for the event.
-    .then(move |app| {
-        if let Some(page) = weak.upgrade() {
-            load_age_ratings(app, &page);
-        }
-    });
+    .then(|app| app.store().reload_age_ratings(app));
     let form = rating.map_or_else(Form::default, |rating| Form {
         name: rating.name,
         value: rating.value.to_string(),
@@ -346,17 +310,12 @@ fn age_rating_of(form: &Form) -> Option<AgeRatingCreateDto> {
     })
 }
 
-fn delete_age_rating(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
-    let Some(rating) = age_rating(page, id) else { return };
-    let weak = Rc::downgrade(page);
+fn delete_age_rating(app: &Rc<App>, id: i64) {
+    let Some(rating) = age_rating(app, id) else { return };
     let popup = Popup::new(PopupKind::DeleteAgeRating, move |api, _| async move {
         api.delete_age_rating(id).await
     })
-    .then(move |app| {
-        if let Some(page) = weak.upgrade() {
-            load_age_ratings(app, &page);
-        }
-    });
+    .then(|app| app.store().reload_age_ratings(app));
     let form = Form {
         name: rating.name,
         ..Form::default()
@@ -397,8 +356,7 @@ fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
         .state
         .borrow()
         .save_points
-        .items
-        .as_ref()
+        .value()
         .and_then(|items| items.iter().find(|s| s.id == id).map(|s| s.path.clone()))
     else {
         return;
@@ -450,7 +408,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         data.set_tab(state.tab);
         data.set_features(ModelRc::from(state.features.clone()));
         data.set_libraries(ModelRc::from(state.libraries.clone()));
-        if let Some(settings) = &state.settings {
+        if let Some(settings) = state.settings.value() {
             show_form(&data, settings);
         }
     }
@@ -465,9 +423,9 @@ pub fn closed(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let window = app.window();
     let data = window.global::<ServerSettingsData>();
     state.tab = data.get_tab();
-    if let Some(settings) = state.settings {
+    if let Some(settings) = state.settings.value_mut() {
         // Both tabs.
-        state.settings = Some(issue_fields(&data, storage_fields(&data, settings)));
+        *settings = issue_fields(&data, storage_fields(&data, *settings));
     }
 }
 
@@ -475,54 +433,26 @@ fn load(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     app.store().ensure_features(app);
     app.store().ensure_libraries(app);
     load_settings(app, page);
-    load_age_ratings(app, page);
+    app.store().ensure_age_ratings(app);
     load_save_points(app, page);
 }
 
 /// Loads the form once: reloading would lose what is typed.
 fn load_settings(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
-    if page.state.borrow().settings.is_some() {
-        return;
-    }
-    let Some(api) = app.api() else { return };
-    page.state.borrow_mut().settings_error = None;
-    let app = app.clone();
-    let page = page.clone();
-    App::spawn(async move {
-        let result = background(async move { api.server_settings().await }).await;
-        // Before borrowing the state: a lost session closes the page.
-        let result = result.map_err(|error| app.failed(&error));
-        {
-            let mut state = page.state.borrow_mut();
-            if state.settings.is_some() {
-                return;
-            }
-            match result {
-                Ok(settings) => {
-                    state.settings = Some(settings);
-                    if state.shown {
-                        show_form(&app.window().global::<ServerSettingsData>(), &settings);
-                    }
-                }
-                Err(key) => state.settings_error = Some(key),
-            }
-        }
-        render(&app, &page);
-    });
-}
-
-fn load_age_ratings(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
-    if !app.store().allows(Permission::ReadAgeRatings) {
-        return;
-    }
-    load_list(
+    store::load_own(
         app,
         page,
-        |s| &mut s.age_ratings,
-        |api| async move {
-            let mut ratings = api.age_ratings().await?;
-            ratings.sort_by_key(|rating| (rating.value, rating.id));
-            Ok(ratings)
+        |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.settings),
+        |settings| settings.start(false),
+        |api| async move { api.server_settings().await },
+        |app, page| {
+            {
+                let state = page.state.borrow();
+                if let Some(settings) = state.settings.value().filter(|_| state.shown) {
+                    show_form(&app.window().global::<ServerSettingsData>(), settings);
+                }
+            }
+            render(app, page);
         },
     );
 }
@@ -531,10 +461,11 @@ fn load_save_points(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     if app.role() != UserRole::Owner {
         return;
     }
-    load_list(
+    store::load_own(
         app,
         page,
-        |s| &mut s.save_points,
+        |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.save_points),
+        Load::refresh,
         |api| async move {
             let mut save_points = Vec::new();
             for id in api.save_point_ids().await? {
@@ -545,45 +476,8 @@ fn load_save_points(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
             }
             Ok(save_points)
         },
+        render,
     );
-}
-
-fn load_list<T, F>(
-    app: &Rc<App>,
-    page: &Rc<ServerSettingsPage>,
-    list: fn(&mut State) -> &mut List<T>,
-    load: impl FnOnce(std::sync::Arc<manax_library::api::ManaxApi>) -> F,
-) where
-    T: Send + 'static,
-    F: Future<Output = Result<Vec<T>, ApiError>> + Send + 'static,
-{
-    let Some(api) = app.api() else { return };
-    let started = {
-        let mut state = page.state.borrow_mut();
-        let list = list(&mut state);
-        list.loads += 1;
-        list.error = None;
-        list.loads
-    };
-    let load = load(api);
-    let app = app.clone();
-    let page = page.clone();
-    App::spawn(async move {
-        // Before borrowing the state: a lost session closes the page.
-        let result = background(load).await.map_err(|error| app.failed(&error));
-        {
-            let mut state = page.state.borrow_mut();
-            let list = list(&mut state);
-            if list.loads != started {
-                return;
-            }
-            match result {
-                Ok(items) => list.items = Some(items),
-                Err(key) => list.error = Some(key),
-            }
-        }
-        render(&app, &page);
-    });
 }
 
 fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
@@ -623,21 +517,21 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_can_write_settings(can(Permission::WriteServerSettings));
 
     let mut state = page.state.borrow_mut();
-    data.set_loaded(state.settings.is_some());
-    data.set_status(match (&state.settings, &state.settings_error) {
-        (Some(_), _) => Default::default(),
-        (None, Some(error)) => error.as_str().into(),
-        (None, None) => "Loading".into(),
-    });
+    data.set_loaded(state.settings.value().is_some());
+    data.set_status(state.settings.stage().status(|_| "").into());
 
-    let mut libraries = store.libraries();
-    data.set_libraries_status(match (&libraries, &state.libraries_error) {
-        (Some(libraries), _) if libraries.is_empty() => "NoLibraries".into(),
-        (Some(_), _) => Default::default(),
-        (None, Some(error)) => error.as_str().into(),
-        (None, None) => "Loading".into(),
-    });
-    let libraries = libraries.get_or_insert_default();
+    let libraries = store.library_stage();
+    let mut libraries = match libraries {
+        Stage::Ready(libraries) => {
+            let empty = if libraries.is_empty() { "NoLibraries" } else { "" };
+            data.set_libraries_status(empty.into());
+            libraries
+        }
+        missing => {
+            data.set_libraries_status(missing.status(|_| "").into());
+            Vec::new()
+        }
+    };
     libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     let rows = libraries
         .iter()
@@ -667,25 +561,34 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     }
     state.stored_features = on;
 
-    data.set_age_ratings_status(state.age_ratings.status("NoAgeRatings"));
-    let ratings: Vec<AgeRatingRow> = state
-        .age_ratings
-        .items
-        .iter()
-        .flatten()
-        .map(|rating| AgeRatingRow {
-            id: to_ui(rating.id),
-            name: rating.name.as_str().into(),
-            value: rating.value,
-        })
-        .collect();
-    data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(ratings))));
+    let ratings = store.age_ratings();
+    let rows: Vec<AgeRatingRow> = match &ratings {
+        Stage::Ready(ratings) => ratings
+            .iter()
+            .map(|rating| AgeRatingRow {
+                id: to_ui(rating.id),
+                name: rating.name.as_str().into(),
+                value: rating.value,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let status = ratings.status(|ratings| if ratings.is_empty() { "NoAgeRatings" } else { "" });
+    data.set_age_ratings_status(status.into());
+    data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(rows))));
 
-    data.set_save_points_status(state.save_points.status("NoSavePoints"));
+    let status = state
+        .save_points
+        .stage()
+        .status(|save_points| match save_points.is_empty() {
+            true => "NoSavePoints",
+            false => "",
+        });
+    data.set_save_points_status(status.into());
     let save_points: Vec<NamedRow> = state
         .save_points
-        .items
-        .iter()
+        .value()
+        .into_iter()
         .flatten()
         .map(|save_point| NamedRow {
             id: to_ui(save_point.id),
@@ -702,18 +605,16 @@ fn changed(app: &Rc<App>, page: &Rc<ServerSettingsPage>, change: &Change) {
     }
     sources::changed(app, change);
     match change {
-        Change::Resync => {
-            page.state.borrow_mut().libraries_error = None;
-            load(app, page);
-        }
+        Change::Resync => load(app, page),
         Change::Features | Change::Permissions => {
-            load_age_ratings(app, page);
+            app.store().ensure_age_ratings(app);
             load_save_points(app, page);
         }
-        Change::AgeRatings => load_age_ratings(app, page),
         Change::SavePoints => load_save_points(app, page),
-        Change::CatalogFailed(Domain::Libraries, key) => page.state.borrow_mut().libraries_error = Some(key.clone()),
-        Change::Catalog(Domain::Libraries) => {}
+        Change::AgeRatings
+        | Change::AgeRatingsFailed(_)
+        | Change::Catalog(Domain::Libraries)
+        | Change::CatalogFailed(Domain::Libraries, _) => {}
         _ => return,
     }
     render(app, page);

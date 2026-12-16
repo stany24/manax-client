@@ -13,6 +13,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::runtime::background;
 use crate::serie_edit;
+use crate::store::{Change, Stage};
 use crate::ui_int::to_ui;
 use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
 
@@ -342,38 +343,46 @@ pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -
     if !app.store().allows(Permission::ReadAgeRatings) {
         return false;
     }
-    let Some(api) = app.api() else { return false };
-    let app = app.clone();
-    let popup = popup.clone();
-    App::spawn(async move {
-        match background(async move { api.age_ratings().await }).await {
-            Ok(mut ratings) => {
-                if !is_open(&app, &popup) {
-                    return;
-                }
-                ratings.sort_by_key(|rating| (rating.value, rating.id));
-                let options: Vec<AgeOption> = ratings
-                    .iter()
-                    .map(|rating| AgeOption {
-                        id: to_ui(rating.id),
-                        name: rating.name.as_str().into(),
-                    })
-                    .collect();
-                let window = app.window();
-                let data = window.global::<PopupData>();
-                if select_first && data.get_age_rating() < 0 {
-                    data.set_age_rating(options.first().map_or(-1, |option| option.id));
-                }
-                data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
-                data.set_show_age_rating(true);
-                validate(&app);
+    if select_first {
+        app.store().subscribe(popup, |app, popup, change| {
+            if *change == Change::AgeRatings {
+                show_age_ratings(app, popup, true);
             }
-            Err(error) => {
-                app.failed(&error);
+        });
+    } else {
+        app.store().subscribe(popup, |app, popup, change| {
+            if *change == Change::AgeRatings {
+                show_age_ratings(app, popup, false);
             }
-        }
-    });
+        });
+    }
+    show_age_ratings(app, popup, select_first);
+    app.store().ensure_age_ratings(app);
     true
+}
+
+fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) {
+    let Stage::Ready(ratings) = app.store().age_ratings() else {
+        return;
+    };
+    if !is_open(app, popup) {
+        return;
+    }
+    let options: Vec<AgeOption> = ratings
+        .iter()
+        .map(|rating| AgeOption {
+            id: to_ui(rating.id),
+            name: rating.name.as_str().into(),
+        })
+        .collect();
+    let window = app.window();
+    let data = window.global::<PopupData>();
+    if select_first && data.get_age_rating() < 0 {
+        data.set_age_rating(options.first().map_or(-1, |option| option.id));
+    }
+    data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
+    data.set_show_age_rating(true);
+    validate(app);
 }
 
 /// A column of the permission editor.
