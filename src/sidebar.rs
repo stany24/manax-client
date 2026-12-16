@@ -103,16 +103,15 @@ pub fn show_issue_count(app: &Rc<App>) {
 /// The issues, ranks, categories and persons entries also hang on server features, which count as off until they are
 /// read.
 pub fn access(permissions: &[Permission], enabled: impl Fn(FeatureType) -> bool) -> SidebarAccess {
-    let has = |permission| permissions.contains(&permission);
+    let has = |permission: Permission| permissions.contains(&permission) && permission.allowed(&enabled);
     SidebarAccess {
-        issues: has(Permission::ReadAllIssues)
-            && (enabled(FeatureType::AutomaticIssues) || enabled(FeatureType::ReportedIssues)),
+        issues: has(Permission::ReadAllIssues),
         users: has(Permission::ReadUsers),
-        ranks: has(Permission::ReadRanks) && enabled(FeatureType::Ranks),
-        categories: has(Permission::ReadMyCategories) && enabled(FeatureType::UserCategories),
+        ranks: has(Permission::ReadRanks),
+        categories: has(Permission::ReadMyCategories),
         tags: has(Permission::ReadTags),
         upload: has(Permission::UploadChapter),
-        persons: has(Permission::ReadPersons) && enabled(FeatureType::Persons),
+        persons: has(Permission::ReadPersons),
         server_settings: has(Permission::ReadServerSettings),
         server_stats: has(Permission::ReadServerStats),
     }

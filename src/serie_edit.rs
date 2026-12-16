@@ -223,10 +223,8 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
         return;
     }
     let Some(api) = app.api() else { return };
-    let wants_volumes = store.feature(FeatureType::Volumes)
-        && store.can(Permission::WriteVolumes)
-        && store.can(Permission::ReadVolumes);
-    let wants_ratings = store.feature(FeatureType::AgeRating) && store.can(Permission::ReadAgeRatings);
+    let wants_volumes = store.allows(Permission::WriteVolumes) && store.allows(Permission::ReadVolumes);
+    let wants_ratings = store.allows(Permission::ReadAgeRatings);
     app.serie_edit.opening.set(true);
     let app = app.clone();
     App::spawn(async move {
@@ -319,7 +317,7 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>, ratings: 
     data.set_show_tags(store.can(Permission::ReadTags));
     data.set_show_related(store.feature(FeatureType::RelatedSeries));
     data.set_show_volumes(edit.volumes.is_some());
-    data.set_show_people(store.feature(FeatureType::Persons) && store.can(Permission::ReadPersons));
+    data.set_show_people(store.allows(Permission::ReadPersons));
     data.set_show_banner(store.feature(FeatureType::Banners));
     let titles: Vec<TitleRow> = serie
         .alternative_titles

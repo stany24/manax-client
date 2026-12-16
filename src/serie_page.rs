@@ -274,7 +274,7 @@ fn load(app: &Rc<App>, page: &Rc<SeriePage>) {
 
 /// Whether ranks are offered: the feature is on and the user may read them.
 fn ranks_allowed(app: &App) -> bool {
-    app.store().feature(FeatureType::Ranks) && app.store().can(Permission::ReadRanks)
+    app.store().allows(Permission::ReadRanks)
 }
 
 /// Asks which rank the user gave the serie.
@@ -528,12 +528,8 @@ fn set_permissions(app: &Rc<App>, data: &SerieData) {
     data.set_can_write_reads(can_read && store.can(Permission::WriteChapterRead));
     // The file is downloaded first, which needs the second.
     data.set_can_report(report::allowed(app));
-    data.set_can_rank(ranks_allowed(app) && store.can(Permission::SetMyRank));
-    data.set_can_categories(
-        store.feature(FeatureType::UserCategories)
-            && store.can(Permission::ReadMyCategories)
-            && store.can(Permission::WriteMyCategories),
-    );
+    data.set_can_rank(ranks_allowed(app) && store.allows(Permission::SetMyRank));
+    data.set_can_categories(store.allows(Permission::ReadMyCategories) && store.allows(Permission::WriteMyCategories));
     data.set_can_replace(store.can(Permission::UploadChapter) && store.can(Permission::ReadChapters));
 }
 

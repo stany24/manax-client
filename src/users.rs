@@ -216,24 +216,9 @@ fn column(permission: Permission) -> usize {
     }
 }
 
-/// The features a permission is about, any of them turning it on; empty for one about no feature.
-fn features_of(permission: Permission) -> &'static [FeatureType] {
-    use Permission::*;
-    match permission {
-        ReadAllIssues | WriteIssues | DeleteIssues => &[FeatureType::AutomaticIssues, FeatureType::ReportedIssues],
-        ReadRanks | WriteRanks | DeleteRanks | SetMyRank => &[FeatureType::Ranks],
-        ReadPersons | WritePersons | DeletePersons | WritePersonRoles | DeletePersonRoles => &[FeatureType::Persons],
-        ReadAgeRatings | WriteAgeRatings | DeleteAgeRatings => &[FeatureType::AgeRating],
-        ReadVolumes | WriteVolumes | DeleteVolumes => &[FeatureType::Volumes],
-        ReadMyCategories | WriteMyCategories => &[FeatureType::UserCategories],
-        _ => &[],
-    }
-}
-
 /// Whether the permission editor shows a permission: the permissions of features that are off are hidden.
 fn permission_shown(permission: Permission, enabled: impl Fn(FeatureType) -> bool) -> bool {
-    let features = features_of(permission);
-    features.is_empty() || features.iter().any(|feature| enabled(*feature))
+    permission.allowed(enabled)
 }
 
 fn edit_permissions(app: &Rc<App>, id: i64) {
@@ -384,6 +369,9 @@ mod tests {
             permission_shown(Permission::ReadSeries, none),
             "a permission of no feature is always shown"
         );
+        let no_ranks = |feature| feature != FeatureType::Ranks;
+        assert!(!permission_shown(Permission::SetMyRank, no_ranks));
+        assert!(permission_shown(Permission::ReadPersons, no_ranks));
         assert!(permission_shown(Permission::ReadAllIssues, |feature| {
             feature == FeatureType::ReportedIssues
         }));

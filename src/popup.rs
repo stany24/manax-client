@@ -7,7 +7,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
-use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonUpdateDto;
 use manax_library::dto::user_category::MAX_NAME_LENGTH;
@@ -338,7 +337,7 @@ pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
 /// Offers the age ratings in the popup: with the feature on, to those who may read them. `select_first` picks
 /// the lowest when none is chosen. Returns whether they are offered.
 pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -> bool {
-    if !app.store().feature(FeatureType::AgeRating) || !app.store().can(Permission::ReadAgeRatings) {
+    if !app.store().allows(Permission::ReadAgeRatings) {
         return false;
     }
     let Some(api) = app.api() else { return false };

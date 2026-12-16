@@ -221,7 +221,7 @@ fn changed(app: &Rc<App>, page: &Rc<RanksPage>, change: &Change) {
         return;
     }
     match change {
-        Change::Resync | Change::Permissions => load(app, page),
+        Change::Resync | Change::Permissions | Change::Features => load(app, page),
         Change::CatalogFailed(Domain::Ranks, key) => page.state.borrow_mut().error = Some(key.clone()),
         Change::Catalog(Domain::Ranks) => {}
         _ => return,

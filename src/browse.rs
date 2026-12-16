@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonDto;
 use manax_library::dto::user_category::UserCategoryDto;
@@ -424,7 +423,7 @@ fn show_persons(app: &Rc<App>, page: &Rc<BrowsePage>) {
 /// Whether the person filter is offered: the feature is on and the user may read persons.
 fn persons_on(app: &Rc<App>) -> bool {
     let store = app.store();
-    store.feature(FeatureType::Persons) && store.can(Permission::ReadPersons)
+    store.allows(Permission::ReadPersons)
 }
 
 /// "First 'Pseudonym' Last".

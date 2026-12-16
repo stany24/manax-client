@@ -685,7 +685,7 @@ impl Store {
 
     /// Loads the ranks unless they are loaded or loading, when the user may read them and the feature is on.
     pub fn ensure_ranks(&self, app: &Rc<App>) {
-        if !self.can(Permission::ReadRanks) {
+        if !self.allows(Permission::ReadRanks) {
             return;
         }
         self.ensure_catalog(
@@ -894,7 +894,7 @@ impl Store {
     /// Loads the issues the user may read, as the features allow, and the chapters they are about; `Issues` or
     /// `IssuesFailed` follows each. The features must be loaded first.
     pub fn ensure_issues(&self, app: &Rc<App>) {
-        if !self.can(Permission::ReadAllIssues) {
+        if !self.allows(Permission::ReadAllIssues) {
             return;
         }
         if self.feature(FeatureType::AutomaticIssues) {
@@ -1045,10 +1045,15 @@ impl Store {
             .is_some_and(|features| features.get(&feature) == Some(&true))
     }
 
+    /// Whether the user holds the permission and its feature, if it has one, is on.
+    pub fn allows(&self, permission: Permission) -> bool {
+        self.can(permission) && permission.allowed(|feature| self.feature(feature))
+    }
+
     /// Loads the volumes of a serie unless they are loaded or loading, when the user may read them; `Volumes` or
     /// `VolumesFailed` follows.
     pub fn ensure_volumes(&self, app: &Rc<App>, serie_id: i64) {
-        if !self.can(Permission::ReadVolumes) || !self.feature(FeatureType::Volumes) {
+        if !self.allows(Permission::ReadVolumes) {
             return;
         }
         self.load(
