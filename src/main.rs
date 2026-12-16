@@ -4,6 +4,7 @@
 mod account;
 mod app;
 mod archives;
+mod artwork;
 mod auto_upload;
 mod browse;
 mod categories;
@@ -35,7 +36,6 @@ mod person;
 mod persons;
 mod pictures;
 mod popup;
-mod posters;
 mod prepare;
 mod ranks;
 mod reader;

@@ -6,17 +6,15 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
-use manax_library::api::ApiError;
 use manax_library::dto::read::SerieProgressDto;
 use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Fetched, Picture, Slot, Slots};
 use crate::filter::Filter;
-use crate::images::{Pixels, decode_to_cover};
-use crate::runtime::{background, compute, poster_permits};
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, SerieCard, SerieRow};
@@ -32,22 +30,10 @@ pub struct SerieEntry {
     pub chapter_count: i32,
 }
 
-enum Poster {
-    /// Set to cancel it, when it scrolled away before its turn came.
-    Loading(Arc<AtomicBool>),
-    Missing,
-    Failed,
-    Loaded {
-        image: slint::Image,
-        seen: u64,
-    },
-}
-
-enum PosterResult {
-    Loaded(Pixels),
-    Missing,
-    Canceled,
-    Failed(Option<ApiError>),
+struct Cover {
+    image: slint::Image,
+    /// The tick it was last around the screen.
+    seen: u64,
 }
 
 /// The series a grid holds.
@@ -111,7 +97,7 @@ pub struct SeriesState {
     columns: usize,
     offset: f32,
     height: f32,
-    posters: HashMap<i64, Poster>,
+    posters: Slots<Cover>,
     tick: u64,
     /// The width the posters were decoded at, in physical pixels.
     poster_width: u32,
@@ -135,7 +121,7 @@ impl Default for SeriesState {
             columns: 1,
             offset: 0.0,
             height: 0.0,
-            posters: HashMap::new(),
+            posters: Slots::default(),
             tick: 0,
             poster_width: 0,
             total: 0,
@@ -155,10 +141,11 @@ impl SeriesState {
             unread,
             progress,
             finished,
-            poster: match self.posters.get(&serie.id) {
-                Some(Poster::Loaded { image, .. }) => image.clone(),
-                _ => slint::Image::default(),
-            },
+            poster: self
+                .posters
+                .get(Picture::Poster(serie.id))
+                .map(|cover| cover.image.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -225,14 +212,11 @@ impl SeriesState {
         }
     }
 
-    /// Forgets every poster, to load them again at another size.
+    /// Forgets every poster, to load them again.
     fn drop_posters(&mut self) {
-        let posters = std::mem::take(&mut self.posters);
-        for (id, poster) in posters {
-            if let Poster::Loading(cancel) = poster {
-                cancel.store(true, Ordering::Relaxed);
-            }
-            self.refresh_card(id);
+        self.posters.clear();
+        for position in 0..self.series.len() {
+            self.refresh_card(self.series[position].id);
         }
     }
 
@@ -306,21 +290,21 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let mut state = page.state.borrow_mut();
     state.scroll = window.get_series_viewport_y();
     let wanted = state.wanted(window.get_series_row_height());
-    let on_screen = |state: &SeriesState, id: i64| state.positions.get(&id).is_some_and(|p| wanted.contains(p));
-    let released: Vec<i64> = state
-        .posters
-        .iter()
-        .filter(|(id, poster)| match poster {
-            Poster::Loading(_) => true,
-            Poster::Loaded { .. } => !on_screen(&state, **id),
-            Poster::Missing | Poster::Failed => false,
-        })
-        .map(|(id, _)| *id)
-        .collect();
-    for id in released {
-        if let Some(Poster::Loading(cancel)) = state.posters.remove(&id) {
-            cancel.store(true, Ordering::Relaxed);
+    let state = &mut *state;
+    let mut released = Vec::new();
+    state.posters.retain(|picture, slot| {
+        let Picture::Poster(id) = picture else { return true };
+        let kept = match slot {
+            Slot::Loading(_) => false,
+            Slot::Loaded(_) => state.positions.get(&id).is_some_and(|p| wanted.contains(p)),
+            Slot::Missing | Slot::Failed => true,
+        };
+        if !kept {
+            released.push(id);
         }
+        kept
+    });
+    for id in released {
         state.refresh_card(id);
     }
 }
@@ -447,10 +431,15 @@ fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
     let done = state == Load::Done;
     match change {
         Change::Resync => {
-            // The grid stays as it is until the series come back.
-            page.state.borrow_mut().load = Load::NotStarted;
+            {
+                let mut state = page.state.borrow_mut();
+                // The grid stays as it is until the series come back, without its posters.
+                state.drop_posters();
+                state.load = Load::NotStarted;
+            }
             if is_current(app, page) {
                 load(app, page);
+                update_visible(app, page);
             }
         }
         Change::SeriesLoaded if state == Load::Loading => build(app, page),
@@ -463,8 +452,8 @@ fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
         Change::Poster(id) => {
             {
                 let mut state = page.state.borrow_mut();
-                if let Some(Poster::Loading(cancel)) = state.posters.remove(id) {
-                    cancel.store(true, Ordering::Relaxed);
+                if !state.posters.invalidate(change) {
+                    return;
                 }
                 state.refresh_card(*id);
             }
@@ -478,7 +467,9 @@ fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
 
 /// Loads the posters of the series around the screen, cancels the ones that scrolled away and drops the oldest.
 fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
-    let Some(api) = app.api() else { return };
+    if app.api().is_none() {
+        return;
+    }
     let window = app.window();
     let scale = window.window().scale_factor();
     let metrics = window.global::<CardMetrics>();
@@ -495,113 +486,56 @@ fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
     state.tick += 1;
     let tick = state.tick;
 
-    let wanted_ids: Vec<i64> = state.series[wanted.clone()].iter().map(|serie| serie.id).collect();
+    let state = &mut *state;
     let mut to_load = Vec::new();
-    for &id in &wanted_ids {
-        match state.posters.get_mut(&id) {
-            Some(Poster::Loaded { seen, .. }) => *seen = tick,
-            Some(_) => {}
-            None => to_load.push(id),
+    for serie in &state.series[wanted.clone()] {
+        let picture = Picture::Poster(serie.id);
+        if let Some(cover) = state.posters.get_mut(picture) {
+            cover.seen = tick;
+        } else if let Some(load) = state.posters.ask(picture) {
+            to_load.push((serie.id, load));
         }
     }
 
-    let is_wanted = |state: &SeriesState, id: i64| state.positions.get(&id).is_some_and(|p| wanted.contains(p));
-    let canceled: Vec<i64> = state
-        .posters
-        .iter()
-        .filter(|(id, poster)| matches!(poster, Poster::Loading(_)) && !is_wanted(&state, **id))
-        .map(|(id, _)| *id)
-        .collect();
-    for id in canceled {
-        if let Some(Poster::Loading(cancel)) = state.posters.remove(&id) {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }
+    // Those that scrolled away.
+    state.posters.retain(|picture, slot| {
+        let Picture::Poster(id) = picture else { return true };
+        !matches!(slot, Slot::Loading(_)) || state.positions.get(&id).is_some_and(|p| wanted.contains(p))
+    });
 
-    let loaded = state
-        .posters
-        .values()
-        .filter(|p| matches!(p, Poster::Loaded { .. }))
-        .count();
+    let loaded = state.posters.loaded().count();
     if loaded > MAX_POSTERS {
         let mut evictable: Vec<(u64, i64)> = state
             .posters
-            .iter()
-            .filter_map(|(id, poster)| match poster {
-                Poster::Loaded { seen, .. } if *seen != tick => Some((*seen, *id)),
+            .loaded()
+            .filter_map(|(picture, cover)| match picture {
+                Picture::Poster(id) if cover.seen != tick => Some((cover.seen, id)),
                 _ => None,
             })
             .collect();
         evictable.sort_unstable();
         for (_, id) in evictable.into_iter().take(loaded - MAX_POSTERS) {
-            state.posters.remove(&id);
+            state.posters.forget(Picture::Poster(id));
             state.refresh_card(id);
         }
     }
 
-    for id in to_load {
-        let cancel = Arc::new(AtomicBool::new(false));
-        state.posters.insert(id, Poster::Loading(cancel.clone()));
-        let api = api.clone();
-        let app = app.clone();
-        let page = Rc::downgrade(page);
-        App::spawn(async move {
-            let result = background(async move {
-                let Ok(_permit) = poster_permits().acquire_owned().await else {
-                    return PosterResult::Canceled;
-                };
-                if cancel.load(Ordering::Relaxed) {
-                    return PosterResult::Canceled;
-                }
-                match api.serie_poster(id).await {
-                    Ok(Some(bytes)) => match compute(move || decode_to_cover(&bytes, card_width, card_height)).await {
-                        Ok(pixels) => PosterResult::Loaded(pixels),
-                        Err(error) => {
-                            tracing::warn!(serie = id, error = error.0, "unreadable poster");
-                            PosterResult::Failed(None)
-                        }
-                    },
-                    Ok(None) => PosterResult::Missing,
-                    Err(error) => PosterResult::Failed(Some(error)),
-                }
-            })
-            .await;
-            poster_loaded(&app, &page, id, result);
+    for (id, load) in to_load {
+        let weak = Rc::downgrade(page);
+        let decode = Decode::Cover(card_width, card_height);
+        artwork::fetch(app, Picture::Poster(id), decode, load.clone(), move |fetched| {
+            poster_loaded(&weak, id, &load, fetched);
         });
     }
 }
 
-fn poster_loaded(app: &Rc<App>, page: &Weak<SeriesPage>, id: i64, result: PosterResult) {
+fn poster_loaded(page: &Weak<SeriesPage>, id: i64, load: &Arc<AtomicBool>, fetched: Fetched<slint::Image>) {
     let Some(page) = page.upgrade() else { return };
     let mut state = page.state.borrow_mut();
-    if !matches!(state.posters.get(&id), Some(Poster::Loading(_))) {
-        return;
-    }
-    match result {
-        PosterResult::Loaded(pixels) => {
-            let seen = state.tick;
-            state.posters.insert(
-                id,
-                Poster::Loaded {
-                    image: pixels.into_image(),
-                    seen,
-                },
-            );
-            state.refresh_card(id);
-        }
-        PosterResult::Missing => {
-            state.posters.insert(id, Poster::Missing);
-        }
-        PosterResult::Canceled => {
-            state.posters.remove(&id);
-        }
-        PosterResult::Failed(error) => {
-            state.posters.insert(id, Poster::Failed);
-            if let Some(error) = error {
-                drop(state);
-                app.failed(&error);
-            }
-        }
+    let seen = state.tick;
+    let fetched = fetched.map(|image| Cover { image, seen });
+    if state.posters.finish(Picture::Poster(id), load, fetched) {
+        state.refresh_card(id);
     }
 }
 
