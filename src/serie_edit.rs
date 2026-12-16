@@ -17,11 +17,11 @@ use manax_library::dto::volume::{SerieVolumesEditDto, VolumeDto, VolumeEditDto, 
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Fetched};
 use crate::browse::full_name;
-use crate::images::{decode_to_cover, decode_to_width};
 use crate::popup::{self, Form, Popup};
 use crate::prepare;
-use crate::runtime::{background, compute};
+use crate::runtime::background;
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AgeOption, AppWindow, InverseRow, Pick, PickGroup, PopupData, PopupKind, SerieEditData, TitleRow, VolumeEditRow,
@@ -794,46 +794,27 @@ enum Picture {
 }
 
 fn load_image(app: &Rc<App>, edit: &Rc<Edit>, picture: Picture) {
-    let Some(api) = app.api() else { return };
-    let scale = app.window().window().scale_factor();
-    let serie_id = edit.serie_id;
-    let edit = Rc::downgrade(edit);
-    let app = app.clone();
-    App::spawn(async move {
-        let result = background(async move {
-            let bytes = match picture {
-                Picture::Poster => api.serie_poster(serie_id).await?,
-                Picture::Banner => api.serie_banner(serie_id).await?,
-            };
-            let Some(bytes) = bytes else {
-                return Ok::<_, ApiError>(None);
-            };
-            let decoded = compute(move || match picture {
-                Picture::Poster => decode_to_cover(&bytes, (POSTER.0 * scale) as u32, (POSTER.1 * scale) as u32),
-                Picture::Banner => decode_to_width(&bytes, (BANNER_WIDTH * scale) as u32),
-            })
-            .await;
-            Ok(decoded
-                .inspect_err(|error| tracing::warn!(serie = serie_id, error = error.0, "unreadable image"))
-                .ok())
-        })
-        .await;
-        // Closed or replaced meanwhile.
-        if !is_current(&app, &edit) {
-            return;
+    let (wanted, decode) = match picture {
+        Picture::Poster => (artwork::Picture::Poster(edit.serie_id), Decode::cover(app, POSTER)),
+        Picture::Banner => {
+            let scale = app.window().window().scale_factor();
+            let width = (BANNER_WIDTH * scale) as u32;
+            (artwork::Picture::Banner(edit.serie_id), Decode::Width(width))
         }
-        match result {
-            Ok(Some(pixels)) => {
-                let window = app.window();
-                let data = window.global::<SerieEditData>();
-                match picture {
-                    Picture::Poster => data.set_poster(pixels.into_image()),
-                    Picture::Banner => data.set_banner(pixels.into_image()),
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                app.failed(&error);
+    };
+    let edit = Rc::downgrade(edit);
+    let weak = Rc::downgrade(app);
+    artwork::fetch(app, wanted, decode, Arc::default(), move |fetched| {
+        // Closed or replaced meanwhile.
+        let Some(app) = weak.upgrade().filter(|app| is_current(app, &edit)) else {
+            return;
+        };
+        if let Fetched::Loaded(image) = fetched {
+            let window = app.window();
+            let data = window.global::<SerieEditData>();
+            match picture {
+                Picture::Poster => data.set_poster(image),
+                Picture::Banner => data.set_banner(image),
             }
         }
     });

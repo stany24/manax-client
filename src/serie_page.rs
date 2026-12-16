@@ -5,8 +5,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use manax_library::api::{ApiError, ManaxApi};
@@ -19,12 +20,12 @@ use manax_library::dto::volume::VolumeDto;
 use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Picture, Slots};
 use crate::browse::full_name;
-use crate::images::{Pixels, decode_to_cover, decode_to_width};
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
-use crate::runtime::{background, compute, poster_permits};
+use crate::runtime::background;
 use crate::store::{Change, Domain, Store};
 use crate::ui_int::to_ui;
 use crate::{
@@ -67,10 +68,8 @@ struct SerieState {
     persons: Rc<VecModel<PersonChip>>,
     relations: Rc<VecModel<LinkedCard>>,
     similar: Rc<VecModel<LinkedCard>>,
-    /// `None` while loading and when there is none.
-    banner: Option<Option<slint::Image>>,
-    /// By serie, this one included; `None` while loading and when there is none.
-    posters: HashMap<i64, Option<slint::Image>>,
+    /// The banner, and the posters of this serie and of the linked ones.
+    pictures: Slots<slint::Image>,
 }
 
 impl SeriePage {
@@ -251,9 +250,8 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriePage>) {
     let mut state = page.state.borrow_mut();
     state.shown = false;
     state.scroll = app.window().global::<SerieData>().get_content_y();
-    // Released; the response cache gives them back. Loads in flight are dropped with their entry.
-    state.banner = None;
-    state.posters.clear();
+    // Released; the response cache gives them back.
+    state.pictures.clear();
 }
 
 /// Asks the store for what the page shows; it does nothing for what it already has.
@@ -411,7 +409,11 @@ fn linked_cards(state: &SerieState, linked: &[(Rc<SerieDto>, i32)]) -> Vec<Linke
         .map(|(serie, relation)| LinkedCard {
             id: to_ui(serie.id),
             title: serie.title.as_str().into(),
-            poster: state.posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
+            poster: state
+                .pictures
+                .get(Picture::Poster(serie.id))
+                .cloned()
+                .unwrap_or_default(),
             relation: *relation,
         })
         .collect()
@@ -446,24 +448,23 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
         state.tab = CHAPTERS;
     }
 
-    let missing: Vec<i64> = serie
+    let banner = serie
+        .as_ref()
+        .filter(|_| store.feature(FeatureType::Banners))
+        .map(|serie| Picture::Banner(serie.id));
+    let loads: Vec<_> = serie
         .iter()
         .map(|serie| serie.id)
         .chain(relations.iter().chain(&similar).map(|(serie, _)| serie.id))
-        .filter(|id| !state.posters.contains_key(id))
+        .map(Picture::Poster)
+        .chain(banner)
+        .filter_map(|picture| Some((picture, state.pictures.ask(picture)?)))
         .collect();
-    for &id in &missing {
-        state.posters.entry(id).or_insert(None);
-    }
-    let banner_missing = serie.is_some() && state.banner.is_none() && store.feature(FeatureType::Banners);
-    if banner_missing {
-        state.banner = Some(None);
-    }
 
     if let Some(serie) = &serie {
         state.title = serie.title.clone();
     }
-    let poster = |id: i64| state.posters.get(&id).cloned().flatten().unwrap_or_default();
+    let poster = |id: i64| state.pictures.get(Picture::Poster(id)).cloned().unwrap_or_default();
     patch(&state.relations, linked_cards(&state, &relations), |card| card.id);
     patch(&state.similar, linked_cards(&state, &similar), |card| card.id);
     patch(&state.persons, persons, |chip| (chip.name.clone(), chip.role.clone()));
@@ -473,7 +474,13 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     if let Some(serie) = &serie {
         set_details(app, &data, &state, serie, poster(serie.id));
     }
-    data.set_banner(state.banner.clone().flatten().unwrap_or_default());
+    data.set_banner(
+        state
+            .pictures
+            .get(Picture::Banner(page.serie_id))
+            .cloned()
+            .unwrap_or_default(),
+    );
     set_permissions(app, &data);
     data.set_rank(
         state
@@ -489,12 +496,8 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     patch(&state.rows, rows, |row| (row.kind, row.id));
     drop(state);
 
-    for id in missing {
-        let (width, height) = if id == page.serie_id { POSTER } else { LINKED_POSTER };
-        load_image(app, page, Picture::Poster(id), width, height);
-    }
-    if banner_missing {
-        load_image(app, page, Picture::Banner, window.window().size().width as f32, 0.0);
+    for (picture, load) in loads {
+        load_image(app, page, picture, load);
     }
 }
 
@@ -615,57 +618,26 @@ pub fn tag_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<TagChip> {
         .collect()
 }
 
-#[derive(Clone, Copy)]
-enum Picture {
-    Poster(i64),
-    Banner,
-}
-
-/// Fetches a poster, covering `width`×`height` logical pixels, or the banner, `width` pixels wide.
-fn load_image(app: &Rc<App>, page: &Rc<SeriePage>, picture: Picture, width: f32, height: f32) {
-    let Some(api) = app.api() else { return };
-    let scale = app.window().window().scale_factor();
-    let serie_id = page.serie_id;
-    let app = app.clone();
-    let page: Weak<SeriePage> = Rc::downgrade(page);
-    App::spawn(async move {
-        let result: Result<Option<Pixels>, ApiError> = background(async move {
-            let _permit = poster_permits().acquire_owned().await;
-            let (bytes, id) = match picture {
-                Picture::Poster(id) => (api.serie_poster(id).await?, id),
-                Picture::Banner => (api.serie_banner(serie_id).await?, serie_id),
-            };
-            let Some(bytes) = bytes else { return Ok(None) };
-            let decoded = compute(move || match picture {
-                Picture::Poster(_) => decode_to_cover(&bytes, (width * scale) as u32, (height * scale) as u32),
-                // Already in physical pixels.
-                Picture::Banner => decode_to_width(&bytes, width as u32),
-            })
-            .await;
-            Ok(decoded
-                .inspect_err(|error| tracing::warn!(serie = id, error = error.0, "unreadable image"))
-                .ok())
-        })
-        .await;
-        match result {
-            Ok(Some(pixels)) => {
-                let Some(page) = page.upgrade() else { return };
-                {
-                    let mut state = page.state.borrow_mut();
-                    let slot = match picture {
-                        Picture::Poster(id) => state.posters.get_mut(&id),
-                        Picture::Banner => state.banner.as_mut(),
-                    };
-                    // Closed or changed meanwhile.
-                    let Some(slot) = slot else { return };
-                    *slot = Some(pixels.into_image());
-                }
-                render(&app, &page);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                app.failed(&error);
-            }
+/// Fetches the poster of this serie or of a linked one, or the banner, as wide as the window.
+fn load_image(app: &Rc<App>, page: &Rc<SeriePage>, picture: Picture, load: Arc<AtomicBool>) {
+    let decode = match picture {
+        // Already in physical pixels.
+        Picture::Banner(_) => Decode::Width(app.window().window().size().width),
+        _ if picture == Picture::Poster(page.serie_id) => Decode::cover(app, POSTER),
+        _ => Decode::cover(app, LINKED_POSTER),
+    };
+    let weak = Rc::downgrade(app);
+    let page = Rc::downgrade(page);
+    artwork::fetch(app, picture, decode, load.clone(), move |fetched| {
+        let (Some(app), Some(page)) = (weak.upgrade(), page.upgrade()) else {
+            return;
+        };
+        let changed = {
+            let mut state = page.state.borrow_mut();
+            state.pictures.finish(picture, &load, fetched) && state.pictures.get(picture).is_some()
+        };
+        if changed {
+            render(&app, &page);
         }
     });
 }
@@ -675,30 +647,19 @@ fn changed(app: &Rc<App>, page: &Rc<SeriePage>, change: &Change) {
     if !page.state.borrow().shown {
         return;
     }
+    let forgotten = page.state.borrow_mut().pictures.invalidate(change);
     match change {
-        Change::Resync => {
-            {
-                let mut state = page.state.borrow_mut();
-                state.banner = None;
-                state.posters.clear();
-            }
-            load(app, page);
-        }
+        Change::Resync => load(app, page),
         // Reads, volumes and features need a permission to be loaded.
         Change::Permissions | Change::Features => {
             if !app.store().feature(FeatureType::Banners) {
-                page.state.borrow_mut().banner = None;
+                page.state.borrow_mut().pictures.forget(Picture::Banner(page.serie_id));
             }
             load(app, page);
         }
         // A deleted rank may have moved the serie to another.
         Change::Catalog(Domain::Ranks) => load_my_rank(app, page),
-        Change::Poster(id) => {
-            if page.state.borrow_mut().posters.remove(id).is_none() {
-                return;
-            }
-        }
-        Change::Banner(id) if *id == page.serie_id => page.state.borrow_mut().banner = None,
+        Change::Poster(_) if !forgotten => return,
         Change::ChaptersFailed(id, key) if *id == page.serie_id => page.state.borrow_mut().error = Some(key.clone()),
         Change::Chapters(id) | Change::ReadsLoaded(id) | Change::ReadsFailed(id, _) | Change::Volumes(id)
             if *id != page.serie_id =>

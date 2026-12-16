@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonCreateDto;
@@ -12,10 +12,10 @@ use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto, Person
 use slint::{ComponentHandle, Model, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Fetched, Picture, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
-use crate::posters::{self, Owner};
 use crate::store::{Change, Domain};
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, PersonCard, PersonRow, PersonsData, PopupKind, RoleRow, collate};
@@ -43,9 +43,7 @@ struct PersonsState {
     positions: HashMap<i64, usize>,
     roles: Rc<VecModel<RoleRow>>,
     /// `None` while loading and when there is none.
-    posters: HashMap<i64, Option<slint::Image>>,
-    /// Set when the page closes, for the posters still queued.
-    canceled: Arc<AtomicBool>,
+    posters: Slots<slint::Image>,
 }
 
 impl PersonsState {
@@ -74,12 +72,15 @@ impl PersonsState {
         self.rows.set_vec(rows);
     }
 
-    fn set_poster(&mut self, id: i64, image: slint::Image) {
-        // Closed or gone meanwhile.
-        let (Some(slot), Some(&position)) = (self.posters.get_mut(&id), self.positions.get(&id)) else {
+    fn set_poster(&mut self, id: i64, load: &Arc<AtomicBool>, fetched: Fetched<slint::Image>) {
+        let picture = Picture::PersonPoster(id);
+        // Closed or changed meanwhile.
+        if !self.posters.finish(picture, load, fetched) {
+            return;
+        }
+        let (Some(image), Some(&position)) = (self.posters.get(picture).cloned(), self.positions.get(&id)) else {
             return;
         };
-        *slot = Some(image.clone());
         let columns = self.columns.max(1);
         let Some(cards) = self.row_models.get(position / columns) else {
             return;
@@ -197,7 +198,6 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonsPage>) {
     let scroll = {
         let mut state = page.state.borrow_mut();
         state.shown = true;
-        state.canceled = Arc::default();
         let window = app.window();
         state.columns = from_ui::<usize>(window.get_persons_columns().max(1));
         let data = window.global::<PersonsData>();
@@ -229,7 +229,6 @@ pub fn closed(app: &Rc<App>, page: &Rc<PersonsPage>) {
     state.shown = false;
     state.scroll = app.window().global::<PersonsData>().get_content_y();
     // Posters are released; the response cache gives them back.
-    state.canceled.store(true, Ordering::Relaxed);
     state.posters.clear();
     state.row_models.clear();
     state.rows.set_vec(Vec::new());
@@ -275,28 +274,28 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
         .map(|person| PersonCard {
             id: to_ui(person.id),
             name: full_name(person).into(),
-            poster: state.posters.get(&person.id).cloned().flatten().unwrap_or_default(),
+            poster: state
+                .posters
+                .get(Picture::PersonPoster(person.id))
+                .cloned()
+                .unwrap_or_default(),
         })
         .collect();
     // By the name shown, not last name then first name.
     cards.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     state.show(cards);
 
-    let missing: Vec<i64> = persons
+    let loads: Vec<_> = persons
         .iter()
-        .map(|person| person.id)
-        .filter(|id| !state.posters.contains_key(id))
+        .filter_map(|person| Some((person.id, state.posters.ask(Picture::PersonPoster(person.id))?)))
         .collect();
-    for &id in &missing {
-        state.posters.insert(id, None);
-    }
-    let canceled = state.canceled.clone();
     drop(state);
-    for id in missing {
+    for (id, load) in loads {
         let page: Weak<PersonsPage> = Rc::downgrade(page);
-        posters::fetch(app, Owner::Person(id), POSTER, canceled.clone(), move |image| {
+        let picture = Picture::PersonPoster(id);
+        artwork::fetch(app, picture, Decode::cover(app, POSTER), load.clone(), move |fetched| {
             if let Some(page) = page.upgrade() {
-                page.state.borrow_mut().set_poster(id, image);
+                page.state.borrow_mut().set_poster(id, &load, fetched);
             }
         });
     }
@@ -307,6 +306,7 @@ fn changed(app: &Rc<App>, page: &Rc<PersonsPage>, change: &Change) {
     if !page.state.borrow().shown {
         return;
     }
+    let forgotten = page.state.borrow_mut().posters.invalidate(change);
     match change {
         Change::Resync => {
             page.state.borrow_mut().error = None;
@@ -315,11 +315,7 @@ fn changed(app: &Rc<App>, page: &Rc<PersonsPage>, change: &Change) {
         Change::CatalogFailed(Domain::Persons, key) => page.state.borrow_mut().error = Some(key.clone()),
         Change::Catalog(Domain::Persons | Domain::PersonRoles) | Change::Permissions => {}
         // Missing again: the render fetches it.
-        Change::PersonPoster(id) => {
-            if page.state.borrow_mut().posters.remove(id).is_none() {
-                return;
-            }
-        }
+        Change::PersonPoster(_) if forgotten => {}
         _ => return,
     }
     render(app, page);

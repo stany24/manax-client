@@ -4,8 +4,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::chrono::{Datelike, Days, Months, NaiveDate};
 use manax_library::dto::feature::FeatureType;
@@ -16,8 +14,8 @@ use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Picture, Slots};
 use crate::models::patch;
-use crate::posters::{self, Owner};
 use crate::runtime::background;
 use crate::store::{Change, Domain};
 use crate::ui_int::to_ui;
@@ -65,20 +63,15 @@ struct Tiers {
     /// The series of each rank, kept so that their rows are patched in place.
     series: RefCell<HashMap<i64, Rc<VecModel<StatSerie>>>>,
     unranked: Rc<VecModel<StatSerie>>,
-    /// `None` while loading.
-    posters: RefCell<HashMap<i64, Option<slint::Image>>>,
-    /// Set when the page closes, for the posters still queued.
-    canceled: RefCell<Arc<AtomicBool>>,
+    posters: RefCell<Slots<slint::Image>>,
 }
 
 pub struct ServerStatsPage {
     state: RefCell<Loaded<ServerStatsDto>>,
     libraries: Rc<VecModel<StatRow>>,
     never_read: Rc<VecModel<StatSerie>>,
-    /// Of the never read series; `None` while loading and when there is none.
-    posters: RefCell<HashMap<i64, Option<slint::Image>>>,
-    /// Set when the page closes, for the posters still queued.
-    canceled: RefCell<Arc<AtomicBool>>,
+    /// Of the never read series.
+    posters: RefCell<Slots<slint::Image>>,
 }
 
 impl UserStatsPage {
@@ -111,21 +104,16 @@ impl ServerStatsPage {
             libraries: Rc::default(),
             never_read: Rc::default(),
             posters: RefCell::default(),
-            canceled: RefCell::default(),
         });
         app.store().ensure_series(app);
         app.store().subscribe(&page, |app, page, change| {
-            if let crate::store::Change::Poster(id) = change {
-                page.posters.borrow_mut().remove(id);
-                render_server(page, app);
-            }
-            if matches!(
-                change,
-                crate::store::Change::SeriesLoaded
-                    | crate::store::Change::Serie(_)
-                    | crate::store::Change::SerieRemoved(_)
-            ) {
-                render_server(page, app);
+            let forgotten = page.posters.borrow_mut().invalidate(change);
+            match change {
+                // Their posters are only asked for the series the store knows.
+                Change::Resync => app.store().ensure_series(app),
+                Change::Poster(_) if forgotten => render_server(page, app),
+                Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) => render_server(page, app),
+                _ => {}
             }
         });
         if let Some(api) = app.api() {
@@ -158,7 +146,6 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
 pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {
     page.state.borrow_mut().shown = true;
-    page.tiers.canceled.take();
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_ranks(ModelRc::from(page.ranks.clone()));
@@ -176,7 +163,6 @@ pub fn user_closed(page: &Rc<UserStatsPage>) {
     page.state.borrow_mut().shown = false;
     // Posters are released; the response cache gives them back.
     let tiers = &page.tiers;
-    tiers.canceled.borrow().store(true, Ordering::Relaxed);
     tiers.posters.borrow_mut().clear();
     tiers.series.borrow_mut().clear();
     tiers.rows.set_vec(Vec::new());
@@ -185,6 +171,7 @@ pub fn user_closed(page: &Rc<UserStatsPage>) {
 
 /// Follows the store.
 fn user_changed(app: &Rc<App>, page: &Rc<UserStatsPage>, change: &Change) {
+    let forgotten = page.tiers.posters.borrow_mut().invalidate(change);
     if !page.state.borrow().shown {
         return;
     }
@@ -193,9 +180,7 @@ fn user_changed(app: &Rc<App>, page: &Rc<UserStatsPage>, change: &Change) {
             show_ranks(app);
             load_tiers(app, page);
         }
-        Change::Poster(id) => {
-            page.tiers.posters.borrow_mut().remove(id);
-        }
+        Change::Poster(_) if forgotten => {}
         Change::Catalog(Domain::Ranks)
         | Change::CatalogFailed(Domain::Ranks, _)
         | Change::SeriesLoaded
@@ -278,7 +263,6 @@ fn move_serie(app: &Rc<App>, page: &Rc<UserStatsPage>, serie_id: i64, rank_id: i
 
 pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
     page.state.borrow_mut().shown = true;
-    page.canceled.take();
     let window = app.window();
     let data = window.global::<StatsData>();
     data.set_libraries(ModelRc::from(page.libraries.clone()));
@@ -289,7 +273,6 @@ pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
 pub fn server_closed(page: &Rc<ServerStatsPage>) {
     page.state.borrow_mut().shown = false;
     // Posters are released; the response cache gives them back.
-    page.canceled.borrow().store(true, Ordering::Relaxed);
     page.posters.borrow_mut().clear();
     page.never_read.set_vec(Vec::new());
 }
@@ -411,7 +394,7 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
         id: to_ui(serie.id),
         title: serie.title.as_str().into(),
         chapter_count: serie.chapter_count,
-        poster: posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
+        poster: posters.get(Picture::Poster(serie.id)).cloned().unwrap_or_default(),
     };
     let mut models = tiers.series.borrow_mut();
     models.retain(|id, _| grouped.iter().any(|(rank, _)| rank.id == *id));
@@ -435,32 +418,31 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     );
     drop(models);
 
-    let size = (TIER_POSTER_WIDTH, TIER_POSTER_WIDTH * 1.5);
+    let decode = Decode::cover(app, (TIER_POSTER_WIDTH, TIER_POSTER_WIDTH * 1.5));
     for serie in &series {
         let id = serie.id;
-        if posters.contains_key(&id) {
+        let Some(load) = posters.ask(Picture::Poster(id)) else {
             continue;
-        }
-        posters.insert(id, None);
+        };
         let page_ref = Rc::downgrade(page);
-        let canceled = tiers.canceled.borrow().clone();
-        posters::fetch(app, Owner::Serie(id), size, canceled, move |image| {
-            if let Some(page) = page_ref.upgrade() {
+        artwork::fetch(app, Picture::Poster(id), decode, load.clone(), move |fetched| {
+            let Some(page) = page_ref.upgrade() else { return };
+            let mut posters = page.tiers.posters.borrow_mut();
+            // Closed or changed meanwhile.
+            if posters.finish(Picture::Poster(id), &load, fetched)
+                && let Some(image) = posters.get(Picture::Poster(id))
+            {
                 set_tier_poster(&page, id, image);
             }
         });
     }
 }
 
-fn set_tier_poster(page: &UserStatsPage, id: i64, image: slint::Image) {
+fn set_tier_poster(page: &UserStatsPage, id: i64, image: &slint::Image) {
     let tiers = &page.tiers;
-    // Closed or changed meanwhile.
-    let mut posters = tiers.posters.borrow_mut();
-    let Some(slot) = posters.get_mut(&id) else { return };
-    *slot = Some(image.clone());
     let models = tiers.series.borrow();
     for model in models.values().map(|model| &**model).chain([&*tiers.unranked]) {
-        set_poster_in(model, id, &image);
+        set_poster_in(model, id, image);
     }
 }
 
@@ -621,35 +603,31 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
             id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             chapter_count: serie.chapter_count,
-            poster: posters.get(&serie.id).cloned().flatten().unwrap_or_default(),
+            poster: posters.get(Picture::Poster(serie.id)).cloned().unwrap_or_default(),
         })
         .collect();
     patch(&page.never_read, rows, |row| row.id);
 
     // At the widest a preview gets.
     let width = window.global::<CardMetrics>().get_max_width();
+    let decode = Decode::cover(app, (width, width * 1.5));
     for serie in never {
         let id = serie.id;
-        if posters.contains_key(&id) {
+        let Some(load) = posters.ask(Picture::Poster(id)) else {
             continue;
-        }
-        posters.insert(id, None);
+        };
         let page_ref = Rc::downgrade(page);
-        let canceled = page.canceled.borrow().clone();
-        posters::fetch(app, Owner::Serie(id), (width, width * 1.5), canceled, move |image| {
-            if let Some(page) = page_ref.upgrade() {
-                set_poster(&page, id, image);
+        artwork::fetch(app, Picture::Poster(id), decode, load.clone(), move |fetched| {
+            let Some(page) = page_ref.upgrade() else { return };
+            let mut posters = page.posters.borrow_mut();
+            // Closed or changed meanwhile.
+            if posters.finish(Picture::Poster(id), &load, fetched)
+                && let Some(image) = posters.get(Picture::Poster(id))
+            {
+                set_poster_in(&page.never_read, id, image);
             }
         });
     }
-}
-
-fn set_poster(page: &ServerStatsPage, id: i64, image: slint::Image) {
-    // Closed or changed meanwhile.
-    let mut posters = page.posters.borrow_mut();
-    let Some(slot) = posters.get_mut(&id) else { return };
-    *slot = Some(image.clone());
-    set_poster_in(&page.never_read, id, &image);
 }
 
 /// `12.3 GB`, one decimal.

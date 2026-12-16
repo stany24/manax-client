@@ -5,6 +5,8 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use manax_library::dto::chapter::ChapterDto;
@@ -15,12 +17,12 @@ use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::browse::full_name;
-use crate::images::{decode_to_cover, decode_to_width};
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
-use crate::runtime::{background, compute, poster_permits};
+use crate::runtime::background;
 use crate::serie_page::tag_chips;
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
@@ -48,12 +50,10 @@ struct RecentState {
     items: Vec<ContinueReadingDto>,
     /// Moves when the list asked for would be out of date.
     version: u64,
-    /// By serie; `None` while loading and when there is none.
-    posters: HashMap<i64, Option<slint::Image>>,
+    /// The posters of the series shown, and the banners of the featured ones.
+    pictures: Slots<slint::Image>,
     /// The width the posters are decoded at, in logical pixels.
     poster_width: f32,
-    /// Of the featured series, as `posters`.
-    banners: HashMap<i64, Option<slint::Image>>,
     timer: Rc<Timer>,
     /// The serie and chapter to open once the chapters of the serie are loaded.
     opening: Option<(i64, i64)>,
@@ -117,8 +117,7 @@ pub fn closed(recent: &Rc<Recent>) {
     state.opening = None;
     state.timer.stop();
     // Loads in flight are dropped with their entry.
-    state.posters.retain(|_, poster| poster.is_some());
-    state.banners.retain(|_, banner| banner.is_some());
+    state.pictures.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
 }
 
 /// Opens the reader on the chapter asked for, once the serie's chapters are there.
@@ -238,7 +237,9 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     let mut state = recent.state.borrow_mut();
     // The previews were made wider or narrower.
     if state.poster_width != width {
-        state.posters.clear();
+        state
+            .pictures
+            .retain(|picture, _| !matches!(picture, Picture::Poster(_)));
         state.poster_width = width;
     }
     let continuing: Vec<(Rc<SerieDto>, &ContinueReadingDto)> = state
@@ -270,33 +271,26 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     patch(&state.updated, updated_cards, |card| card.id);
     patch(&state.continuing, continue_cards, |card| card.serie_id);
 
-    let missing: Vec<i64> = wanted
-        .into_iter()
-        .filter(|id| !state.posters.contains_key(id))
-        .collect();
-    for &id in &missing {
-        state.posters.insert(id, None);
-    }
     let banners = app.store().feature(FeatureType::Banners);
-    let missing_banners: Vec<i64> = featured
-        .iter()
-        .map(|serie| serie.id)
-        .filter(|id| banners && !state.banners.contains_key(id))
+    let loads: Vec<_> = wanted
+        .into_iter()
+        .map(Picture::Poster)
+        .chain(
+            featured
+                .iter()
+                .filter(|_| banners)
+                .map(|serie| Picture::Banner(serie.id)),
+        )
+        .filter_map(|picture| Some((picture, state.pictures.ask(picture)?)))
         .collect();
-    for &id in &missing_banners {
-        state.banners.insert(id, None);
-    }
     drop(state);
-    for id in missing {
-        load_image(app, Rc::downgrade(recent), Picture::Poster(id));
-    }
-    for id in missing_banners {
-        load_image(app, Rc::downgrade(recent), Picture::Banner(id));
+    for (picture, load) in loads {
+        load_image(app, Rc::downgrade(recent), picture, load);
     }
 }
 
 fn poster_of(state: &RecentState, id: i64) -> slint::Image {
-    state.posters.get(&id).cloned().flatten().unwrap_or_default()
+    state.pictures.get(Picture::Poster(id)).cloned().unwrap_or_default()
 }
 
 /// The series that got a chapter last, the newest first, with the number of that chapter. Asks for the chapters of the
@@ -356,7 +350,11 @@ fn featured_cards(app: &Rc<App>, state: &RecentState, featured: &[Rc<SerieDto>])
                 tags: ModelRc::new(VecModel::from(tag_chips(app, serie))),
                 persons: names.join(", ").into(),
                 poster: poster_of(state, serie.id),
-                banner: state.banners.get(&serie.id).cloned().flatten().unwrap_or_default(),
+                banner: state
+                    .pictures
+                    .get(Picture::Banner(serie.id))
+                    .cloned()
+                    .unwrap_or_default(),
             }
         })
         .collect()
@@ -385,81 +383,37 @@ fn poster_width(app: &App) -> f32 {
     POSTER_WIDTH.max(app.window().global::<CardMetrics>().get_max_width())
 }
 
-#[derive(Clone, Copy)]
-enum Picture {
-    Poster(i64),
-    Banner(i64),
-}
-
 /// Fetches a poster at the size of the featured one, or a banner as wide as the window.
-fn load_image(app: &Rc<App>, recent: Weak<Recent>, picture: Picture) {
-    let Some(api) = app.api() else { return };
+fn load_image(app: &Rc<App>, recent: Weak<Recent>, picture: Picture, load: Arc<AtomicBool>) {
     let window = app.window();
-    let scale = window.window().scale_factor();
-    let width = (poster_width(app) * scale).round() as u32;
-    let height = width * 3 / 2;
-    // Already in physical pixels.
-    let banner_width = window.window().size().width;
-    let app = app.clone();
-    App::spawn(async move {
-        let result = background(async move {
-            let _permit = poster_permits().acquire_owned().await;
-            let (bytes, id) = match picture {
-                Picture::Poster(id) => (api.serie_poster(id).await?, id),
-                Picture::Banner(id) => (api.serie_banner(id).await?, id),
-            };
-            let Some(bytes) = bytes else {
-                return Ok(None);
-            };
-            let decoded = compute(move || match picture {
-                Picture::Poster(_) => decode_to_cover(&bytes, width, height),
-                Picture::Banner(_) => decode_to_width(&bytes, banner_width),
-            });
-            Ok(match decoded.await {
-                Ok(pixels) => Some(pixels),
-                Err(error) => {
-                    tracing::warn!(serie = id, error = error.0, "unreadable image");
-                    None
-                }
-            })
-        })
-        .await;
-        match result {
-            Ok(Some(pixels)) => {
-                let Some(recent) = recent.upgrade() else { return };
-                let mut state = recent.state.borrow_mut();
-                let slot = match picture {
-                    Picture::Poster(id) => state.posters.get_mut(&id),
-                    Picture::Banner(id) => state.banners.get_mut(&id),
-                };
-                match slot {
-                    Some(slot) => *slot = Some(pixels.into_image()),
-                    // Closed or changed meanwhile.
-                    None => return,
-                }
-                drop(state);
-                render(&app, &recent);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                app.failed(&error);
-            }
+    let decode = if let Picture::Banner(_) = picture {
+        // Already in physical pixels.
+        Decode::Width(window.window().size().width)
+    } else {
+        let width = (poster_width(app) * window.window().scale_factor()).round() as u32;
+        Decode::Cover(width, width * 3 / 2)
+    };
+    let weak = Rc::downgrade(app);
+    artwork::fetch(app, picture, decode, load.clone(), move |fetched| {
+        let (Some(app), Some(recent)) = (weak.upgrade(), recent.upgrade()) else {
+            return;
+        };
+        let changed = {
+            let mut state = recent.state.borrow_mut();
+            state.pictures.finish(picture, &load, fetched) && state.pictures.get(picture).is_some()
+        };
+        if changed {
+            render(&app, &recent);
         }
     });
 }
 
 /// Follows the store: the series and what their cards show, and what changes the series in progress.
 fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
+    recent.state.borrow_mut().pictures.invalidate(change);
     match change {
         Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
-        Change::Poster(id) => {
-            recent.state.borrow_mut().posters.remove(id);
-            render(app, recent);
-        }
-        Change::Banner(id) => {
-            recent.state.borrow_mut().banners.remove(id);
-            render(app, recent);
-        }
+        Change::Poster(_) | Change::Banner(_) => render(app, recent),
         Change::Read(_) | Change::UnknownChapterRemoved => {
             refresh_later(app, recent);
             render(app, recent);
@@ -478,10 +432,6 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             }
         }
         Change::Resync => {
-            let mut state = recent.state.borrow_mut();
-            state.posters.clear();
-            state.banners.clear();
-            drop(state);
             if recent.state.borrow().shown {
                 refresh(app, recent);
             }
@@ -490,7 +440,11 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
         // Off, the featured series show their poster.
         Change::Features => {
             if !app.store().feature(FeatureType::Banners) {
-                recent.state.borrow_mut().banners.clear();
+                recent
+                    .state
+                    .borrow_mut()
+                    .pictures
+                    .retain(|picture, _| !matches!(picture, Picture::Banner(_)));
             }
             render(app, recent);
         }

@@ -13,8 +13,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Fetched, Picture};
 use crate::popup::{self, Form, Popup};
-use crate::posters::{self, Owner};
 use crate::runtime::background;
 use crate::ui_int::to_ui;
 use crate::{PopupData, PopupKind, SerieLinkRow, SerieOption, UploadSettingsData, cleanup, collate, notices};
@@ -124,13 +124,15 @@ fn show_options(app: &Rc<App>, candidates: &[SerieLinkCandidateDto], canceled: A
     data.set_options(ModelRc::from(options.clone()));
     for (row, (serie, _)) in found.iter().enumerate() {
         let options = options.clone();
-        posters::fetch(
+        artwork::fetch(
             app,
-            Owner::Serie(serie.id),
-            POSTER_SIZE,
+            Picture::Poster(serie.id),
+            Decode::cover(app, POSTER_SIZE),
             canceled.clone(),
-            move |poster| {
-                if let Some(mut option) = options.row_data(row) {
+            move |fetched| {
+                if let Fetched::Loaded(poster) = fetched
+                    && let Some(mut option) = options.row_data(row)
+                {
                     option.poster = poster;
                     options.set_row_data(row, option);
                 }

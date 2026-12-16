@@ -11,13 +11,13 @@ use manax_library::dto::person::{PersonDto, PersonSerieDto, PersonUpdateDto};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::{self, Decode, Picture, Slots};
 use crate::browse::full_name;
 use crate::manga_updates::{self, Author, Candidate};
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::notices;
 use crate::popup::{self, Form, Popup};
-use crate::posters::{self, Owner};
 use crate::prepare;
 use crate::runtime::background;
 use crate::store::{Change, Domain};
@@ -44,11 +44,8 @@ struct PersonState {
     role: Option<i64>,
     roles: Rc<VecModel<RoleRow>>,
     series: Rc<VecModel<LinkedCard>>,
-    /// `None` while loading and when there is none.
-    poster: Option<Option<slint::Image>>,
-    serie_posters: HashMap<i64, Option<slint::Image>>,
-    /// Set when the page closes, for the posters still queued.
-    canceled: Arc<AtomicBool>,
+    /// The person's poster and those of the series.
+    posters: Slots<slint::Image>,
     /// Asking MangaUpdates.
     enriching: bool,
 }
@@ -297,7 +294,7 @@ fn reload_poster(app: &Rc<App>, person_id: i64) {
     let Some(page) = app.current_person().filter(|page| page.person_id == person_id) else {
         return;
     };
-    page.state.borrow_mut().poster = None;
+    page.state.borrow_mut().posters.forget(Picture::PersonPoster(person_id));
     render(app, &page);
 }
 
@@ -306,7 +303,6 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonPage>) {
     let scroll = {
         let mut state = page.state.borrow_mut();
         state.shown = true;
-        state.canceled = Arc::default();
         let window = app.window();
         let data = window.global::<PersonData>();
         data.set_roles(ModelRc::from(state.roles.clone()));
@@ -323,9 +319,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<PersonPage>) {
     state.shown = false;
     state.scroll = app.window().global::<PersonData>().get_content_y();
     // Released; the response cache gives them back.
-    state.canceled.store(true, Ordering::Relaxed);
-    state.poster = None;
-    state.serie_posters.clear();
+    state.posters.clear();
 }
 
 fn load(app: &Rc<App>, page: &Rc<PersonPage>) {
@@ -405,10 +399,9 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
             id: to_ui(serie.id),
             title: serie.title.as_str().into(),
             poster: state
-                .serie_posters
-                .get(&serie.id)
+                .posters
+                .get(Picture::Poster(serie.id))
                 .cloned()
-                .flatten()
                 .unwrap_or_default(),
             // No relation to show.
             relation: -1,
@@ -420,49 +413,46 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
     data.set_description(person.description.as_str().into());
     data.set_enriching(state.enriching);
     data.set_selected_role(to_ui(state.role.unwrap_or(0)));
-    data.set_poster(state.poster.clone().flatten().unwrap_or_default());
+    data.set_poster(
+        state
+            .posters
+            .get(Picture::PersonPoster(page.person_id))
+            .cloned()
+            .unwrap_or_default(),
+    );
 
-    let missing: Vec<i64> = series
+    let loads: Vec<_> = series
         .iter()
-        .map(|serie| serie.id)
-        .filter(|id| !state.serie_posters.contains_key(id))
+        .map(|serie| Picture::Poster(serie.id))
+        .chain([Picture::PersonPoster(page.person_id)])
+        .filter_map(|picture| Some((picture, state.posters.ask(picture)?)))
         .collect();
-    for &id in &missing {
-        state.serie_posters.insert(id, None);
-    }
-    let poster_missing = state.poster.is_none();
-    if poster_missing {
-        state.poster = Some(None);
-    }
-    let canceled = state.canceled.clone();
     drop(state);
 
-    for id in missing {
-        load_poster(app, page, Owner::Serie(id), SERIE_POSTER, canceled.clone());
-    }
-    if poster_missing {
-        load_poster(app, page, Owner::Person(page.person_id), POSTER, canceled);
+    for (picture, load) in loads {
+        load_poster(app, page, picture, load);
     }
 }
 
-fn load_poster(app: &Rc<App>, page: &Rc<PersonPage>, owner: Owner, size: (f32, f32), canceled: Arc<AtomicBool>) {
+fn load_poster(app: &Rc<App>, page: &Rc<PersonPage>, picture: Picture, load: Arc<AtomicBool>) {
+    let size = if let Picture::PersonPoster(_) = picture {
+        POSTER
+    } else {
+        SERIE_POSTER
+    };
     let weak_app = Rc::downgrade(app);
     let page = Rc::downgrade(page);
-    posters::fetch(app, owner, size, canceled, move |image| {
+    artwork::fetch(app, picture, Decode::cover(app, size), load.clone(), move |fetched| {
         let (Some(app), Some(page)) = (weak_app.upgrade(), page.upgrade()) else {
             return;
         };
-        {
+        let changed = {
             let mut state = page.state.borrow_mut();
-            let slot = match owner {
-                Owner::Serie(id) => state.serie_posters.get_mut(&id),
-                Owner::Person(_) => state.poster.as_mut(),
-            };
-            // Closed meanwhile.
-            let Some(slot) = slot else { return };
-            *slot = Some(image);
+            state.posters.finish(picture, &load, fetched) && state.posters.get(picture).is_some()
+        };
+        if changed {
+            render(&app, &page);
         }
-        render(&app, &page);
     });
 }
 
@@ -471,16 +461,12 @@ fn changed(app: &Rc<App>, page: &Rc<PersonPage>, change: &Change) {
     if !page.state.borrow().shown {
         return;
     }
+    let forgotten = page.state.borrow_mut().posters.invalidate(change);
     match change {
         Change::Resync => load(app, page),
         Change::CatalogFailed(Domain::Persons, key) => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Poster(id) => {
-            if page.state.borrow_mut().serie_posters.remove(id).is_none() {
-                return;
-            }
-        }
         // Missing again: the render fetches it.
-        Change::PersonPoster(id) if *id == page.person_id => page.state.borrow_mut().poster = None,
+        Change::Poster(_) | Change::PersonPoster(_) if forgotten => {}
         Change::Catalog(Domain::Persons | Domain::PersonRoles)
         | Change::SeriesLoaded
         | Change::Serie(_)
