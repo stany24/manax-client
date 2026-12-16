@@ -2,12 +2,11 @@
 //! persons, related and similar series). Everything is rows of one virtualized list, built from the store and patched
 //! in place when it changes.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use manax_library::api::{ApiError, ManaxApi};
@@ -458,7 +457,6 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
         .chain(relations.iter().chain(&similar).map(|(serie, _)| serie.id))
         .map(Picture::Poster)
         .chain(banner)
-        .filter_map(|picture| Some((picture, state.pictures.ask(picture)?)))
         .collect();
 
     if let Some(serie) = &serie {
@@ -496,8 +494,22 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     patch(&state.rows, rows, |row| (row.kind, row.id));
     drop(state);
 
-    for (picture, load) in loads {
-        load_image(app, page, picture, load);
+    for picture in loads {
+        // The banner is as wide as the window, already in physical pixels.
+        let decode = match picture {
+            Picture::Banner(_) => Decode::Width(app.window().window().size().width),
+            _ if picture == Picture::Poster(page.serie_id) => Decode::cover(app, POSTER),
+            _ => Decode::cover(app, LINKED_POSTER),
+        };
+        artwork::want(
+            app,
+            page,
+            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.pictures),
+            picture,
+            decode,
+            |_, image| image,
+            |app, page, _| render(app, page),
+        );
     }
 }
 
@@ -616,30 +628,6 @@ pub fn tag_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<TagChip> {
             color: Color::from_argb_encoded(tag.color_argb.cast_unsigned()),
         })
         .collect()
-}
-
-/// Fetches the poster of this serie or of a linked one, or the banner, as wide as the window.
-fn load_image(app: &Rc<App>, page: &Rc<SeriePage>, picture: Picture, load: Arc<AtomicBool>) {
-    let decode = match picture {
-        // Already in physical pixels.
-        Picture::Banner(_) => Decode::Width(app.window().window().size().width),
-        _ if picture == Picture::Poster(page.serie_id) => Decode::cover(app, POSTER),
-        _ => Decode::cover(app, LINKED_POSTER),
-    };
-    let weak = Rc::downgrade(app);
-    let page = Rc::downgrade(page);
-    artwork::fetch(app, picture, decode, load.clone(), move |fetched| {
-        let (Some(app), Some(page)) = (weak.upgrade(), page.upgrade()) else {
-            return;
-        };
-        let changed = {
-            let mut state = page.state.borrow_mut();
-            state.pictures.finish(picture, &load, fetched) && state.pictures.get(picture).is_some()
-        };
-        if changed {
-            render(&app, &page);
-        }
-    });
 }
 
 impl View for SeriePage {

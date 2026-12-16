@@ -1,5 +1,6 @@
 //! Posters and banners as shown: the one fetch of them, a few at a time, and where each load stands.
 
+use std::cell::RefMut;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -101,6 +102,38 @@ pub fn fetch(
             }
         });
     });
+}
+
+/// Fetches `picture` into the page's slots unless it is there or loading; `arrived` runs on the UI thread only when
+/// the picture is loaded and still wanted, with the page still alive. `slots` must not be borrowed by the caller.
+pub fn want<P: 'static, V: 'static>(
+    app: &Rc<App>,
+    page: &Rc<P>,
+    slots: fn(&P) -> RefMut<'_, Slots<V>>,
+    picture: Picture,
+    decode: Decode,
+    store: fn(&P, slint::Image) -> V,
+    arrived: fn(&Rc<App>, &Rc<P>, Picture),
+) {
+    let Some(load) = slots(page).ask(picture) else { return };
+    let app_ref = Rc::downgrade(app);
+    let page = Rc::downgrade(page);
+    fetch(app, picture, decode, load.clone(), move |fetched| {
+        let (Some(app), Some(page)) = (app_ref.upgrade(), page.upgrade()) else {
+            return;
+        };
+        // Before the slots are borrowed: `store` may read the page.
+        let fetched = fetched.map(|image| store(&page, image));
+        let wanted = settle(&mut slots(&page), picture, &load, fetched);
+        if wanted {
+            arrived(&app, &page, picture);
+        }
+    });
+}
+
+/// Finishes the load; whether its picture is there to be shown.
+fn settle<V>(slots: &mut Slots<V>, picture: Picture, load: &Arc<AtomicBool>, fetched: Fetched<V>) -> bool {
+    slots.finish(picture, load, fetched) && slots.get(picture).is_some()
 }
 
 pub enum Slot<V> {
@@ -216,7 +249,7 @@ impl<V> Slots<V> {
 mod tests {
     use std::sync::atomic::Ordering;
 
-    use super::{Fetched, Picture, Slots};
+    use super::{Fetched, Picture, Slots, settle};
     use crate::store::Change;
 
     const POSTER: Picture = Picture::Poster(1);
@@ -250,6 +283,25 @@ mod tests {
         assert!(!slots.finish(POSTER, &old, Fetched::Loaded(1)));
         assert!(slots.finish(POSTER, &new, Fetched::Loaded(2)));
         assert_eq!(slots.get(POSTER), Some(&2));
+    }
+
+    #[test]
+    fn only_a_loaded_picture_still_wanted_arrives() {
+        let mut slots = Slots::<u8>::default();
+        let old = slots.ask(POSTER).unwrap();
+        slots.forget(POSTER);
+        let new = slots.ask(POSTER).unwrap();
+        assert!(!settle(&mut slots, POSTER, &old, Fetched::Loaded(1)));
+        assert!(!settle(&mut slots, POSTER, &new, Fetched::Missing));
+        assert!(slots.ask(POSTER).is_none());
+    }
+
+    #[test]
+    fn a_canceled_load_frees_the_slot() {
+        let mut slots = Slots::<u8>::default();
+        let load = slots.ask(POSTER).unwrap();
+        assert!(!settle(&mut slots, POSTER, &load, Fetched::Canceled));
+        assert!(slots.ask(POSTER).is_some());
     }
 
     #[test]

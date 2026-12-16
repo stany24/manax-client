@@ -409,7 +409,7 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     data.set_tiers_status(if ranks.is_empty() { "NoRanks" } else { "" }.into());
     let (grouped, unranked) = group(&ranks, &series, given);
 
-    let mut posters = tiers.posters.borrow_mut();
+    let posters = tiers.posters.borrow();
     let card = |serie: &SerieDto| StatSerie {
         id: to_ui(serie.id),
         title: serie.title.as_str().into(),
@@ -439,22 +439,22 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     drop(models);
 
     let decode = Decode::cover(app, (TIER_POSTER_WIDTH, TIER_POSTER_WIDTH * 1.5));
+    drop(posters);
     for serie in &series {
-        let id = serie.id;
-        let Some(load) = posters.ask(Picture::Poster(id)) else {
-            continue;
-        };
-        let page_ref = Rc::downgrade(page);
-        artwork::fetch(app, Picture::Poster(id), decode, load.clone(), move |fetched| {
-            let Some(page) = page_ref.upgrade() else { return };
-            let mut posters = page.tiers.posters.borrow_mut();
-            // Closed or changed meanwhile.
-            if posters.finish(Picture::Poster(id), &load, fetched)
-                && let Some(image) = posters.get(Picture::Poster(id))
-            {
-                set_tier_poster(&page, id, image);
-            }
-        });
+        artwork::want(
+            app,
+            page,
+            |page| page.tiers.posters.borrow_mut(),
+            Picture::Poster(serie.id),
+            decode,
+            |_, image| image,
+            |_, page, picture| {
+                let Picture::Poster(id) = picture else { return };
+                if let Some(image) = page.tiers.posters.borrow().get(picture) {
+                    set_tier_poster(page, id, image);
+                }
+            },
+        );
     }
 }
 
@@ -616,7 +616,7 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
         .filter_map(|id| app.store().serie(*id))
         .collect();
     never.sort_by(|a, b| crate::collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));
-    let mut posters = page.posters.borrow_mut();
+    let posters = page.posters.borrow();
     let rows = never
         .iter()
         .map(|serie| StatSerie {
@@ -631,22 +631,22 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
     // At the widest a preview gets.
     let width = window.global::<CardMetrics>().get_max_width();
     let decode = Decode::cover(app, (width, width * 1.5));
+    drop(posters);
     for serie in never {
-        let id = serie.id;
-        let Some(load) = posters.ask(Picture::Poster(id)) else {
-            continue;
-        };
-        let page_ref = Rc::downgrade(page);
-        artwork::fetch(app, Picture::Poster(id), decode, load.clone(), move |fetched| {
-            let Some(page) = page_ref.upgrade() else { return };
-            let mut posters = page.posters.borrow_mut();
-            // Closed or changed meanwhile.
-            if posters.finish(Picture::Poster(id), &load, fetched)
-                && let Some(image) = posters.get(Picture::Poster(id))
-            {
-                set_poster_in(&page.never_read, id, image);
-            }
-        });
+        artwork::want(
+            app,
+            page,
+            |page| page.posters.borrow_mut(),
+            Picture::Poster(serie.id),
+            decode,
+            |_, image| image,
+            |_, page, picture| {
+                let Picture::Poster(id) = picture else { return };
+                if let Some(image) = page.posters.borrow().get(picture) {
+                    set_poster_in(&page.never_read, id, image);
+                }
+            },
+        );
     }
 }
 

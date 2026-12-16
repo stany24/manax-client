@@ -2,18 +2,16 @@
 //! posters are fetched for the rows on screen (and a few around), decoded at card size, and dropped again past
 //! `MAX_POSTERS`, least recently seen first.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
-use std::rc::{Rc, Weak};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::rc::Rc;
 
 use manax_library::dto::read::SerieProgressDto;
 use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Fetched, Picture, Slot, Slots};
+use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::filter::Filter;
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
@@ -477,65 +475,68 @@ fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let card_width = (metrics.get_max_width() * scale).round() as u32;
     let card_height = card_width * 3 / 2;
 
-    let mut state = page.state.borrow_mut();
-    if state.poster_width != card_width {
-        state.drop_posters();
-        state.poster_width = card_width;
-    }
-    let wanted = state.wanted(window.get_series_row_height());
-    state.tick += 1;
-    let tick = state.tick;
-
-    let state = &mut *state;
     let mut to_load = Vec::new();
-    for serie in &state.series[wanted.clone()] {
-        let picture = Picture::Poster(serie.id);
-        if let Some(cover) = state.posters.get_mut(picture) {
-            cover.seen = tick;
-        } else if let Some(load) = state.posters.ask(picture) {
-            to_load.push((serie.id, load));
+    {
+        let mut state = page.state.borrow_mut();
+        if state.poster_width != card_width {
+            state.drop_posters();
+            state.poster_width = card_width;
         }
-    }
+        let wanted = state.wanted(window.get_series_row_height());
+        state.tick += 1;
+        let tick = state.tick;
 
-    // Those that scrolled away.
-    state.posters.retain(|picture, slot| {
-        let Picture::Poster(id) = picture else { return true };
-        !matches!(slot, Slot::Loading(_)) || state.positions.get(&id).is_some_and(|p| wanted.contains(p))
-    });
-
-    let loaded = state.posters.loaded().count();
-    if loaded > MAX_POSTERS {
-        let mut evictable: Vec<(u64, i64)> = state
-            .posters
-            .loaded()
-            .filter_map(|(picture, cover)| match picture {
-                Picture::Poster(id) if cover.seen != tick => Some((cover.seen, id)),
-                _ => None,
-            })
-            .collect();
-        evictable.sort_unstable();
-        for (_, id) in evictable.into_iter().take(loaded - MAX_POSTERS) {
-            state.posters.forget(Picture::Poster(id));
-            state.refresh_card(id);
+        let state = &mut *state;
+        for serie in &state.series[wanted.clone()] {
+            let picture = Picture::Poster(serie.id);
+            if let Some(cover) = state.posters.get_mut(picture) {
+                cover.seen = tick;
+            } else {
+                to_load.push(picture);
+            }
         }
-    }
 
-    for (id, load) in to_load {
-        let weak = Rc::downgrade(page);
-        let decode = Decode::Cover(card_width, card_height);
-        artwork::fetch(app, Picture::Poster(id), decode, load.clone(), move |fetched| {
-            poster_loaded(&weak, id, &load, fetched);
+        // Those that scrolled away.
+        state.posters.retain(|picture, slot| {
+            let Picture::Poster(id) = picture else { return true };
+            !matches!(slot, Slot::Loading(_)) || state.positions.get(&id).is_some_and(|p| wanted.contains(p))
         });
-    }
-}
 
-fn poster_loaded(page: &Weak<SeriesPage>, id: i64, load: &Arc<AtomicBool>, fetched: Fetched<slint::Image>) {
-    let Some(page) = page.upgrade() else { return };
-    let mut state = page.state.borrow_mut();
-    let seen = state.tick;
-    let fetched = fetched.map(|image| Cover { image, seen });
-    if state.posters.finish(Picture::Poster(id), load, fetched) {
-        state.refresh_card(id);
+        let loaded = state.posters.loaded().count();
+        if loaded > MAX_POSTERS {
+            let mut evictable: Vec<(u64, i64)> = state
+                .posters
+                .loaded()
+                .filter_map(|(picture, cover)| match picture {
+                    Picture::Poster(id) if cover.seen != tick => Some((cover.seen, id)),
+                    _ => None,
+                })
+                .collect();
+            evictable.sort_unstable();
+            for (_, id) in evictable.into_iter().take(loaded - MAX_POSTERS) {
+                state.posters.forget(Picture::Poster(id));
+                state.refresh_card(id);
+            }
+        }
+    }
+
+    let decode = Decode::Cover(card_width, card_height);
+    for picture in to_load {
+        artwork::want(
+            app,
+            page,
+            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
+            picture,
+            decode,
+            |page, image| Cover {
+                image,
+                seen: page.state.borrow().tick,
+            },
+            |_, page, picture| {
+                let Picture::Poster(id) = picture else { return };
+                page.state.borrow().refresh_card(id);
+            },
+        );
     }
 }
 
