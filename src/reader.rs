@@ -623,8 +623,11 @@ fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>, leaving: bool) {
     let Some(api) = app.api() else { return };
     let app = app.clone();
     App::spawn(async move {
-        if let Err(error) = background(async move { api.mark_as_read(&read).await }).await {
-            app.failed(&error);
+        match background(async move { api.mark_as_read(&read).await }).await {
+            Ok(()) => app.store().history_reported(&app),
+            Err(error) => {
+                app.failed(&error);
+            }
         }
     });
 }

@@ -121,6 +121,8 @@ pub enum Change {
     IssuesFailed(String),
     /// How far the user is in each serie is loaded or changed.
     Progress,
+    /// This client reported a read: the history, which the server pushes no event for, changed.
+    History,
     /// The key of the error.
     ProgressFailed(String),
 }
@@ -1316,6 +1318,11 @@ impl Store {
             Effect::Uploads(uploads) => upload::follow_uploads(app, uploads),
             Effect::Permissions(permissions) => crate::sidebar::permissions_changed(app, &permissions),
         }
+    }
+
+    /// The reader's report reached the server.
+    pub fn history_reported(&self, app: &Rc<App>) {
+        self.dispatch(app, &[Change::History]);
     }
 
     /// Hands the changes to the subscribers, dropping those whose page is gone. A subscriber may subscribe or load.

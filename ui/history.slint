@@ -1,0 +1,119 @@
+import { ListView } from "std-widgets.slint";
+import { HistoryRow, Section, Sections } from "types.slint";
+import { InkButton, InkMuted, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
+import { Texts } from "texts.slint";
+
+/// What the history page shows.
+export global HistoryData {
+    in property <[HistoryRow]> rows;
+    // A key of `Texts`.
+    in property <string> status;
+    in property <bool> can-write;
+    // Older entries can be asked.
+    in property <bool> more;
+    in property <bool> loading-more;
+    in-out property <length> content-y;
+    // With the serie.
+    callback resume(int);
+    callback remove(int);
+    callback clear();
+    callback more-asked();
+}
+
+export component HistoryView inherits Rectangle {
+    VerticalLayout {
+        PageHeader {
+            title: Sections.label(Section.history);
+            if HistoryData.can-write && HistoryData.rows.length > 0: InkButton {
+                text: @tr("Clear history");
+                clicked => {
+                    HistoryData.clear();
+                }
+            }
+        }
+
+        if HistoryData.status != "": InkMuted {
+            text: Texts.text(HistoryData.status);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            height: 48px;
+        }
+
+        ListView {
+            content-y <=> HistoryData.content-y;
+            for row in HistoryData.rows: VerticalLayout {
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                if row.day != "": InkText {
+                    text: row.day;
+                    font-weight: 600;
+                    height: 40px;
+                    vertical-alignment: bottom;
+                }
+
+                InkRow {
+                    height: 76px;
+                    clickable: true;
+                    label: row.title;
+                    clicked => {
+                        HistoryData.resume(row.serie-id);
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 40px;
+                            height: 60px;
+                            source: row.poster;
+                            image-fit: cover;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        InkText {
+                            text: row.title;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+
+                        InkMuted {
+                            text: @tr("Chapter {}", row.number);
+                            font-size: Theme.font-size-small;
+                        }
+                    }
+
+                    InkMuted {
+                        text: row.time;
+                        vertical-alignment: center;
+                    }
+
+                    if HistoryData.can-write: VerticalLayout {
+                        alignment: center;
+                        InkRowButton {
+                            text: @tr("Remove");
+                            clicked => {
+                                HistoryData.remove(row.serie-id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if HistoryData.more: HorizontalLayout {
+            alignment: center;
+            padding: Theme.spacing;
+            InkButton {
+                text: @tr("Show older");
+                enabled: !HistoryData.loading-more;
+                clicked => {
+                    HistoryData.more-asked();
+                }
+            }
+        }
+    }
+}

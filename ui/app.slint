@@ -8,6 +8,7 @@ import { ReaderView } from "reader.slint";
 import { Sidebar } from "sidebar.slint";
 import { TagsData, TagsView } from "tags.slint";
 import { RanksData, RanksView } from "ranks.slint";
+import { HistoryData, HistoryView } from "history.slint";
 import { CategoriesData } from "categories.slint";
 import { StatsData, UserStatsView, ServerStatsView } from "stats.slint";
 import { IssuesData, IssuesView } from "issues.slint";
@@ -56,6 +57,7 @@ import {
     RoleRow,
     TagRow,
     RankRow,
+    HistoryRow,
     StatRow,
     StatSerie,
     Tier,
@@ -138,10 +140,12 @@ export {
     PopupKind,
     RoleRow,
     TagRow,
+    HistoryRow,
     RankRow,
     StatRow,
     StatSerie,
     Tier,
+    HistoryData,
     RanksData,
     CategoriesData,
     StatsData,
@@ -372,6 +376,10 @@ export component AppWindow inherits Window {
 
             RanksView {
                 visible: root.screen == Screen.ranks;
+            }
+
+            HistoryView {
+                visible: root.screen == Screen.history;
             }
 
             UserStatsView {

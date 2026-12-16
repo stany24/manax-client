@@ -10,6 +10,7 @@ use crate::person::PersonPage;
 use crate::persons::PersonsPage;
 use crate::ranks::RanksPage;
 use crate::reader::ReaderPage;
+use crate::reading_history::HistoryPage;
 use crate::serie_page::SeriePage;
 use crate::series::SeriesPage;
 use crate::server_settings::ServerSettingsPage;
@@ -18,8 +19,8 @@ use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, account, browse, issues, person, persons, popup, ranks, reader, serie_page, server_settings,
-    stats, tags, upload, users,
+    Screen, Section, account, browse, issues, person, persons, popup, ranks, reader, reading_history, serie_page,
+    server_settings, stats, tags, upload, users,
 };
 
 #[derive(Clone)]
@@ -30,6 +31,7 @@ pub enum Page {
     Reader(Rc<ReaderPage>),
     Tags(Rc<TagsPage>),
     Ranks(Rc<RanksPage>),
+    History(Rc<HistoryPage>),
     /// The browse page with one tab per category of the user.
     Categories(Rc<BrowsePage>),
     UserStats(Rc<UserStatsPage>),
@@ -52,6 +54,7 @@ impl Page {
             Page::Reader(_) => Screen::Reader,
             Page::Tags(_) => Screen::Tags,
             Page::Ranks(_) => Screen::Ranks,
+            Page::History(_) => Screen::History,
             Page::Categories(_) => Screen::Browse,
             Page::UserStats(_) => Screen::UserStats,
             Page::ServerStats(_) => Screen::ServerStats,
@@ -72,6 +75,7 @@ impl Page {
             Page::Serie(_) | Page::Reader(_) | Page::Person(_) => Section::None,
             Page::Tags(_) => Section::Tags,
             Page::Ranks(_) => Section::Ranks,
+            Page::History(_) => Section::History,
             Page::Categories(_) => Section::Categories,
             Page::UserStats(_) => Section::UserStats,
             Page::ServerStats(_) => Section::ServerStats,
@@ -92,6 +96,7 @@ impl Page {
             Page::Reader(page) => reader::opened(app, page),
             Page::Tags(page) => tags::opened(app, page),
             Page::Ranks(page) => ranks::opened(app, page),
+            Page::History(page) => reading_history::opened(app, page),
             Page::Categories(page) => browse::opened(app, page),
             Page::UserStats(page) => stats::user_opened(app, page),
             Page::ServerStats(page) => stats::server_opened(app, page),
@@ -116,6 +121,7 @@ impl Page {
             Page::Reader(page) => reader::closed(app, page),
             Page::Tags(page) => tags::closed(app, page),
             Page::Ranks(page) => ranks::closed(app, page),
+            Page::History(page) => reading_history::closed(app, page),
             Page::Categories(page) => browse::closed(app, page),
             Page::UserStats(page) => stats::user_closed(page),
             Page::ServerStats(page) => stats::server_closed(page),
@@ -138,6 +144,7 @@ impl Page {
             Page::Reader(_) => "reader",
             Page::Tags(_) => "tags",
             Page::Ranks(_) => "ranks",
+            Page::History(_) => "history",
             Page::Categories(_) => "categories",
             Page::UserStats(_) => "user-stats",
             Page::ServerStats(_) => "server-stats",
@@ -211,6 +218,13 @@ impl App {
     pub fn current_reader(&self) -> Option<Rc<ReaderPage>> {
         match self.current_page() {
             Some(Page::Reader(page)) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub fn current_history(&self) -> Option<Rc<HistoryPage>> {
+        match self.current_page() {
+            Some(Page::History(page)) => Some(page),
             _ => None,
         }
     }
