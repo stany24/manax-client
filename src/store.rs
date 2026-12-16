@@ -19,6 +19,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::action::Action;
 use manax_library::dto::age_rating::AgeRatingDto;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::{Feature, FeatureType};
@@ -1120,6 +1121,11 @@ impl Store {
         self.can(permission) && permission.allowed(|feature| self.feature(feature))
     }
 
+    /// Whether the user holds every permission of the action and its features are on.
+    pub fn allows_action(&self, action: Action) -> bool {
+        action.allowed(|permission| self.can(permission), |feature| self.feature(feature))
+    }
+
     /// Loads the volumes of a serie unless they are loaded or loading, when the user may read them; `Volumes` or
     /// `VolumesFailed` follows.
     pub fn ensure_volumes(&self, app: &Rc<App>, serie_id: i64) {
@@ -1180,7 +1186,7 @@ impl Store {
     }
 
     fn load_progress(&self, app: &Rc<App>, reload: bool) {
-        if !self.can(Permission::ReadChapterRead) || !self.can(Permission::ReadChapters) {
+        if !self.allows_action(Action::ReadProgress) {
             return;
         }
         self.load(

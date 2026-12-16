@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
+use manax_library::dto::action::Action;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
@@ -145,7 +146,7 @@ fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
         state.version += 1;
         state.version
     };
-    let allowed = app.store().can(Permission::ReadChapterRead) && app.store().can(Permission::ReadChapters);
+    let allowed = app.store().allows_action(Action::ReadProgress);
     let Some(api) = app.api().filter(|_| allowed) else {
         recent.state.borrow_mut().items.clear();
         render(app, recent);
@@ -329,7 +330,7 @@ fn updated_series(app: &Rc<App>, series: Vec<Rc<SerieDto>>, count: usize) -> Vec
 /// The badge of a serie's poster: nothing until the progress is loaded; `Progress` renders again.
 fn unread_of(app: &App, serie: &SerieDto) -> usize {
     let store = app.store();
-    if !(store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters)) {
+    if !store.allows_action(Action::ReadProgress) {
         return 0;
     }
     store

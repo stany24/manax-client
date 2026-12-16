@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::user::{UserCreateDto, UserDto, UserRole, UserUpdateDto};
@@ -163,7 +164,7 @@ fn edit(app: &Rc<App>, user: &UserDto) {
     let data = window.global::<PopupData>();
     let store = app.store();
     data.set_can_reset(store.can(Permission::ResetPasswords));
-    data.set_can_edit_permissions(store.can(Permission::ReadPermissions) && store.can(Permission::WritePermissions));
+    data.set_can_edit_permissions(store.allows_action(Action::EditPermissions));
     if can_rate {
         popup::offer_age_ratings(app, &popup, false);
     }
