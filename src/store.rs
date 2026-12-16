@@ -31,6 +31,7 @@ use manax_library::dto::person::PersonDto;
 use manax_library::dto::person_role::PersonRoleDto;
 use manax_library::dto::rank::RankDto;
 use manax_library::dto::read::{ReadDto, SerieProgressDto};
+use manax_library::dto::save_point::SavePointDeletionDto;
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::tag::TagDto;
 use manax_library::dto::user::UserDto;
@@ -117,6 +118,46 @@ pub enum Change {
     ProgressFailed(String),
 }
 
+/// What an event asks of the client beyond the caches; `Store::apply` runs them.
+#[derive(Debug, PartialEq)]
+pub enum Effect {
+    /// The server counts the chapters finished: asked again when reads or chapters change.
+    ReloadProgress,
+    /// The server does not say which issues: the list replaces what was known.
+    ReloadIssues(IssueKind),
+    FetchIssueChapters,
+    Notice(Notice),
+    Uploads(Uploads),
+    Permissions(Vec<Permission>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssueKind {
+    Chapter,
+    Serie,
+}
+
+/// Told to the user whatever page is shown.
+#[derive(Debug, PartialEq)]
+pub enum Notice {
+    /// What was not heard while the channel was down.
+    CatchUp,
+    DeletionProgressed(SavePointDeletionDto),
+    DeletionEnded {
+        deletion: SavePointDeletionDto,
+        failed: bool,
+    },
+}
+
+/// What the upload trash follows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Uploads {
+    /// What was uploaded while the channel was down is looked up.
+    ForgetUploaded,
+    /// The chapter is on the server.
+    Added { serie_id: i64, number: u32 },
+}
+
 /// A list of issues or problems of the server: loaded as a whole, then patched.
 type IssueList<T> = Load<Vec<T>>;
 /// A whole list of the server, kept by id.
@@ -180,10 +221,15 @@ pub struct Caches {
 }
 
 impl Caches {
-    /// Applies an event; returns what changed. One method per family of events.
-    pub fn apply(&mut self, event: Notification) -> Vec<Change> {
-        match event {
-            Notification::Connected => self.connected(),
+    /// Applies an event; returns what changed and what is left to do. One method per family of events.
+    pub fn apply(&mut self, event: Notification) -> (Vec<Change>, Vec<Effect>) {
+        let mut effects = Vec::new();
+        let changes = match event {
+            Notification::Connected => {
+                effects.push(Effect::Notice(Notice::CatchUp));
+                effects.push(Effect::Uploads(Uploads::ForgetUploaded));
+                self.connected()
+            }
             Notification::SerieCreated(serie) | Notification::SerieUpdated(serie) => self.serie_changed(*serie),
             Notification::SerieDeleted(id) => self.serie_deleted(id),
             Notification::PosterUpdated(id) => vec![Change::Poster(id)],
@@ -191,23 +237,63 @@ impl Caches {
             Notification::VolumeCreated(volume) | Notification::VolumeUpdated(volume) => self.volume_changed(volume),
             Notification::VolumeDeleted(id) => self.volume_deleted(id),
             Notification::FeatureModified(feature) => self.feature_modified(feature),
-            Notification::ChapterAdded(chapter) | Notification::ChapterUpdated(chapter) => {
+            Notification::ChapterAdded(chapter) => {
+                effects.push(Effect::Uploads(Uploads::Added {
+                    serie_id: chapter.serie_id,
+                    number: chapter.number,
+                }));
+                effects.push(Effect::ReloadProgress);
                 self.chapter_changed(chapter)
             }
-            Notification::ChapterRemoved(id) => self.chapter_removed(id),
+            Notification::ChapterUpdated(chapter) => {
+                effects.push(Effect::ReloadProgress);
+                self.chapter_changed(chapter)
+            }
+            Notification::ChapterRemoved(id) => {
+                effects.push(Effect::ReloadProgress);
+                self.chapter_removed(id)
+            }
             Notification::ReadCreated(read) => {
+                effects.push(Effect::ReloadProgress);
                 let chapter_id = read.chapter_id;
                 self.reads.insert(chapter_id, read);
                 vec![Change::Read(chapter_id)]
             }
             Notification::ReadDeleted(chapter_id) => {
+                effects.push(Effect::ReloadProgress);
                 self.reads.remove(&chapter_id);
                 vec![Change::Read(chapter_id)]
             }
             Notification::AgeRatingCreated(_)
             | Notification::AgeRatingUpdated(_)
             | Notification::AgeRatingDeleted(_) => vec![Change::AgeRatings],
-            Notification::SavePointDeleted(_) => vec![Change::SavePoints],
+            Notification::SavePointDeletionProgress(deletion) => {
+                effects.push(Effect::Notice(Notice::DeletionProgressed(deletion)));
+                Vec::new()
+            }
+            Notification::SavePointDeleted(deletion) => {
+                effects.push(Effect::Notice(Notice::DeletionEnded {
+                    deletion,
+                    failed: false,
+                }));
+                vec![Change::SavePoints]
+            }
+            Notification::SavePointDeletionFailed(deletion) => {
+                effects.push(Effect::Notice(Notice::DeletionEnded { deletion, failed: true }));
+                Vec::new()
+            }
+            Notification::PermissionModified(permissions) => {
+                effects.push(Effect::Permissions(permissions));
+                Vec::new()
+            }
+            Notification::AutomaticChapterIssuesChanged(_) => {
+                effects.push(Effect::ReloadIssues(IssueKind::Chapter));
+                Vec::new()
+            }
+            Notification::AutomaticSerieIssuesChanged(_) => {
+                effects.push(Effect::ReloadIssues(IssueKind::Serie));
+                Vec::new()
+            }
             Notification::LibraryCreated(_)
             | Notification::LibraryUpdated(_)
             | Notification::LibraryDeleted(_)
@@ -226,18 +312,16 @@ impl Caches {
             | Notification::RankCreated(_)
             | Notification::RankUpdated(_)
             | Notification::RankDeleted(_) => self.catalog_changed(event),
-            Notification::ReportedChapterIssueCreated(_)
-            | Notification::ReportedChapterIssueDeleted(_)
+            Notification::ReportedChapterIssueCreated(_) => {
+                effects.push(Effect::FetchIssueChapters);
+                self.reported_issue_changed(event)
+            }
+            Notification::ReportedChapterIssueDeleted(_)
             | Notification::ReportedSerieIssueCreated(_)
             | Notification::ReportedSerieIssueDeleted(_) => self.reported_issue_changed(event),
             Notification::PersonPosterUpdated(id) => vec![Change::PersonPoster(id)],
-            // Nothing cached: `Store::apply` handles these.
-            Notification::PermissionModified(_)
-            | Notification::AutomaticChapterIssuesChanged(_)
-            | Notification::AutomaticSerieIssuesChanged(_)
-            | Notification::SavePointDeletionProgress(_)
-            | Notification::SavePointDeletionFailed(_) => Vec::new(),
-        }
+        };
+        (changes, effects)
     }
 
     /// The first `Connected` of a session follows the first loads; each later one forgets everything.
@@ -1113,61 +1197,42 @@ impl Store {
     }
 
     fn apply(&self, app: &Rc<App>, event: Notification) {
-        if let Notification::PermissionModified(permissions) = &event {
-            crate::sidebar::permissions_changed(app, permissions);
-            return;
-        }
-        match &event {
-            // Their progress is a notice, whatever page is shown.
-            Notification::Connected => notices::catch_up(app),
-            Notification::SavePointDeletionProgress(deletion) => notices::deletion_progressed(app, deletion),
-            Notification::SavePointDeleted(deletion) => notices::deletion_ended(app, deletion, false),
-            Notification::SavePointDeletionFailed(deletion) => notices::deletion_ended(app, deletion, true),
-            _ => {}
-        }
-        upload::follow_uploads(app, &event);
-        // The server counts the chapters finished: asked again when reads or chapters change.
-        if matches!(
-            event,
-            Notification::ReadCreated(_)
-                | Notification::ReadDeleted(_)
-                | Notification::ChapterAdded(_)
-                | Notification::ChapterUpdated(_)
-                | Notification::ChapterRemoved(_)
-        ) {
-            self.load_progress(app, true);
-        }
-        // The server does not say which issues: the list replaces what was known.
-        match &event {
-            Notification::AutomaticChapterIssuesChanged(_) => {
-                self.load_issues(
-                    app,
-                    true,
-                    |c| &mut c.automatic_chapter_issues,
-                    |api| async move { api.automatic_chapter_issues().await },
-                );
-            }
-            Notification::AutomaticSerieIssuesChanged(_) => {
-                self.load_issues(
-                    app,
-                    true,
-                    |c| &mut c.automatic_serie_issues,
-                    |api| async move { api.automatic_serie_issues().await },
-                );
-            }
-            _ => {}
-        }
-        let fetch_chapter = matches!(event, Notification::ReportedChapterIssueCreated(_));
         let kind = event.kind();
-        let changes = self.caches.borrow_mut().apply(event);
+        let (changes, effects) = self.caches.borrow_mut().apply(event);
         if changes.contains(&Change::Resync) {
             tracing::info!("push channel back; reloading");
         } else {
             tracing::debug!(?kind, "event");
         }
+        for effect in effects {
+            self.run(app, effect);
+        }
         self.dispatch(app, &changes);
-        if fetch_chapter {
-            self.fetch_issue_chapters(app);
+    }
+
+    fn run(&self, app: &Rc<App>, effect: Effect) {
+        match effect {
+            Effect::ReloadProgress => self.load_progress(app, true),
+            Effect::ReloadIssues(IssueKind::Chapter) => self.load_issues(
+                app,
+                true,
+                |c| &mut c.automatic_chapter_issues,
+                |api| async move { api.automatic_chapter_issues().await },
+            ),
+            Effect::ReloadIssues(IssueKind::Serie) => self.load_issues(
+                app,
+                true,
+                |c| &mut c.automatic_serie_issues,
+                |api| async move { api.automatic_serie_issues().await },
+            ),
+            Effect::FetchIssueChapters => self.fetch_issue_chapters(app),
+            Effect::Notice(Notice::CatchUp) => notices::catch_up(app),
+            Effect::Notice(Notice::DeletionProgressed(deletion)) => notices::deletion_progressed(app, &deletion),
+            Effect::Notice(Notice::DeletionEnded { deletion, failed }) => {
+                notices::deletion_ended(app, &deletion, failed);
+            }
+            Effect::Uploads(uploads) => upload::follow_uploads(app, uploads),
+            Effect::Permissions(permissions) => crate::sidebar::permissions_changed(app, &permissions),
         }
     }
 
@@ -1249,7 +1314,7 @@ mod tests {
     use manax_library::dto::volume::VolumeDto;
     use manax_library::notification::Notification;
 
-    use super::{Caches, Change, Domain, Load};
+    use super::{Caches, Change, Domain, Effect, IssueKind, Load, Notice, Uploads};
 
     fn serie(id: i64, title: &str) -> SerieDto {
         serde_json::from_value(serde_json::json!({
@@ -1267,6 +1332,14 @@ mod tests {
             "creation": "2026-12-09T10:20:30Z", "lastModification": "2026-12-09T10:20:30Z"
         }))
         .unwrap()
+    }
+
+    fn changes(caches: &mut Caches, event: Notification) -> Vec<Change> {
+        caches.apply(event).0
+    }
+
+    fn effects(event: Notification) -> Vec<Effect> {
+        Caches::default().apply(event).1
     }
 
     fn loaded() -> Caches {
@@ -1291,7 +1364,7 @@ mod tests {
     #[test]
     fn a_renamed_serie_replaces_the_cached_one() {
         let mut caches = loaded();
-        let changes = caches.apply(Notification::SerieUpdated(Box::new(serie(2, "Renamed"))));
+        let changes = changes(&mut caches, Notification::SerieUpdated(Box::new(serie(2, "Renamed"))));
         assert_eq!(changes, [Change::Serie(2)]);
         let series = caches.series.value().unwrap();
         assert_eq!(series[&2].title, "Renamed");
@@ -1300,7 +1373,7 @@ mod tests {
     #[test]
     fn an_unknown_serie_becomes_visible() {
         let mut caches = loaded();
-        caches.apply(Notification::SerieUpdated(Box::new(serie(3, "C"))));
+        changes(&mut caches, Notification::SerieUpdated(Box::new(serie(3, "C"))));
         let series = caches.series.value().unwrap();
         assert!(series.contains_key(&3));
     }
@@ -1309,7 +1382,7 @@ mod tests {
     fn series_not_loaded_stay_unloaded() {
         let mut caches = Caches::default();
         assert_eq!(
-            caches.apply(Notification::SerieCreated(Box::new(serie(3, "C")))),
+            changes(&mut caches, Notification::SerieCreated(Box::new(serie(3, "C")))),
             [Change::Serie(3)]
         );
         assert!(caches.series.value().is_none());
@@ -1318,7 +1391,10 @@ mod tests {
     #[test]
     fn a_deleted_serie_takes_its_chapters() {
         let mut caches = loaded();
-        assert_eq!(caches.apply(Notification::SerieDeleted(1)), [Change::SerieRemoved(1)]);
+        assert_eq!(
+            changes(&mut caches, Notification::SerieDeleted(1)),
+            [Change::SerieRemoved(1)]
+        );
         assert!(!caches.chapters.contains_key(&1));
         assert!(caches.chapter_series.is_empty());
     }
@@ -1327,11 +1403,14 @@ mod tests {
     fn chapters_stay_by_number() {
         let mut caches = loaded();
         assert_eq!(numbers(&caches, 1), [11, 12]);
-        caches.apply(Notification::ChapterAdded(chapter(13, 1, 0)));
+        changes(&mut caches, Notification::ChapterAdded(chapter(13, 1, 0)));
         assert_eq!(numbers(&caches, 1), [13, 11, 12]);
-        caches.apply(Notification::ChapterUpdated(chapter(13, 1, 5)));
+        changes(&mut caches, Notification::ChapterUpdated(chapter(13, 1, 5)));
         assert_eq!(numbers(&caches, 1), [11, 12, 13]);
-        assert_eq!(caches.apply(Notification::ChapterRemoved(11)), [Change::Chapters(1)]);
+        assert_eq!(
+            changes(&mut caches, Notification::ChapterRemoved(11)),
+            [Change::Chapters(1)]
+        );
         assert_eq!(numbers(&caches, 1), [12, 13]);
     }
 
@@ -1339,7 +1418,7 @@ mod tests {
     fn chapters_of_a_serie_not_loaded_wait_for_the_load() {
         let mut caches = loaded();
         assert_eq!(
-            caches.apply(Notification::ChapterAdded(chapter(21, 2, 1))),
+            changes(&mut caches, Notification::ChapterAdded(chapter(21, 2, 1))),
             [Change::Chapters(2)]
         );
         assert!(!caches.chapters.contains_key(&2));
@@ -1352,9 +1431,12 @@ mod tests {
             "chapterId": 11, "page": 3, "date": "2026-12-09T10:20:30Z", "userId": 1
         }))
         .unwrap();
-        assert_eq!(caches.apply(Notification::ReadCreated(read)), [Change::Read(11)]);
+        assert_eq!(
+            changes(&mut caches, Notification::ReadCreated(read)),
+            [Change::Read(11)]
+        );
         assert_eq!(caches.reads[&11].page, 3);
-        assert_eq!(caches.apply(Notification::ReadDeleted(11)), [Change::Read(11)]);
+        assert_eq!(changes(&mut caches, Notification::ReadDeleted(11)), [Change::Read(11)]);
         assert!(caches.reads.is_empty());
     }
 
@@ -1376,17 +1458,20 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut caches = Caches::default();
-        assert!(caches.apply(Notification::VolumeCreated(volume(1, 1))).is_empty());
+        assert!(changes(&mut caches, Notification::VolumeCreated(volume(1, 1))).is_empty());
 
         caches.volumes.insert(1, Load::loaded(vec![volume(2, 5)].into()));
         assert_eq!(
-            caches.apply(Notification::VolumeCreated(volume(1, 1))),
+            changes(&mut caches, Notification::VolumeCreated(volume(1, 1))),
             [Change::Volumes(1)]
         );
         assert_eq!(ids(&caches), [1, 2]);
-        caches.apply(Notification::VolumeUpdated(volume(1, 9)));
+        changes(&mut caches, Notification::VolumeUpdated(volume(1, 9)));
         assert_eq!(ids(&caches), [2, 1]);
-        assert_eq!(caches.apply(Notification::VolumeDeleted(2)), [Change::Volumes(1)]);
+        assert_eq!(
+            changes(&mut caches, Notification::VolumeDeleted(2)),
+            [Change::Volumes(1)]
+        );
         assert_eq!(ids(&caches), [1]);
     }
 
@@ -1399,7 +1484,7 @@ mod tests {
             .unwrap()
         };
         let mut caches = Caches::default();
-        caches.apply(Notification::LibraryCreated(library(1, "Manga")));
+        changes(&mut caches, Notification::LibraryCreated(library(1, "Manga")));
         assert!(
             caches.libraries.values().is_none(),
             "not loaded: it comes with the load"
@@ -1407,12 +1492,12 @@ mod tests {
 
         caches.libraries = Load::loaded(Default::default());
         assert_eq!(
-            caches.apply(Notification::LibraryCreated(library(1, "Manga"))),
+            changes(&mut caches, Notification::LibraryCreated(library(1, "Manga"))),
             [Change::Catalog(Domain::Libraries)]
         );
-        caches.apply(Notification::LibraryUpdated(library(1, "Comics")));
+        changes(&mut caches, Notification::LibraryUpdated(library(1, "Comics")));
         assert_eq!(caches.libraries.values().unwrap()[0].name, "Comics");
-        caches.apply(Notification::LibraryDeleted(1));
+        changes(&mut caches, Notification::LibraryDeleted(1));
         assert!(caches.libraries.values().unwrap().is_empty());
     }
 
@@ -1426,7 +1511,7 @@ mod tests {
         };
         let mut caches = Caches::default();
         assert_eq!(
-            caches.apply(Notification::ReportedChapterIssueCreated(issue(1))),
+            changes(&mut caches, Notification::ReportedChapterIssueCreated(issue(1))),
             [Change::Issues]
         );
         assert!(
@@ -1435,12 +1520,12 @@ mod tests {
         );
 
         caches.reported_chapter_issues = Load::loaded(Default::default());
-        caches.apply(Notification::ReportedChapterIssueCreated(issue(1)));
-        caches.apply(Notification::ReportedChapterIssueCreated(issue(1)));
-        caches.apply(Notification::ReportedChapterIssueCreated(issue(2)));
+        changes(&mut caches, Notification::ReportedChapterIssueCreated(issue(1)));
+        changes(&mut caches, Notification::ReportedChapterIssueCreated(issue(1)));
+        changes(&mut caches, Notification::ReportedChapterIssueCreated(issue(2)));
         assert_eq!(caches.reported_chapter_issues.value().unwrap().len(), 2);
         assert_eq!(
-            caches.apply(Notification::ReportedChapterIssueDeleted(1)),
+            changes(&mut caches, Notification::ReportedChapterIssueDeleted(1)),
             [Change::Issues]
         );
         assert_eq!(caches.reported_chapter_issues.value().unwrap()[0].id, 2);
@@ -1463,7 +1548,7 @@ mod tests {
             key: FeatureType::Persons,
             value: false,
         });
-        assert_eq!(caches.apply(off), [Change::Features, Change::Resync]);
+        assert_eq!(changes(&mut caches, off), [Change::Features, Change::Resync]);
         assert!(caches.volumes.is_empty());
         assert_eq!(caches.generation, generation + 1);
         assert!(caches.connected_before);
@@ -1482,7 +1567,7 @@ mod tests {
             key: FeatureType::Volumes,
             value: false,
         });
-        assert_eq!(caches.apply(off), [Change::Features, Change::Volumes(4)]);
+        assert_eq!(changes(&mut caches, off), [Change::Features, Change::Volumes(4)]);
         assert!(caches.volumes.is_empty());
     }
 
@@ -1496,12 +1581,12 @@ mod tests {
         let off = |key| Notification::FeatureModified(manax_library::dto::feature::Feature { key, value: false });
         use manax_library::dto::feature::FeatureType;
         assert_eq!(
-            caches.apply(off(FeatureType::AutomaticIssues)),
+            changes(&mut caches, off(FeatureType::AutomaticIssues)),
             [Change::Features, Change::Issues]
         );
         assert!(caches.automatic_serie_issues.value().is_none());
         assert!(caches.chapter_problems.value().is_some());
-        caches.apply(off(FeatureType::ReportedIssues));
+        changes(&mut caches, off(FeatureType::ReportedIssues));
         assert!(caches.chapter_problems.value().is_none());
     }
 
@@ -1548,7 +1633,7 @@ mod tests {
             (Notification::RankCreated(rank(1)), Domain::Ranks),
         ];
         for (event, domain) in created {
-            assert_eq!(caches.apply(event), [Change::Catalog(domain)]);
+            assert_eq!(changes(&mut caches, event), [Change::Catalog(domain)]);
         }
         assert_eq!(caches.tags.values().unwrap().len(), 1);
         assert_eq!(caches.persons.values().unwrap().len(), 1);
@@ -1564,7 +1649,7 @@ mod tests {
             (Notification::RankUpdated(rank(1)), Domain::Ranks),
         ];
         for (event, domain) in updated {
-            assert_eq!(caches.apply(event), [Change::Catalog(domain)]);
+            assert_eq!(changes(&mut caches, event), [Change::Catalog(domain)]);
         }
         assert_eq!(caches.tags.values().unwrap().len(), 1, "updated in place");
 
@@ -1576,7 +1661,7 @@ mod tests {
             (Notification::RankDeleted(1), Domain::Ranks),
         ];
         for (event, domain) in deleted {
-            assert_eq!(caches.apply(event), [Change::Catalog(domain)]);
+            assert_eq!(changes(&mut caches, event), [Change::Catalog(domain)]);
         }
         assert!(caches.tags.values().unwrap().is_empty());
         assert!(caches.persons.values().unwrap().is_empty());
@@ -1595,18 +1680,18 @@ mod tests {
         };
         let mut caches = Caches::default();
         assert_eq!(
-            caches.apply(Notification::ReportedSerieIssueCreated(issue(1))),
+            changes(&mut caches, Notification::ReportedSerieIssueCreated(issue(1))),
             [Change::Issues]
         );
         assert!(caches.reported_serie_issues.value().is_none());
 
         caches.reported_serie_issues = Load::loaded(Default::default());
-        caches.apply(Notification::ReportedSerieIssueCreated(issue(1)));
-        caches.apply(Notification::ReportedSerieIssueCreated(issue(1)));
-        caches.apply(Notification::ReportedSerieIssueCreated(issue(2)));
+        changes(&mut caches, Notification::ReportedSerieIssueCreated(issue(1)));
+        changes(&mut caches, Notification::ReportedSerieIssueCreated(issue(1)));
+        changes(&mut caches, Notification::ReportedSerieIssueCreated(issue(2)));
         assert_eq!(caches.reported_serie_issues.value().unwrap().len(), 2);
         assert_eq!(
-            caches.apply(Notification::ReportedSerieIssueDeleted(1)),
+            changes(&mut caches, Notification::ReportedSerieIssueDeleted(1)),
             [Change::Issues]
         );
         assert_eq!(caches.reported_serie_issues.value().unwrap()[0].id, 2);
@@ -1617,24 +1702,33 @@ mod tests {
     fn images_age_ratings_and_save_points_only_report() {
         use manax_library::dto::save_point::SavePointDeletionDto;
         let mut caches = loaded();
-        assert_eq!(caches.apply(Notification::PosterUpdated(1)), [Change::Poster(1)]);
-        assert_eq!(caches.apply(Notification::BannerUpdated(2)), [Change::Banner(2)]);
         assert_eq!(
-            caches.apply(Notification::PersonPosterUpdated(3)),
+            changes(&mut caches, Notification::PosterUpdated(1)),
+            [Change::Poster(1)]
+        );
+        assert_eq!(
+            changes(&mut caches, Notification::BannerUpdated(2)),
+            [Change::Banner(2)]
+        );
+        assert_eq!(
+            changes(&mut caches, Notification::PersonPosterUpdated(3)),
             [Change::PersonPoster(3)]
         );
-        assert_eq!(caches.apply(Notification::AgeRatingDeleted(1)), [Change::AgeRatings]);
+        assert_eq!(
+            changes(&mut caches, Notification::AgeRatingDeleted(1)),
+            [Change::AgeRatings]
+        );
         let age_rating = || manax_library::dto::age_rating::AgeRatingDto {
             id: 1,
             name: "All".into(),
             value: 0,
         };
         assert_eq!(
-            caches.apply(Notification::AgeRatingCreated(age_rating())),
+            changes(&mut caches, Notification::AgeRatingCreated(age_rating())),
             [Change::AgeRatings]
         );
         assert_eq!(
-            caches.apply(Notification::AgeRatingUpdated(age_rating())),
+            changes(&mut caches, Notification::AgeRatingUpdated(age_rating())),
             [Change::AgeRatings]
         );
         let deletion = || SavePointDeletionDto {
@@ -1644,15 +1738,11 @@ mod tests {
             total_series: 0,
         };
         assert_eq!(
-            caches.apply(Notification::SavePointDeleted(deletion())),
+            changes(&mut caches, Notification::SavePointDeleted(deletion())),
             [Change::SavePoints]
         );
-        assert!(
-            caches
-                .apply(Notification::SavePointDeletionProgress(deletion()))
-                .is_empty()
-        );
-        assert!(caches.apply(Notification::PermissionModified(Vec::new())).is_empty());
+        assert!(changes(&mut caches, Notification::SavePointDeletionProgress(deletion())).is_empty());
+        assert!(changes(&mut caches, Notification::PermissionModified(Vec::new())).is_empty());
         assert!(caches.series.value().is_some());
         assert_eq!(numbers(&caches, 1), [11, 12]);
     }
@@ -1670,7 +1760,7 @@ mod tests {
         caches.serie_reads.insert(1, Load::loaded(()));
         caches.volumes.insert(1, Load::loaded(std::rc::Rc::from(Vec::new())));
         caches.volumes.insert(2, Load::loaded(std::rc::Rc::from(Vec::new())));
-        caches.apply(Notification::SerieDeleted(1));
+        changes(&mut caches, Notification::SerieDeleted(1));
         assert!(caches.reads.is_empty());
         assert!(!caches.serie_reads.contains_key(&1));
         assert!(!caches.volumes.contains_key(&1));
@@ -1682,7 +1772,7 @@ mod tests {
     #[test]
     fn a_volume_deleted_but_unknown_changes_nothing() {
         let mut caches = Caches::default();
-        assert!(caches.apply(Notification::VolumeDeleted(9)).is_empty());
+        assert!(changes(&mut caches, Notification::VolumeDeleted(9)).is_empty());
     }
 
     #[test]
@@ -1694,11 +1784,14 @@ mod tests {
         caches
             .issue_chapters
             .insert(99, Load::loaded(std::rc::Rc::new(chapter(99, 9, 1))));
-        assert_eq!(caches.apply(Notification::ChapterRemoved(11)), [Change::Chapters(1)]);
+        assert_eq!(
+            changes(&mut caches, Notification::ChapterRemoved(11)),
+            [Change::Chapters(1)]
+        );
         assert!(!caches.issue_chapters.contains_key(&11));
         assert!(!caches.chapter_series.contains_key(&11));
         assert_eq!(
-            caches.apply(Notification::ChapterRemoved(99)),
+            changes(&mut caches, Notification::ChapterRemoved(99)),
             [Change::UnknownChapterRemoved]
         );
         assert!(caches.issue_chapters.is_empty());
@@ -1710,7 +1803,7 @@ mod tests {
         caches
             .issue_chapters
             .insert(11, Load::loaded(std::rc::Rc::new(chapter(11, 1, 1))));
-        caches.apply(Notification::ChapterUpdated(chapter(11, 1, 7)));
+        changes(&mut caches, Notification::ChapterUpdated(chapter(11, 1, 7)));
         assert_eq!(caches.issue_chapters[&11].value().unwrap().number, 7);
         assert!(!caches.issue_chapters.contains_key(&12), "only the known ones");
     }
@@ -1720,19 +1813,28 @@ mod tests {
         use manax_library::dto::feature::{Feature, FeatureType};
         let event = |key, value| Notification::FeatureModified(Feature { key, value });
         let mut caches = Caches::default();
-        assert_eq!(caches.apply(event(FeatureType::Ranks, true)), [Change::Features]);
+        assert_eq!(
+            changes(&mut caches, event(FeatureType::Ranks, true)),
+            [Change::Features]
+        );
         assert!(caches.features.value().is_none(), "not loaded: it comes with the load");
 
         caches.features = Load::loaded(Default::default());
-        assert_eq!(caches.apply(event(FeatureType::Ranks, true)), [Change::Features]);
-        assert!(caches.features.value().unwrap()[&FeatureType::Ranks]);
-        assert_eq!(caches.apply(event(FeatureType::Volumes, true)), [Change::Features]);
         assert_eq!(
-            caches.apply(event(FeatureType::AutomaticIssues, true)),
+            changes(&mut caches, event(FeatureType::Ranks, true)),
+            [Change::Features]
+        );
+        assert!(caches.features.value().unwrap()[&FeatureType::Ranks]);
+        assert_eq!(
+            changes(&mut caches, event(FeatureType::Volumes, true)),
             [Change::Features]
         );
         assert_eq!(
-            caches.apply(event(FeatureType::ReportedIssues, true)),
+            changes(&mut caches, event(FeatureType::AutomaticIssues, true)),
+            [Change::Features]
+        );
+        assert_eq!(
+            changes(&mut caches, event(FeatureType::ReportedIssues, true)),
             [Change::Features]
         );
     }
@@ -1740,14 +1842,84 @@ mod tests {
     #[test]
     fn only_a_reconnection_forgets_everything() {
         let mut caches = loaded();
-        assert!(caches.apply(Notification::Connected).is_empty());
+        assert!(changes(&mut caches, Notification::Connected).is_empty());
         assert!(caches.series.value().is_some());
         let generation = caches.generation;
 
-        assert_eq!(caches.apply(Notification::Connected), [Change::Resync]);
+        assert_eq!(changes(&mut caches, Notification::Connected), [Change::Resync]);
         assert!(caches.series.value().is_none());
         assert!(caches.chapters.is_empty());
         assert!(caches.generation > generation);
-        assert_eq!(caches.apply(Notification::Connected), [Change::Resync]);
+        assert_eq!(changes(&mut caches, Notification::Connected), [Change::Resync]);
+    }
+
+    #[test]
+    fn reads_and_chapters_reload_the_progress() {
+        let read: ReadDto = serde_json::from_value(serde_json::json!({
+            "chapterId": 11, "page": 3, "date": "2026-12-09T10:20:30Z", "userId": 1
+        }))
+        .unwrap();
+        for event in [
+            Notification::ReadCreated(read),
+            Notification::ReadDeleted(11),
+            Notification::ChapterUpdated(chapter(11, 1, 1)),
+            Notification::ChapterRemoved(11),
+        ] {
+            assert_eq!(effects(event), [Effect::ReloadProgress]);
+        }
+        assert_eq!(
+            effects(Notification::ChapterAdded(chapter(11, 1, 4))),
+            [
+                Effect::Uploads(Uploads::Added { serie_id: 1, number: 4 }),
+                Effect::ReloadProgress
+            ]
+        );
+    }
+
+    #[test]
+    fn issue_events_say_what_to_fetch() {
+        use manax_library::dto::issue::{IssueChapterAutomaticType, IssueSerieAutomaticType};
+        let automatic_serie = Notification::AutomaticSerieIssuesChanged(IssueSerieAutomaticType::PosterMissing);
+        assert_eq!(effects(automatic_serie), [Effect::ReloadIssues(IssueKind::Serie)]);
+        let automatic_chapter = Notification::AutomaticChapterIssuesChanged(IssueChapterAutomaticType::ImageTooSmall);
+        assert_eq!(effects(automatic_chapter), [Effect::ReloadIssues(IssueKind::Chapter)]);
+        let reported = serde_json::from_value(serde_json::json!({
+            "id": 1, "createdAt": "2026-12-09T10:20:30Z", "userId": null, "chapterId": 5, "problemId": 1
+        }))
+        .unwrap();
+        assert_eq!(
+            effects(Notification::ReportedChapterIssueCreated(reported)),
+            [Effect::FetchIssueChapters]
+        );
+        assert!(effects(Notification::ReportedChapterIssueDeleted(1)).is_empty());
+    }
+
+    #[test]
+    fn permissions_connections_and_deletions_are_effects() {
+        use manax_library::dto::save_point::SavePointDeletionDto;
+        assert_eq!(
+            effects(Notification::PermissionModified(Vec::new())),
+            [Effect::Permissions(Vec::new())]
+        );
+        assert_eq!(
+            effects(Notification::Connected),
+            [
+                Effect::Notice(Notice::CatchUp),
+                Effect::Uploads(Uploads::ForgetUploaded)
+            ]
+        );
+        let deletion = || SavePointDeletionDto {
+            save_point_id: 1,
+            path: String::new(),
+            moved_series: 0,
+            total_series: 0,
+        };
+        assert_eq!(
+            effects(Notification::SavePointDeletionFailed(deletion())),
+            [Effect::Notice(Notice::DeletionEnded {
+                deletion: deletion(),
+                failed: true
+            })]
+        );
     }
 }

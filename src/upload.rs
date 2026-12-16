@@ -4,7 +4,6 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use manax_library::notification::Notification;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc;
 
@@ -14,6 +13,7 @@ use crate::editor::{self, Editor};
 use crate::manual::{self, ManualState};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
+use crate::store::Uploads;
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
@@ -494,15 +494,13 @@ fn pick_processing_folder(app: &Rc<App>) {
 }
 
 /// Keeps the trash up to date with what the server tells of the uploads.
-pub fn follow_uploads(app: &App, event: &Notification) {
+pub fn follow_uploads(app: &App, uploads: Uploads) {
     let Some(api) = app.api() else { return };
     let trash = app.trash.clone();
-    match event {
-        Notification::Connected => detach(trash.forget_uploaded(api)),
-        Notification::ChapterAdded(chapter) => {
-            let (serie_id, number) = (chapter.serie_id, chapter.number);
+    match uploads {
+        Uploads::ForgetUploaded => detach(trash.forget_uploaded(api)),
+        Uploads::Added { serie_id, number } => {
             detach(compute(move || trash.forget(&api.authority(), serie_id, number)));
         }
-        _ => {}
     }
 }
