@@ -176,7 +176,7 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
             page: last_page(chapter.number_of_pages),
             date: None,
             seconds: 0,
-            mark: false,
+            mark: true,
         };
         tracing::info!(chapter = read.chapter_id, "mark as read");
         send(&app, |api| async move { api.mark_as_read(&read).await });

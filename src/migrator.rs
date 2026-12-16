@@ -797,7 +797,7 @@ impl Migrator {
                 page: read.page,
                 date: Some(read.date),
                 seconds: 0,
-                mark: false,
+                mark: true,
             };
             if let Err(error) = self.api.mark_as_read(&create).await {
                 failed += 1;

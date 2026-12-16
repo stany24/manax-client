@@ -1,7 +1,7 @@
 //! The continuous reader. A chapter is laid out from its page sizes before any image loads, so nothing moves while
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
 //! the width they are shown at, and released once far from the screen. A chapter opens at the page it was left at,
-//! and how far the reader got is saved once they moved.
+//! and how far the reader got is saved once they moved, with the time spent reading ([`ReadingTime`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use manax_library::api::ApiError;
 use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
@@ -36,6 +36,50 @@ const BYTES_BEHIND: usize = 15;
 const UNKNOWN_RATIO: f32 = 1.5;
 /// How long the reader stays still before the place is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(1500);
+/// How long without input before the reader is no longer counted as reading.
+const IDLE_AFTER: Duration = Duration::from_secs(30);
+
+/// The time spent reading a chapter that was not reported yet.
+#[derive(Default)]
+struct ReadingTime {
+    counted: Duration,
+    /// While the chapter is shown: up to when the time is counted, and the last input.
+    clock: Option<(Instant, Instant)>,
+}
+
+impl ReadingTime {
+    /// The chapter is shown, which counts as an input.
+    fn start(&mut self, now: Instant) {
+        self.clock.get_or_insert((now, now));
+    }
+
+    fn input(&mut self, now: Instant) {
+        self.settle(now);
+        if let Some((_, input)) = &mut self.clock {
+            *input = now;
+        }
+    }
+
+    /// The chapter is no longer shown.
+    fn stop(&mut self, now: Instant) {
+        self.settle(now);
+        self.clock = None;
+    }
+
+    fn settle(&mut self, now: Instant) {
+        if let Some((since, input)) = &mut self.clock {
+            self.counted += now.min(*input + IDLE_AFTER).saturating_duration_since(*since);
+            *since = now;
+        }
+    }
+
+    /// The whole seconds to report; the rest is kept for the next report.
+    fn take(&mut self) -> u32 {
+        let seconds = self.counted.as_secs();
+        self.counted -= Duration::from_secs(seconds);
+        u32::try_from(seconds).unwrap_or(u32::MAX)
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 struct Slot {
@@ -108,6 +152,7 @@ struct ReaderState {
     /// The page the server has, as far as this reader knows.
     saved_page: Option<u32>,
     save_timer: Rc<Timer>,
+    reading: ReadingTime,
     /// Closed: nothing is loaded, and what was is released.
     suspended: bool,
     position: String,
@@ -138,6 +183,7 @@ impl Default for ReaderState {
             moved: false,
             saved_page: None,
             save_timer: Rc::default(),
+            reading: ReadingTime::default(),
             suspended: false,
             position: String::new(),
             status: String::new(),
@@ -179,6 +225,7 @@ impl ReaderState {
         self.loaded = false;
         self.moved = false;
         self.saved_page = None;
+        self.reading = ReadingTime::default();
         self.sizes.clear();
         self.slots.clear();
         self.content_height = 0.0;
@@ -236,19 +283,22 @@ impl ReaderState {
             && (offset - self.offset).abs() >= 0.5
     }
 
-    /// The page to save now, if any. `read` is the page of the chapter's read: a finished chapter stays as it is,
-    /// only marking it as unread undoes that.
-    fn take_progress(&mut self, read: Option<u32>, number_of_pages: u32) -> Option<u32> {
-        if !self.moved || self.slots.is_empty() || read.is_some_and(|page| is_finished(page, number_of_pages)) {
+    /// The page and seconds to report now, if any. A finished chapter is reported too, for the history: the server
+    /// keeps its read finished. While the chapter stays open only a new page is worth a report, on `leaving` it the
+    /// time spent since the last one is too.
+    fn take_progress(&mut self, leaving: bool, now: Instant) -> Option<(u32, u32)> {
+        if !self.moved || self.slots.is_empty() {
             return None;
         }
+        self.reading.settle(now);
         // A slot per page and pages counted in `u32` by the server, so the index fits.
         let page = self.current as u32;
-        if self.saved_page == Some(page) {
+        let timed = leaving && self.reading.counted.as_secs() > 0;
+        if self.saved_page == Some(page) && !timed {
             return None;
         }
         self.saved_page = Some(page);
-        Some(page)
+        Some((page, self.reading.take()))
     }
 
     fn page_slot(&self, index: usize) -> PageSlot {
@@ -342,7 +392,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_reader() else { return };
         let index = page.state.borrow().chapter_index;
         if index > 0 {
-            save_progress(&app, &page);
+            save_progress(&app, &page, true);
             load_chapter(&app, &page, index - 1);
         }
     }));
@@ -358,10 +408,17 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                     state.moved = true;
                 }
             }
-            save_progress(&app, &page);
+            save_progress(&app, &page, true);
             load_chapter(&app, &page, index);
         }
     }));
+}
+
+/// The user did something: they are still reading.
+pub fn input(app: &App) {
+    if let Some(page) = app.current_reader() {
+        page.state.borrow_mut().reading.input(Instant::now());
+    }
 }
 
 /// Binds the page to the reader view at the place it was left, and resumes loading the pages around it.
@@ -373,6 +430,9 @@ pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
         window.set_reader_pages(ModelRc::from(state.model.clone()));
         window.set_reader_content_height(state.content_height);
         window.set_reader_viewport_y(-state.offset);
+        if state.loaded {
+            state.reading.start(Instant::now());
+        }
         (state.loaded, state.chapter_index)
     };
     if loaded {
@@ -393,8 +453,9 @@ pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
 
 /// Saves the place, then suspends the reader: loading stops and the images are released; the layout stays.
 pub fn closed(app: &Rc<App>, page: &Rc<ReaderPage>) {
-    save_progress(app, page);
+    save_progress(app, page, true);
     let mut state = page.state.borrow_mut();
+    state.reading.stop(Instant::now());
     state.suspended = true;
     state.release();
     state.push_layout();
@@ -518,6 +579,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
         state.open_at(read, chapter.number_of_pages);
         state.push_layout();
         if is_current(app, page) {
+            state.reading.start(Instant::now());
             window.set_reader_content_height(state.content_height);
             window.set_reader_viewport_y(-state.offset);
         }
@@ -535,27 +597,26 @@ fn save_later(app: &Rc<App>, page: &Rc<ReaderPage>) {
     let page = Rc::downgrade(page);
     timer.start(TimerMode::SingleShot, SAVE_DELAY, move || {
         if let (Some(app), Some(page)) = (app.upgrade(), page.upgrade()) {
-            save_progress(&app, &page);
+            save_progress(&app, &page, false);
         }
     });
 }
 
-fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>) {
+fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>, leaving: bool) {
     let read = {
         let mut state = page.state.borrow_mut();
         state.save_timer.stop();
         let Some(chapter) = page.chapters.get(state.chapter_index) else {
             return;
         };
-        let read = app.store().read(chapter.id).map(|read| read.page);
-        let Some(reached) = state.take_progress(read, chapter.number_of_pages) else {
+        let Some((reached, seconds)) = state.take_progress(leaving, Instant::now()) else {
             return;
         };
         ReadCreateDto {
             chapter_id: chapter.id,
             page: reached,
             date: None,
-            seconds: 0,
+            seconds,
             mark: false,
         }
     };
@@ -761,6 +822,10 @@ mod tests {
         state
     }
 
+    fn secs(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
     fn scroll(state: &mut ReaderState, offset: f32) {
         state.moved |= state.scrolled_by_user(offset, state.width, state.height);
         state.offset = offset;
@@ -782,7 +847,7 @@ mod tests {
             // The view reports the place it was sent to.
             let offset = state.offset;
             scroll(&mut state, offset);
-            assert_eq!(state.take_progress(read, 10), None);
+            assert_eq!(state.take_progress(true, Instant::now()), None);
         }
     }
 
@@ -797,14 +862,58 @@ mod tests {
     fn a_move_is_saved_once() {
         let mut state = opened(Some(3));
         scroll(&mut state, 5000.0);
-        assert_eq!(state.take_progress(Some(3), 10), Some(5));
-        assert_eq!(state.take_progress(Some(5), 10), None);
+        let now = Instant::now();
+        assert_eq!(state.take_progress(false, now), Some((5, 0)));
+        assert_eq!(state.take_progress(false, now), None);
+        assert_eq!(state.take_progress(true, now), None);
     }
 
     #[test]
-    fn a_finished_read_is_not_rewritten() {
+    fn a_finished_chapter_is_reported() {
         let mut state = opened(Some(9));
+        let start = Instant::now();
+        state.reading.start(start);
         scroll(&mut state, 5000.0);
-        assert_eq!(state.take_progress(Some(9), 10), None);
+        assert_eq!(state.take_progress(false, start + secs(4)), Some((5, 4)));
+    }
+
+    #[test]
+    fn time_alone_is_reported_on_leaving() {
+        let mut state = opened(Some(3));
+        let start = Instant::now();
+        state.reading.start(start);
+        scroll(&mut state, 5000.0);
+        assert_eq!(state.take_progress(false, start), Some((5, 0)));
+        assert_eq!(state.take_progress(false, start + secs(8)), None);
+        assert_eq!(state.take_progress(true, start + secs(8)), Some((5, 8)));
+    }
+
+    #[test]
+    fn reading_stops_without_input_and_resumes_with_it() {
+        let start = Instant::now();
+        let mut reading = ReadingTime::default();
+        reading.start(start);
+        reading.input(start + secs(20));
+        // Idle from 50 s on.
+        reading.input(start + secs(200));
+        reading.settle(start + secs(210));
+        assert_eq!(reading.take(), 60);
+        reading.stop(start + secs(300));
+        assert_eq!(reading.take(), 20);
+        // Not shown: neither time nor input counts.
+        reading.input(start + secs(400));
+        reading.settle(start + secs(410));
+        assert_eq!(reading.take(), 0);
+    }
+
+    #[test]
+    fn parts_of_a_second_are_kept() {
+        let start = Instant::now();
+        let mut reading = ReadingTime::default();
+        reading.start(start);
+        reading.settle(start + Duration::from_millis(1600));
+        assert_eq!(reading.take(), 1);
+        reading.settle(start + Duration::from_millis(2100));
+        assert_eq!(reading.take(), 1);
     }
 }
