@@ -74,7 +74,6 @@ pub fn load_permissions(app: &Rc<App>) {
 /// Shows the entries the user's permissions open, and tells the store.
 pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
     app.store().set_permissions(app, permissions);
-    refresh(app);
     let window = app.window();
     let name = app.username();
     window.set_account_initial(
@@ -88,15 +87,10 @@ pub fn permissions_changed(app: &Rc<App>, permissions: &[Permission]) {
     window.set_account_role(app.role() as i32);
 }
 
-/// Shows the entries the permissions and features open, and loads the features if they are not yet.
-pub fn refresh(app: &Rc<App>) {
+/// Shows the entries the permissions and features open. The store loads what they need.
+pub fn show(app: &Rc<App>) {
     let store = app.store();
-    store.ensure_features(app);
     let access = access(&store.permissions(), |feature| store.feature(feature));
-    // Loaded for the count beside the entry.
-    if access.issues {
-        store.ensure_issues(app);
-    }
     app.window().set_sidebar_access(access);
     show_issue_count(app);
 }
