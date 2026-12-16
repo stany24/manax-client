@@ -14,6 +14,7 @@ use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{AppWindow, PopupData, PopupKind, RankRow, RanksData, notices};
 
 /// The level of a new rank.
@@ -37,7 +38,7 @@ impl RanksPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -180,8 +181,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<RanksPage>) {
             .set_rows(ModelRc::from(state.rows.clone()));
         state.scroll
     };
-    load(app);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<RanksData>().set_content_y(scroll);
 }
 
@@ -222,21 +222,31 @@ fn render(app: &Rc<App>, page: &Rc<RanksPage>) {
     data.set_status(status.into());
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<RanksPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for RanksPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    match change {
-        Change::Resync | Change::Permissions | Change::Features => load(app),
-        Change::Catalog(Domain::Ranks) | Change::CatalogFailed(Domain::Ranks, _) => {}
-        _ => return,
+
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        load(app);
     }
-    render(app, page);
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Catalog(Domain::Ranks) | Change::CatalogFailed(Domain::Ranks, _)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{Change, Domain};
+    use crate::view::View;
     use std::rc::Rc;
 
     use manax_library::dto::rank::RankDto;
@@ -277,5 +287,16 @@ mod tests {
         assert!(update_of(&form("Good", "1")).is_some_and(|rank| rank.is_valid()));
         assert!(update_of(&form("  ", "1")).is_some_and(|rank| !rank.is_valid()));
         assert!(update_of(&form("Good", "one")).is_none());
+    }
+
+    #[test]
+    fn the_page_shows_its_catalog_alone() {
+        let page = super::RanksPage {
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Catalog(Domain::Ranks)));
+        assert!(page.shows(&Change::CatalogFailed(Domain::Ranks, String::new())));
+        assert!(!page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(!page.shows(&Change::SeriesLoaded));
     }
 }

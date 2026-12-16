@@ -12,6 +12,7 @@ use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{AppWindow, PopupKind, TagRow, TagsData, collate};
 
 /// The color of a new tag, blue.
@@ -35,7 +36,7 @@ impl TagsPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -125,8 +126,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<TagsPage>) {
             .set_rows(ModelRc::from(state.rows.clone()));
         state.scroll
     };
-    load(app);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<TagsData>().set_content_y(scroll);
 }
 
@@ -168,24 +168,32 @@ fn render(app: &Rc<App>, page: &Rc<TagsPage>) {
     data.set_status(status.into());
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<TagsPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for TagsPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    match change {
-        Change::Resync => load(app),
-        // Features need a permission to be loaded.
-        Change::Permissions => app.store().ensure_features(app),
-        Change::Catalog(Domain::Tags) | Change::CatalogFailed(Domain::Tags, _) => {}
-        _ => return,
+
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        load(app);
     }
-    render(app, page);
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Catalog(Domain::Tags) | Change::CatalogFailed(Domain::Tags, _)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Form, tag_of, update_of};
+    use crate::store::{Change, Domain};
+    use crate::view::View;
 
     #[test]
     fn a_tag_needs_a_name() {
@@ -197,5 +205,16 @@ mod tests {
         assert!(!tag_of(&form("  ")).is_valid());
         assert!(update_of(1, &form("Action")).is_valid());
         assert!(!update_of(1, &form("  ")).is_valid());
+    }
+
+    #[test]
+    fn the_page_shows_its_catalog_alone() {
+        let page = super::TagsPage {
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(page.shows(&Change::CatalogFailed(Domain::Tags, String::new())));
+        assert!(!page.shows(&Change::Catalog(Domain::Ranks)));
+        assert!(!page.shows(&Change::SeriesLoaded));
     }
 }

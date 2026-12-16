@@ -21,6 +21,7 @@ use crate::runtime::background;
 use crate::serie_page::SeriePage;
 use crate::store::{Change, Domain, Store};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{AppWindow, IssueRow, IssuesData, NamedRow, TypeChip, collate, replace};
 
 /// What a type chip does when clicked: any, then included, then excluded, then any again.
@@ -153,7 +154,7 @@ impl IssuesPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -266,8 +267,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<IssuesPage>) {
         data.set_library(filters.library.map_or(-1, to_ui));
         state.scroll
     };
-    load(app, page);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<IssuesData>().set_content_y(scroll);
 }
 
@@ -631,35 +631,45 @@ fn type_chips(store: &Store, filters: &Filters) -> Vec<TypeChip> {
     chips
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<IssuesPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for IssuesPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    match change {
-        Change::Resync => load(app, page),
-        // The issues need the features and the permission to be loaded.
-        Change::Features | Change::Permissions => {
-            app.store().ensure_features(app);
-            app.store().ensure_issues(app);
-            app.store().ensure_users(app);
+
+    fn load(app: &Rc<App>, page: &Rc<Self>) {
+        load(app, page);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Issues
+                | Change::IssuesFailed(_)
+                | Change::SeriesLoaded
+                | Change::Serie(_)
+                | Change::SerieRemoved(_)
+                | Change::Chapters(_)
+                | Change::UnknownChapterRemoved
+                | Change::Catalog(Domain::Libraries | Domain::Users)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
+
+    fn react(_app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        if let Change::IssuesFailed(key) = change {
+            page.state.borrow_mut().error = Some(key.clone());
         }
-        Change::IssuesFailed(key) => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Issues
-        | Change::SeriesLoaded
-        | Change::Serie(_)
-        | Change::SerieRemoved(_)
-        | Change::Chapters(_)
-        | Change::UnknownChapterRemoved
-        | Change::Catalog(Domain::Libraries | Domain::Users) => {}
-        _ => return,
     }
-    render(app, page);
 }
 
 #[cfg(test)]
 mod tests {
     use super::{Filters, Item, TypeState};
+    use crate::store::{Change, Domain};
+    use crate::view::View;
 
     fn item(key: &str, type_id: &str, automatic: bool, about_chapter: bool, library: Option<i64>) -> Item {
         Item {
@@ -764,5 +774,17 @@ mod tests {
         filters.sort(&mut list);
         let keys: Vec<_> = list.iter().map(|item| item.key.as_str()).collect();
         assert_eq!(keys, ["rc:3", "rs:4", "ac:1", "as:2"]);
+    }
+
+    #[test]
+    fn the_page_shows_the_issues_and_what_names_them() {
+        let page = super::IssuesPage {
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Issues));
+        assert!(page.shows(&Change::IssuesFailed(String::new())));
+        assert!(page.shows(&Change::Catalog(Domain::Users)));
+        assert!(!page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(!page.shows(&Change::Progress));
     }
 }

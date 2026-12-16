@@ -22,6 +22,7 @@ use crate::prepare;
 use crate::runtime::background;
 use crate::store::{Change, Domain};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{AppWindow, LinkedCard, PersonData, PopupData, PopupKind, RoleRow};
 
 /// The sizes of the posters, in logical pixels.
@@ -55,7 +56,7 @@ impl PersonPage {
             person_id,
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -307,8 +308,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonPage>) {
         data.set_series(ModelRc::from(state.series.clone()));
         state.scroll
     };
-    load(app);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<PersonData>().set_content_y(scroll);
 }
 
@@ -450,29 +450,43 @@ fn load_poster(app: &Rc<App>, page: &Rc<PersonPage>, picture: Picture, load: Arc
     });
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<PersonPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for PersonPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    let forgotten = page.state.borrow_mut().posters.invalidate(change);
-    match change {
-        Change::Resync => load(app),
+
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        load(app);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Catalog(Domain::Persons | Domain::PersonRoles)
+                | Change::CatalogFailed(Domain::Persons, _)
+                | Change::SeriesLoaded
+                | Change::Serie(_)
+                | Change::SerieRemoved(_)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
+
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        let forgotten = page.state.borrow_mut().posters.invalidate(change);
         // Missing again: the render fetches it.
-        Change::Poster(_) | Change::PersonPoster(_) if forgotten => {}
-        Change::Catalog(Domain::Persons | Domain::PersonRoles)
-        | Change::CatalogFailed(Domain::Persons, _)
-        | Change::SeriesLoaded
-        | Change::Serie(_)
-        | Change::SerieRemoved(_)
-        | Change::Permissions => {}
-        _ => return,
+        if forgotten && matches!(change, Change::Poster(_) | Change::PersonPoster(_)) {
+            render(app, page);
+        }
     }
-    render(app, page);
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{Change, Domain};
+    use crate::view::View;
     use manax_library::dto::person::{PersonDto, PersonSerieDto};
 
     use super::{Form, clear_match, credits, search_name, update_of};
@@ -531,5 +545,17 @@ mod tests {
         };
         assert!(update_of(&pseudonym).is_valid());
         assert!(!update_of(&Form::default()).is_valid());
+    }
+
+    #[test]
+    fn the_page_shows_the_person_and_their_series() {
+        let page = super::PersonPage {
+            person_id: 1,
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Catalog(Domain::PersonRoles)));
+        assert!(page.shows(&Change::Serie(2)));
+        assert!(!page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(!page.shows(&Change::Chapters(2)));
     }
 }

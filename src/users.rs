@@ -15,6 +15,7 @@ use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{AppWindow, PopupData, PopupKind, UserRow, UsersData, collate};
 
 pub struct UsersPage {
@@ -35,7 +36,7 @@ impl UsersPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -282,8 +283,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<UsersPage>) {
             .set_rows(ModelRc::from(state.rows.clone()));
         state.scroll
     };
-    load(app);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<UsersData>().set_content_y(scroll);
 }
 
@@ -334,22 +334,31 @@ fn render(app: &Rc<App>, page: &Rc<UsersPage>) {
     data.set_status(status.into());
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<UsersPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for UsersPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    match change {
-        Change::Resync => load(app),
-        Change::Permissions => load(app),
-        Change::Catalog(Domain::Users) | Change::CatalogFailed(Domain::Users, _) => {}
-        _ => return,
+
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        load(app);
     }
-    render(app, page);
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Catalog(Domain::Users) | Change::CatalogFailed(Domain::Users, _)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{Change, Domain};
+    use crate::view::View;
     use manax_library::dto::feature::FeatureType;
     use manax_library::dto::permission::Permission;
     use manax_library::dto::user::UserRole;
@@ -402,5 +411,16 @@ mod tests {
             let line = format!("if code == {} {{ return @tr(", *permission as i32);
             assert!(source.contains(&line), "{permission:?}");
         }
+    }
+
+    #[test]
+    fn the_page_shows_its_catalog_alone() {
+        let page = super::UsersPage {
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Catalog(Domain::Users)));
+        assert!(page.shows(&Change::CatalogFailed(Domain::Users, String::new())));
+        assert!(!page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(!page.shows(&Change::SeriesLoaded));
     }
 }

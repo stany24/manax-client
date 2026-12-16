@@ -63,6 +63,7 @@ mod upload;
 mod upload_settings;
 mod upload_trash;
 mod users;
+mod view;
 mod web;
 
 use std::rc::Rc;
