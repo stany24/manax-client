@@ -209,7 +209,7 @@ fn user_changed(app: &Rc<App>, page: &Rc<UserStatsPage>, change: &Change) {
 
 /// Whether the tier list is offered: the ranks feature is on and the user may read them.
 fn tiers_allowed(app: &App) -> bool {
-    app.store().feature(FeatureType::Ranks) && app.store().can(Permission::ReadRanks)
+    app.store().allows(Permission::ReadRanks)
 }
 
 /// Loads the ranks, the series and the ranks the user gave them.
@@ -309,7 +309,7 @@ fn show_ranks(app: &Rc<App>) {
     let data = window.global::<StatsData>();
     data.set_show_ranks(on);
     data.set_show_tiers(tiers_allowed(app));
-    data.set_can_rank(tiers_allowed(app) && app.store().can(Permission::SetMyRank));
+    data.set_can_rank(tiers_allowed(app) && app.store().allows(Permission::SetMyRank));
 }
 
 fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {

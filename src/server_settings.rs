@@ -504,7 +504,7 @@ fn load_settings(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
 }
 
 fn load_age_ratings(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
-    if !app.store().feature(FeatureType::AgeRating) || !app.store().can(Permission::ReadAgeRatings) {
+    if !app.store().allows(Permission::ReadAgeRatings) {
         return;
     }
     load_list(
@@ -606,7 +606,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_can_write_features(can(Permission::WriteFeatures));
     data.set_can_write_libraries(can(Permission::WriteLibraries));
     data.set_can_delete_libraries(can(Permission::DeleteLibraries));
-    data.set_show_age_ratings(store.feature(FeatureType::AgeRating) && can(Permission::ReadAgeRatings));
+    data.set_show_age_ratings(store.allows(Permission::ReadAgeRatings));
     data.set_can_write_age_ratings(can(Permission::WriteAgeRatings));
     data.set_can_delete_age_ratings(can(Permission::DeleteAgeRatings));
     let owner = app.role() == UserRole::Owner;
