@@ -295,6 +295,12 @@ fn changed(app: &Rc<App>, page: &Rc<PersonsPage>, change: &Change) {
         }
         Change::CatalogFailed(Domain::Persons, key) => page.state.borrow_mut().error = Some(key.clone()),
         Change::Catalog(Domain::Persons | Domain::PersonRoles) | Change::Permissions => {}
+        // Missing again: the render fetches it.
+        Change::PersonPoster(id) => {
+            if page.state.borrow_mut().posters.remove(id).is_none() {
+                return;
+            }
+        }
         _ => return,
     }
     render(app, page);

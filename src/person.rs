@@ -474,6 +474,8 @@ fn changed(app: &Rc<App>, page: &Rc<PersonPage>, change: &Change) {
                 return;
             }
         }
+        // Missing again: the render fetches it.
+        Change::PersonPoster(id) if *id == page.person_id => page.state.borrow_mut().poster = None,
         Change::Catalog(Domain::Persons | Domain::PersonRoles)
         | Change::SeriesLoaded
         | Change::Serie(_)
