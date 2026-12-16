@@ -555,6 +555,8 @@ fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>) {
             chapter_id: chapter.id,
             page: reached,
             date: None,
+            seconds: 0,
+            mark: false,
         }
     };
     let Some(api) = app.api() else { return };
