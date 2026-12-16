@@ -8,8 +8,6 @@ use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::permission::Permission;
-use manax_library::dto::person::PersonUpdateDto;
-use manax_library::dto::user_category::MAX_NAME_LENGTH;
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
@@ -52,6 +50,7 @@ type Done = Box<dyn Fn(&Rc<App>)>;
 pub struct Popup {
     kind: PopupKind,
     submit: Box<dyn Fn(Arc<ManaxApi>, Form) -> Call>,
+    valid: fn(&Form) -> bool,
     done: Option<Done>,
     search: Option<Done>,
     /// The user a user form edits.
@@ -67,9 +66,25 @@ impl Popup {
         Self {
             kind,
             submit: Box::new(move |api, form| Box::pin(submit(api, form))),
+            valid: |_| true,
             done: None,
             search: None,
             user: None,
+        }
+    }
+
+    /// As `new`, confirmed only with fields `valid` takes: the `is_valid` of the DTO the call sends.
+    pub fn checked<F>(
+        kind: PopupKind,
+        valid: fn(&Form) -> bool,
+        submit: impl Fn(Arc<ManaxApi>, Form) -> F + 'static,
+    ) -> Self
+    where
+        F: Future<Output = Result<(), ApiError>> + Send + 'static,
+    {
+        Self {
+            valid,
+            ..Self::new(kind, submit)
         }
     }
 
@@ -227,25 +242,12 @@ fn read(app: &App) -> Form {
     }
 }
 
-/// Whether the server would take these fields.
+/// Whether the server would take these fields, for the popups without a DTO that checks them (see `Popup::checked`).
 fn is_valid(kind: PopupKind, form: &Form) -> bool {
     match kind {
-        PopupKind::Tag | PopupKind::Role | PopupKind::Library | PopupKind::SavePoint => !form.name.is_empty(),
-        PopupKind::Rank => !form.name.is_empty() && form.value.parse::<i32>().is_ok(),
-        PopupKind::Category => !form.name.is_empty() && form.name.chars().count() <= MAX_NAME_LENGTH,
-        // A new category is optional there.
-        PopupKind::SerieCategories => form.name.chars().count() <= MAX_NAME_LENGTH,
-        PopupKind::ChooseRank | PopupKind::DeleteRank => form.problem.is_some(),
-        PopupKind::AgeRating => !form.name.is_empty() && form.value.parse::<i32>().is_ok_and(|value| value >= 0),
-        PopupKind::Person => PersonUpdateDto {
-            first_name: form.first_name.clone(),
-            last_name: form.last_name.clone(),
-            pseudonym: form.pseudonym.clone(),
-            description: String::new(),
-        }
-        .is_valid(),
+        PopupKind::Library | PopupKind::SavePoint | PopupKind::User => !form.name.is_empty(),
         PopupKind::NewUser => !form.name.is_empty() && !form.password.is_empty(),
-        PopupKind::User => !form.name.is_empty(),
+        PopupKind::ChooseRank | PopupKind::DeleteRank => form.problem.is_some(),
         PopupKind::PickAuthor => form.candidate.is_some(),
         PopupKind::MergeChapters => !form.splits.is_empty(),
         PopupKind::PickSerie => form.serie.is_some(),
@@ -255,7 +257,7 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
 }
 
 fn validate(app: &Rc<App>) {
-    let Some(kind) = app.popup.borrow().as_ref().map(|popup| popup.kind) else {
+    let Some((kind, valid)) = app.popup.borrow().as_ref().map(|popup| (popup.kind, popup.valid)) else {
         return;
     };
     let window = app.window();
@@ -276,7 +278,7 @@ fn validate(app: &Rc<App>) {
         },
         _ => true,
     };
-    data.set_valid(color_ok && ready && is_valid(kind, &form));
+    data.set_valid(color_ok && ready && is_valid(kind, &form) && valid(&form));
 }
 
 /// Runs the search of the open popup.
@@ -417,23 +419,9 @@ mod tests {
     }
 
     #[test]
-    fn a_person_needs_one_name_and_a_tag_or_role_its_name() {
-        let pseudonym = Form {
-            pseudonym: "ONE".into(),
-            ..Form::default()
-        };
-        assert!(is_valid(PopupKind::Person, &pseudonym));
-        assert!(!is_valid(PopupKind::Person, &Form::default()));
-        assert!(!is_valid(PopupKind::Tag, &Form::default()));
-        assert!(!is_valid(PopupKind::Role, &pseudonym));
-        let rating = |value: &str| Form {
-            name: "Teen".into(),
-            value: value.into(),
-            ..Form::default()
-        };
-        assert!(is_valid(PopupKind::AgeRating, &rating("0")));
-        assert!(!is_valid(PopupKind::AgeRating, &rating("-1")));
-        assert!(!is_valid(PopupKind::AgeRating, &rating("")));
+    fn a_popup_without_a_dto_needs_its_name_or_pick() {
+        assert!(!is_valid(PopupKind::Library, &Form::default()));
+        assert!(!is_valid(PopupKind::PickSerie, &Form::default()));
         assert!(is_valid(PopupKind::DeleteTag, &Form::default()));
     }
 }

@@ -112,15 +112,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_create_person(bind!(app, |app, first_name, last_name| {
-        let popup = Popup::new(PopupKind::Person, |api, form| async move {
-            let person = PersonCreateDto {
-                first_name: form.first_name,
-                last_name: form.last_name,
-                pseudonym: form.pseudonym,
-                description: form.description,
-            };
-            api.create_person(&person).await.map(drop)
-        });
+        let popup = Popup::checked(
+            PopupKind::Person,
+            |form| person_of(form).is_valid(),
+            |api, form| async move { api.create_person(&person_of(&form)).await.map(drop) },
+        );
         let form = Form {
             first_name: first_name.into(),
             last_name: last_name.into(),
@@ -130,10 +126,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_create_role(bind!(app, |app, name| {
-        let popup = Popup::new(PopupKind::Role, |api, form| async move {
-            let role = PersonRoleCreateDto { name: form.name };
-            api.create_person_role(&role).await.map(drop)
-        });
+        let popup = Popup::checked(
+            PopupKind::Role,
+            |form| role_of(form).is_valid(),
+            |api, form| async move { api.create_person_role(&role_of(&form)).await.map(drop) },
+        );
         let form = Form {
             name: name.into(),
             ..Form::default()
@@ -144,10 +141,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_edit_role(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(role) = role(&app, id) else { return };
-        let popup = Popup::new(PopupKind::Role, move |api, form| async move {
-            let role = PersonRoleUpdateDto { name: form.name };
-            api.update_person_role(id, &role).await
-        });
+        let popup = Popup::checked(
+            PopupKind::Role,
+            |form| role_update_of(form).is_valid(),
+            move |api, form| async move { api.update_person_role(id, &role_update_of(&form)).await },
+        );
         let form = Form {
             name: role.name.clone(),
             ..Form::default()
@@ -167,6 +165,27 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         popup::open(&app, popup, form);
     }));
+}
+
+fn person_of(form: &Form) -> PersonCreateDto {
+    PersonCreateDto {
+        first_name: form.first_name.clone(),
+        last_name: form.last_name.clone(),
+        pseudonym: form.pseudonym.clone(),
+        description: form.description.clone(),
+    }
+}
+
+fn role_of(form: &Form) -> PersonRoleCreateDto {
+    PersonRoleCreateDto {
+        name: form.name.clone(),
+    }
+}
+
+fn role_update_of(form: &Form) -> PersonRoleUpdateDto {
+    PersonRoleUpdateDto {
+        name: form.name.clone(),
+    }
 }
 
 fn role(app: &App, id: i64) -> Option<Rc<PersonRoleDto>> {
@@ -310,7 +329,7 @@ fn changed(app: &Rc<App>, page: &Rc<PersonsPage>, change: &Change) {
 mod tests {
     use slint::Model;
 
-    use super::PersonsState;
+    use super::{Form, PersonsState, person_of, role_of, role_update_of};
     use crate::PersonCard;
 
     fn cards(ids: &[i32]) -> Vec<PersonCard> {
@@ -336,5 +355,23 @@ mod tests {
         assert_eq!(state.positions[&4], 3);
         state.show(cards(&[1]));
         assert_eq!(state.rows.row_count(), 1);
+    }
+
+    #[test]
+    fn a_person_needs_one_name_and_a_role_its_name() {
+        let pseudonym = Form {
+            pseudonym: "ONE".into(),
+            ..Form::default()
+        };
+        assert!(person_of(&pseudonym).is_valid());
+        assert!(!person_of(&Form::default()).is_valid());
+        let role = |name: &str| Form {
+            name: name.into(),
+            ..Form::default()
+        };
+        assert!(role_of(&role("Author")).is_valid());
+        assert!(!role_of(&role("  ")).is_valid());
+        assert!(role_update_of(&role("Author")).is_valid());
+        assert!(!role_update_of(&role("  ")).is_valid());
     }
 }
