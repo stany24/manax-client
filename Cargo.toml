@@ -8,6 +8,8 @@ description = "Manga library client"
 members = ["ui"]
 
 [dependencies]
+# For the local time of the history; Slint already builds it.
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 fast_image_resize = "6.2.0"
 heifer = { version = "1.3.0", default-features = false, features = ["heic", "avif", "image"] }
 icu_collator = "2.4.1"

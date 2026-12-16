@@ -2208,3 +2208,21 @@ msgstr "Sans rang"
 
 msgid "Drag a poster to another rank to change it."
 msgstr "Faites glisser une affiche vers un autre rang pour le changer."
+
+msgid "History"
+msgstr "Historique"
+
+msgid "Clear history"
+msgstr "Effacer l’historique"
+
+msgid "Show older"
+msgstr "Voir plus anciens"
+
+msgid "Clear the history?"
+msgstr "Effacer l’historique ?"
+
+msgid "Every serie leaves your history. Your reads and reading time are kept."
+msgstr "Toutes les séries quittent votre historique. Vos lectures et votre temps de lecture sont conservés."
+
+msgid "Nothing read yet."
+msgstr "Rien lu pour l’instant."

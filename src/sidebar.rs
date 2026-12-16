@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 
@@ -12,6 +13,7 @@ use crate::issues::IssuesPage;
 use crate::navigation::Page;
 use crate::persons::PersonsPage;
 use crate::ranks::RanksPage;
+use crate::reading_history::HistoryPage;
 use crate::runtime::background;
 use crate::server_settings::ServerSettingsPage;
 use crate::stats::{ServerStatsPage, UserStatsPage};
@@ -40,6 +42,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::Persons => Page::Persons(PersonsPage::new(&app)),
             Section::Users => Page::Users(UsersPage::new(&app)),
             Section::Ranks => Page::Ranks(RanksPage::new(&app)),
+            Section::History => Page::History(HistoryPage::new(&app)),
             Section::Categories => Page::Categories(BrowsePage::categories(&app)),
             Section::UserStats => Page::UserStats(UserStatsPage::new(&app)),
             Section::ServerStats => Page::ServerStats(ServerStatsPage::new(&app)),
@@ -114,6 +117,7 @@ pub fn access(permissions: &[Permission], enabled: impl Fn(FeatureType) -> bool)
         persons: has(Permission::ReadPersons),
         server_settings: has(Permission::ReadServerSettings),
         server_stats: has(Permission::ReadServerStats),
+        history: Action::ReadProgress.allowed(|permission| permissions.contains(&permission), &enabled),
     }
 }
 
@@ -146,6 +150,14 @@ mod tests {
 
         assert!(access(Permission::ALL, |_| true).issues);
         assert!(access(Permission::ALL, |_| true).server_settings);
+    }
+
+    #[test]
+    fn the_history_needs_what_reading_progress_does() {
+        let both = [Permission::ReadChapterRead, Permission::ReadChapters];
+        assert!(access(&both, |_| true).history);
+        assert!(!access(&both[..1], |_| true).history);
+        assert!(!access(&both[1..], |_| true).history);
     }
 
     #[test]

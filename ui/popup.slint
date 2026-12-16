@@ -163,6 +163,7 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.choose-rank { return @tr("Rate this serie"); }
         if kind == PopupKind.category { return @tr("Category"); }
         if kind == PopupKind.delete-category { return @tr("Delete this category?"); }
+        if kind == PopupKind.clear-history { return @tr("Clear the history?"); }
         if kind == PopupKind.serie-categories { return @tr("Categories"); }
         if kind == PopupKind.delete-tag { return @tr("Delete this tag?"); }
         if kind == PopupKind.delete-person { return @tr("Delete this person?"); }
@@ -204,6 +205,13 @@ export component PopupLayer inherits Rectangle {
                 PopupData.cancel();
             }
 
+            if PopupData.kind == PopupKind.clear-history: InkText {
+                text: @tr("Every serie leaves your history. Your reads and reading time are kept.");
+                wrap: word-wrap;
+                init => {
+                    scope.focus();
+                }
+            }
             if root.deleting: InkText {
                 text: PopupData.name;
                 wrap: word-wrap;
@@ -727,7 +735,7 @@ export component PopupLayer inherits Rectangle {
                 }
 
                 InkButton {
-                    text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : @tr("Save");
+                    text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? @tr("Link") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : PopupData.kind == PopupKind.clear-history ? @tr("Clear") : @tr("Save");
                     primary: true;
                     enabled: PopupData.valid && !PopupData.busy;
                     clicked => {

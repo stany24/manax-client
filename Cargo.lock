@@ -3433,6 +3433,7 @@ dependencies = [
 name = "manax-client"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "criterion",
  "fast_image_resize",
  "heifer",

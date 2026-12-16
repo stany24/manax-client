@@ -21,6 +21,7 @@ component SidebarEntry inherits Rectangle {
         : self.section == Section.ranks ? @image-url("icons/star.svg")
         : self.section == Section.user-stats ? @image-url("icons/bars.svg")
         : self.section == Section.server-stats ? @image-url("icons/trend.svg")
+        : self.section == Section.history ? @image-url("icons/history.svg")
         : self.section == Section.app-settings ? @image-url("icons/sliders.svg")
         : @image-url("icons/server.svg");
 
@@ -285,6 +286,13 @@ export component Sidebar inherits Rectangle {
                 }
                 SidebarEntry {
                     section: Section.home;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                if root.access.history: SidebarEntry {
+                    section: Section.history;
                     selected: root.selected == self.section;
                     clicked => {
                         root.open-section(self.section);

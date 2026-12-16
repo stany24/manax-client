@@ -23,7 +23,7 @@ use crate::store::{self, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
     AppWindow, Screen, account, browse, categories, issues, language, person, persons, popup, ranks, reader,
-    serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
+    reading_history, serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
 };
 
 /// Wires a Slint callback to the app without owning it: `data.on_x(bind!(app, |app, index| ...))`. The closure
@@ -79,6 +79,7 @@ impl App {
         reader::attach(&app, window);
         tags::attach(&app, window);
         ranks::attach(&app, window);
+        reading_history::attach(&app, window);
         categories::attach(&app, window);
         stats::attach(&app, window);
         issues::attach(&app, window);
