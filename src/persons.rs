@@ -16,7 +16,7 @@ use crate::artwork::{self, Decode, Fetched, Picture, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
-use crate::store::{Change, Domain};
+use crate::store::{Change, Domain, Stage};
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, PersonCard, PersonRow, PersonsData, PopupKind, RoleRow, collate};
 
@@ -34,8 +34,6 @@ struct PersonsState {
     shown: bool,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
-    /// The key of the error when the persons could not be loaded.
-    error: Option<String>,
     columns: usize,
     rows: Rc<VecModel<PersonRow>>,
     row_models: Vec<Rc<VecModel<PersonCard>>>,
@@ -206,7 +204,6 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonsPage>) {
         state.scroll
     };
     app.store().ensure_catalogs(app);
-    page.state.borrow_mut().error = None;
     render(app, page);
     app.window().global::<PersonsData>().set_content_y(scroll);
     if scroll < 0.0 {
@@ -258,10 +255,13 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     let mut state = page.state.borrow_mut();
     patch(&state.roles, roles, |role| role.id);
 
-    let Some(persons) = store.persons() else {
-        data.set_count(0);
-        data.set_status(state.error.as_deref().unwrap_or("Loading").into());
-        return;
+    let persons = match store.person_stage() {
+        Stage::Ready(persons) => persons,
+        missing => {
+            data.set_count(0);
+            data.set_status(missing.status(|_| "").into());
+            return;
+        }
     };
     data.set_count(to_ui(persons.len()));
     data.set_status(if persons.is_empty() {
@@ -309,11 +309,11 @@ fn changed(app: &Rc<App>, page: &Rc<PersonsPage>, change: &Change) {
     let forgotten = page.state.borrow_mut().posters.invalidate(change);
     match change {
         Change::Resync => {
-            page.state.borrow_mut().error = None;
             app.store().ensure_catalogs(app);
         }
-        Change::CatalogFailed(Domain::Persons, key) => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Catalog(Domain::Persons | Domain::PersonRoles) | Change::Permissions => {}
+        Change::Catalog(Domain::Persons | Domain::PersonRoles)
+        | Change::CatalogFailed(Domain::Persons, _)
+        | Change::Permissions => {}
         // Missing again: the render fetches it.
         Change::PersonPoster(_) if forgotten => {}
         _ => return,

@@ -12,13 +12,14 @@
 //! What was pushed while the channel was down is lost: on every `Connected` but the first of the session, everything
 //! is forgotten and [`Change::Resync`] tells the pages to load again.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::future::Future;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::age_rating::AgeRatingDto;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::{Feature, FeatureType};
 use manax_library::dto::issue::{
@@ -47,7 +48,8 @@ use crate::upload;
 
 mod resource;
 
-use resource::{Finish, Load};
+use resource::Finish;
+pub use resource::{Load, Stage};
 
 /// Events waiting for the UI thread; the server drops a connection that reads too slowly.
 const EVENT_QUEUE: usize = 1024;
@@ -102,8 +104,10 @@ pub enum Change {
     Catalog(Domain),
     /// The catalog and the key of the error.
     CatalogFailed(Domain, String),
-    /// An age rating was created, changed or deleted.
+    /// The age ratings are loaded or changed.
     AgeRatings,
+    /// The key of the error.
+    AgeRatingsFailed(String),
     /// A save point was deleted.
     SavePoints,
     /// What the user may do changed.
@@ -123,6 +127,7 @@ pub enum Change {
 pub enum Effect {
     /// The server counts the chapters finished: asked again when reads or chapters change.
     ReloadProgress,
+    ReloadAgeRatings,
     /// The server does not say which issues: the list replaces what was known.
     ReloadIssues(IssueKind),
     FetchIssueChapters,
@@ -179,6 +184,10 @@ impl<T> Load<HashMap<i64, Rc<T>>> {
     fn values(&self) -> Option<Vec<Rc<T>>> {
         self.value().map(|items| items.values().cloned().collect())
     }
+
+    fn list(&self) -> Stage<Vec<Rc<T>>> {
+        self.stage().map(|items| items.values().cloned().collect())
+    }
 }
 
 /// The caches, without the loading and the subscribers, so the events can be tested alone.
@@ -198,6 +207,8 @@ pub struct Caches {
     person_roles: Catalog<PersonRoleDto>,
     users: Catalog<UserDto>,
     ranks: Catalog<RankDto>,
+    /// Lowest first.
+    age_ratings: Load<Rc<[AgeRatingDto]>>,
     automatic_chapter_issues: IssueList<IssueChapterAutomaticDto>,
     automatic_serie_issues: IssueList<IssueSerieAutomaticDto>,
     reported_chapter_issues: IssueList<IssueChapterReportedDto>,
@@ -266,7 +277,10 @@ impl Caches {
             }
             Notification::AgeRatingCreated(_)
             | Notification::AgeRatingUpdated(_)
-            | Notification::AgeRatingDeleted(_) => vec![Change::AgeRatings],
+            | Notification::AgeRatingDeleted(_) => {
+                effects.push(Effect::ReloadAgeRatings);
+                Vec::new()
+            }
             Notification::SavePointDeletionProgress(deletion) => {
                 effects.push(Effect::Notice(Notice::DeletionProgressed(deletion)));
                 Vec::new()
@@ -584,12 +598,12 @@ impl Caches {
             .collect()
     }
 
-    fn finish_issue_chapters(&mut self, asked: &[i64], result: Result<Vec<ChapterDto>, ApiError>) -> Finish<ApiError> {
+    fn finish_issue_chapters(&mut self, asked: &[i64], result: Result<Vec<ChapterDto>, ApiError>) -> Finish {
         match result {
             Ok(chapters) => {
                 for chapter in chapters {
                     if let Some(load) = self.issue_chapters.get_mut(&chapter.id) {
-                        load.finish::<ApiError>(Ok(Rc::new(chapter)));
+                        load.finish(Ok(Rc::new(chapter)));
                     }
                 }
                 // Those the server did not give are asked again next time.
@@ -661,6 +675,64 @@ impl Store {
     /// The visible libraries, once loaded.
     pub fn libraries(&self) -> Option<Vec<Rc<LibraryDto>>> {
         self.caches.borrow().libraries.values()
+    }
+
+    pub fn library_stage(&self) -> Stage<Vec<Rc<LibraryDto>>> {
+        self.caches.borrow().libraries.list()
+    }
+
+    pub fn tag_stage(&self) -> Stage<Vec<Rc<TagDto>>> {
+        self.caches.borrow().tags.list()
+    }
+
+    pub fn person_stage(&self) -> Stage<Vec<Rc<PersonDto>>> {
+        self.caches.borrow().persons.list()
+    }
+
+    pub fn user_stage(&self) -> Stage<Vec<Rc<UserDto>>> {
+        self.caches.borrow().users.list()
+    }
+
+    pub fn rank_stage(&self) -> Stage<Vec<Rc<RankDto>>> {
+        self.caches.borrow().ranks.list()
+    }
+
+    /// The age ratings, lowest first.
+    pub fn age_ratings(&self) -> Stage<Rc<[AgeRatingDto]>> {
+        self.caches.borrow().age_ratings.stage().map(Rc::clone)
+    }
+
+    /// Loads the age ratings unless they are loaded or loading, when the user may read them; `AgeRatings` or
+    /// `AgeRatingsFailed` follows.
+    pub fn ensure_age_ratings(&self, app: &Rc<App>) {
+        self.load_age_ratings(app, false);
+    }
+
+    /// Fetches the age ratings once more, if they are loaded or loading.
+    pub fn reload_age_ratings(&self, app: &Rc<App>) {
+        self.load_age_ratings(app, true);
+    }
+
+    fn load_age_ratings(&self, app: &Rc<App>, reload: bool) {
+        if !self.allows(Permission::ReadAgeRatings) {
+            return;
+        }
+        self.load(
+            app,
+            move |c| c.age_ratings.start(reload),
+            |api| async move { api.age_ratings().await },
+            |c, result| {
+                let sorted = |mut ratings: Vec<AgeRatingDto>| {
+                    ratings.sort_by_key(|rating| (rating.value, rating.id));
+                    Rc::from(ratings)
+                };
+                c.age_ratings.finish(result.map(sorted))
+            },
+            |app, failure| {
+                let change = failure.map_or(Change::AgeRatings, Change::AgeRatingsFailed);
+                app.store().dispatch(app, &[change]);
+            },
+        );
     }
 
     pub fn tags(&self) -> Option<Vec<Rc<TagDto>>> {
@@ -783,7 +855,7 @@ impl Store {
         app: &Rc<App>,
         start: impl FnOnce(&mut Caches) -> bool,
         fetch: impl Fn(Arc<ManaxApi>) -> F + 'static,
-        finish: impl Fn(&mut Caches, Result<V, ApiError>) -> Finish<ApiError> + 'static,
+        finish: impl Fn(&mut Caches, Result<V, ApiError>) -> Finish + 'static,
         done: impl FnOnce(&Rc<App>, Option<String>) + 'static,
     ) where
         V: Send + 'static,
@@ -1218,6 +1290,7 @@ impl Store {
     fn run(&self, app: &Rc<App>, effect: Effect) {
         match effect {
             Effect::ReloadProgress => self.load_progress(app, true),
+            Effect::ReloadAgeRatings => self.reload_age_ratings(app),
             Effect::ReloadIssues(IssueKind::Chapter) => self.load_issues(
                 app,
                 true,
@@ -1271,6 +1344,43 @@ impl Store {
     }
 }
 
+/// Fetches into a `Load` a page keeps for itself, when `start` says so and again while it is asked to; `done` follows.
+pub fn load_own<P, T, F>(
+    app: &Rc<App>,
+    page: &Rc<P>,
+    slot: fn(&P) -> RefMut<'_, Load<T>>,
+    start: fn(&mut Load<T>) -> bool,
+    fetch: impl Fn(Arc<ManaxApi>) -> F + 'static,
+    done: impl FnOnce(&Rc<App>, &Rc<P>) + 'static,
+) where
+    P: 'static,
+    T: Send + 'static,
+    F: Future<Output = Result<T, ApiError>> + Send + 'static,
+{
+    let Some(api) = app.api() else { return };
+    if !start(&mut slot(page)) {
+        return;
+    }
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        loop {
+            let result = background(fetch(api.clone())).await;
+            // Released before `failed`: a lost session closes the page.
+            let finished = slot(&page).finish(result);
+            match finished {
+                Finish::Again => continue,
+                Finish::Done => {}
+                Finish::Failed(error) => {
+                    app.failed(&error);
+                }
+                Finish::Dropped => return,
+            }
+            done(&app, &page);
+            return;
+        }
+    });
+}
+
 /// Fetches entries the server only gives one by one, a few at a time; the order is not kept.
 async fn fetch_each<T, F>(ids: Vec<i64>, fetch: impl Fn(i64) -> F) -> Result<Vec<T>, ApiError>
 where
@@ -1316,13 +1426,16 @@ pub fn listen(app: &Rc<App>, api: &Arc<ManaxApi>) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use manax_library::api::ApiError;
     use manax_library::dto::chapter::ChapterDto;
     use manax_library::dto::read::ReadDto;
     use manax_library::dto::serie::SerieDto;
     use manax_library::dto::volume::VolumeDto;
     use manax_library::notification::Notification;
 
-    use super::{Caches, Change, Domain, Effect, IssueKind, Load, Notice, Uploads};
+    use super::{Caches, Change, Domain, Effect, IssueKind, Load, Notice, Stage, Uploads};
 
     fn serie(id: i64, title: &str) -> SerieDto {
         serde_json::from_value(serde_json::json!({
@@ -1723,8 +1836,8 @@ mod tests {
             [Change::PersonPoster(3)]
         );
         assert_eq!(
-            changes(&mut caches, Notification::AgeRatingDeleted(1)),
-            [Change::AgeRatings]
+            caches.apply(Notification::AgeRatingDeleted(1)),
+            (Vec::new(), vec![Effect::ReloadAgeRatings])
         );
         let age_rating = || manax_library::dto::age_rating::AgeRatingDto {
             id: 1,
@@ -1732,12 +1845,12 @@ mod tests {
             value: 0,
         };
         assert_eq!(
-            changes(&mut caches, Notification::AgeRatingCreated(age_rating())),
-            [Change::AgeRatings]
+            caches.apply(Notification::AgeRatingCreated(age_rating())),
+            (Vec::new(), vec![Effect::ReloadAgeRatings])
         );
         assert_eq!(
-            changes(&mut caches, Notification::AgeRatingUpdated(age_rating())),
-            [Change::AgeRatings]
+            caches.apply(Notification::AgeRatingUpdated(age_rating())),
+            (Vec::new(), vec![Effect::ReloadAgeRatings])
         );
         let deletion = || SavePointDeletionDto {
             save_point_id: 1,
@@ -1845,6 +1958,20 @@ mod tests {
             changes(&mut caches, event(FeatureType::ReportedIssues, true)),
             [Change::Features]
         );
+    }
+
+    #[test]
+    fn a_catalog_is_loading_failed_or_ready() {
+        let mut caches = Caches::default();
+        assert_eq!(caches.tags.list(), Stage::Loading);
+        caches.tags.start(false);
+        caches.tags.finish(Err(ApiError::Unreachable));
+        assert_eq!(caches.tags.list(), Stage::Failed("Unreachable".to_owned()));
+        caches.ranks.start(false);
+        caches.ranks.finish(Ok(HashMap::new()));
+        assert_eq!(caches.ranks.list(), Stage::Ready(Vec::new()));
+        assert!(matches!(caches.persons.list(), Stage::Loading));
+        assert!(matches!(caches.users.list(), Stage::Loading));
     }
 
     #[test]

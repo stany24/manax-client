@@ -28,8 +28,6 @@ struct RanksState {
     shown: bool,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
-    /// The key of the error when the ranks could not be loaded.
-    error: Option<String>,
     rows: Rc<VecModel<RankRow>>,
 }
 
@@ -182,7 +180,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<RanksPage>) {
             .set_rows(ModelRc::from(state.rows.clone()));
         state.scroll
     };
-    load(app, page);
+    load(app);
     render(app, page);
     app.window().global::<RanksData>().set_content_y(scroll);
 }
@@ -193,8 +191,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<RanksPage>) {
     state.scroll = app.window().global::<RanksData>().get_content_y();
 }
 
-fn load(app: &Rc<App>, page: &Rc<RanksPage>) {
-    page.state.borrow_mut().error = None;
+fn load(app: &Rc<App>) {
     app.store().ensure_ranks(app);
 }
 
@@ -209,22 +206,19 @@ fn render(app: &Rc<App>, page: &Rc<RanksPage>) {
     data.set_can_delete(store.can(Permission::DeleteRanks));
 
     let state = page.state.borrow();
-    let status = match store.ranks() {
-        Some(mut ranks) => {
-            ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
-            let rows = ranks
-                .iter()
-                .map(|rank| RankRow {
-                    id: to_ui(rank.id),
-                    name: rank.name.as_str().into(),
-                    value: rank.value,
-                })
-                .collect();
-            patch(&state.rows, rows, |row| row.id);
-            if ranks.is_empty() { "NoRanks" } else { "" }
-        }
-        None => state.error.as_deref().unwrap_or("Loading"),
-    };
+    let status = store.rank_stage().status(|mut ranks| {
+        ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
+        let rows = ranks
+            .iter()
+            .map(|rank| RankRow {
+                id: to_ui(rank.id),
+                name: rank.name.as_str().into(),
+                value: rank.value,
+            })
+            .collect();
+        patch(&state.rows, rows, |row| row.id);
+        if ranks.is_empty() { "NoRanks" } else { "" }
+    });
     data.set_status(status.into());
 }
 
@@ -234,9 +228,8 @@ fn changed(app: &Rc<App>, page: &Rc<RanksPage>, change: &Change) {
         return;
     }
     match change {
-        Change::Resync | Change::Permissions | Change::Features => load(app, page),
-        Change::CatalogFailed(Domain::Ranks, key) => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Catalog(Domain::Ranks) => {}
+        Change::Resync | Change::Permissions | Change::Features => load(app),
+        Change::Catalog(Domain::Ranks) | Change::CatalogFailed(Domain::Ranks, _) => {}
         _ => return,
     }
     render(app, page);

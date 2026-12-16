@@ -38,8 +38,6 @@ struct PersonState {
     shown: bool,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
-    /// The key of the error when the persons could not be loaded.
-    error: Option<String>,
     /// The role the series are filtered by.
     role: Option<i64>,
     roles: Rc<VecModel<RoleRow>>,
@@ -309,7 +307,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonPage>) {
         data.set_series(ModelRc::from(state.series.clone()));
         state.scroll
     };
-    load(app, page);
+    load(app);
     render(app, page);
     app.window().global::<PersonData>().set_content_y(scroll);
 }
@@ -322,8 +320,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<PersonPage>) {
     state.posters.clear();
 }
 
-fn load(app: &Rc<App>, page: &Rc<PersonPage>) {
-    page.state.borrow_mut().error = None;
+fn load(app: &Rc<App>) {
     app.store().ensure_catalogs(app);
     app.store().ensure_series(app);
 }
@@ -362,10 +359,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
     data.set_known(person.is_some());
     let mut state = page.state.borrow_mut();
     let Some(person) = person else {
-        let status = match store.persons() {
-            Some(_) => "PersonDoesNotExist",
-            None => state.error.as_deref().unwrap_or("Loading"),
-        };
+        let status = store.person_stage().status(|_| "PersonDoesNotExist");
         data.set_status(status.into());
         return;
     };
@@ -463,11 +457,11 @@ fn changed(app: &Rc<App>, page: &Rc<PersonPage>, change: &Change) {
     }
     let forgotten = page.state.borrow_mut().posters.invalidate(change);
     match change {
-        Change::Resync => load(app, page),
-        Change::CatalogFailed(Domain::Persons, key) => page.state.borrow_mut().error = Some(key.clone()),
+        Change::Resync => load(app),
         // Missing again: the render fetches it.
         Change::Poster(_) | Change::PersonPoster(_) if forgotten => {}
         Change::Catalog(Domain::Persons | Domain::PersonRoles)
+        | Change::CatalogFailed(Domain::Persons, _)
         | Change::SeriesLoaded
         | Change::Serie(_)
         | Change::SerieRemoved(_)

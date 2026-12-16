@@ -26,8 +26,6 @@ struct TagsState {
     shown: bool,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
-    /// The key of the error when the tags could not be loaded.
-    error: Option<String>,
     rows: Rc<VecModel<TagRow>>,
 }
 
@@ -127,7 +125,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<TagsPage>) {
             .set_rows(ModelRc::from(state.rows.clone()));
         state.scroll
     };
-    load(app, page);
+    load(app);
     render(app, page);
     app.window().global::<TagsData>().set_content_y(scroll);
 }
@@ -138,8 +136,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<TagsPage>) {
     state.scroll = app.window().global::<TagsData>().get_content_y();
 }
 
-fn load(app: &Rc<App>, page: &Rc<TagsPage>) {
-    page.state.borrow_mut().error = None;
+fn load(app: &Rc<App>) {
     app.store().ensure_catalogs(app);
     app.store().ensure_features(app);
 }
@@ -155,22 +152,19 @@ fn render(app: &Rc<App>, page: &Rc<TagsPage>) {
     data.set_can_delete(store.can(Permission::DeleteTags));
 
     let state = page.state.borrow();
-    let status = match store.tags() {
-        Some(mut tags) => {
-            tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
-            let rows = tags
-                .iter()
-                .map(|tag| TagRow {
-                    id: to_ui(tag.id),
-                    name: tag.name.as_str().into(),
-                    color: Color::from_argb_encoded(tag.color_argb.cast_unsigned()),
-                })
-                .collect();
-            patch(&state.rows, rows, |row| row.id);
-            if tags.is_empty() { "NoTags" } else { "" }
-        }
-        None => state.error.as_deref().unwrap_or("Loading"),
-    };
+    let status = store.tag_stage().status(|mut tags| {
+        tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+        let rows = tags
+            .iter()
+            .map(|tag| TagRow {
+                id: to_ui(tag.id),
+                name: tag.name.as_str().into(),
+                color: Color::from_argb_encoded(tag.color_argb.cast_unsigned()),
+            })
+            .collect();
+        patch(&state.rows, rows, |row| row.id);
+        if tags.is_empty() { "NoTags" } else { "" }
+    });
     data.set_status(status.into());
 }
 
@@ -180,11 +174,10 @@ fn changed(app: &Rc<App>, page: &Rc<TagsPage>, change: &Change) {
         return;
     }
     match change {
-        Change::Resync => load(app, page),
+        Change::Resync => load(app),
         // Features need a permission to be loaded.
         Change::Permissions => app.store().ensure_features(app),
-        Change::CatalogFailed(Domain::Tags, key) => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Catalog(Domain::Tags) => {}
+        Change::Catalog(Domain::Tags) | Change::CatalogFailed(Domain::Tags, _) => {}
         _ => return,
     }
     render(app, page);

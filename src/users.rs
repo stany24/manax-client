@@ -13,7 +13,7 @@ use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
-use crate::store::{Change, Domain};
+use crate::store::{Change, Domain, Stage};
 use crate::ui_int::to_ui;
 use crate::{AppWindow, PopupData, PopupKind, UserRow, UsersData, collate};
 
@@ -26,8 +26,6 @@ struct UsersState {
     shown: bool,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
-    /// The key of the error when the users could not be loaded.
-    error: Option<String>,
     rows: Rc<VecModel<UserRow>>,
 }
 
@@ -284,7 +282,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<UsersPage>) {
             .set_rows(ModelRc::from(state.rows.clone()));
         state.scroll
     };
-    load(app, page);
+    load(app);
     render(app, page);
     app.window().global::<UsersData>().set_content_y(scroll);
 }
@@ -295,8 +293,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<UsersPage>) {
     state.scroll = app.window().global::<UsersData>().get_content_y();
 }
 
-fn load(app: &Rc<App>, page: &Rc<UsersPage>) {
-    page.state.borrow_mut().error = None;
+fn load(app: &Rc<App>) {
     app.store().ensure_users(app);
     app.store().ensure_features(app);
 }
@@ -312,27 +309,28 @@ fn render(app: &Rc<App>, page: &Rc<UsersPage>) {
     data.set_can_delete(store.can(Permission::DeleteUsers));
 
     let state = page.state.borrow();
-    let users = store.users().filter(|_| store.can(Permission::ReadUsers));
-    let status = match users {
-        Some(mut users) => {
-            // Descending.
-            users.sort_by(|a, b| collate::compare(&b.username, &a.username).then(a.id.cmp(&b.id)));
-            let rows = users
-                .iter()
-                .map(|user| UserRow {
-                    id: to_ui(user.id),
-                    name: user.username.as_str().into(),
-                    role: user.role as i32,
-                })
-                .collect();
-            patch(&state.rows, rows, |row| row.id);
-            if users.is_empty() { "NoUsers" } else { "" }
-        }
-        None => {
-            patch(&state.rows, Vec::new(), |row| row.id);
-            state.error.as_deref().unwrap_or("Loading")
-        }
+    let users = match store.can(Permission::ReadUsers) {
+        true => store.user_stage(),
+        false => Stage::Loading,
     };
+    // No rows are left without a list.
+    if !matches!(users, Stage::Ready(_)) {
+        patch(&state.rows, Vec::new(), |row| row.id);
+    }
+    let status = users.status(|mut users| {
+        // Descending.
+        users.sort_by(|a, b| collate::compare(&b.username, &a.username).then(a.id.cmp(&b.id)));
+        let rows = users
+            .iter()
+            .map(|user| UserRow {
+                id: to_ui(user.id),
+                name: user.username.as_str().into(),
+                role: user.role as i32,
+            })
+            .collect();
+        patch(&state.rows, rows, |row| row.id);
+        if users.is_empty() { "NoUsers" } else { "" }
+    });
     data.set_status(status.into());
 }
 
@@ -342,10 +340,9 @@ fn changed(app: &Rc<App>, page: &Rc<UsersPage>, change: &Change) {
         return;
     }
     match change {
-        Change::Resync => load(app, page),
-        Change::Permissions => load(app, page),
-        Change::CatalogFailed(Domain::Users, key) => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Catalog(Domain::Users) => {}
+        Change::Resync => load(app),
+        Change::Permissions => load(app),
+        Change::Catalog(Domain::Users) | Change::CatalogFailed(Domain::Users, _) => {}
         _ => return,
     }
     render(app, page);
