@@ -48,13 +48,12 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<RanksData>();
 
     data.on_create(bind!(app, |app, name| {
-        let popup = Popup::new(PopupKind::Rank, |api, form| async move {
-            let rank = RankCreateDto {
-                value: form.value.parse().unwrap_or_default(),
-                name: form.name,
-            };
-            api.create_rank(&rank).await.map(drop)
-        });
+        let popup = Popup::checked(
+            PopupKind::Rank,
+            |form| rank_of(form).is_some_and(|rank| rank.is_valid()),
+            // Only confirmed with a rank.
+            |api, form| async move { api.create_rank(&rank_of(&form).unwrap_or_default()).await.map(drop) },
+        );
         let form = Form {
             name: name.into(),
             value: NEW_LEVEL.to_string(),
@@ -66,13 +65,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_edit(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(rank) = rank(&app, id) else { return };
-        let popup = Popup::new(PopupKind::Rank, move |api, form| async move {
-            let rank = RankUpdateDto {
-                value: form.value.parse().unwrap_or_default(),
-                name: form.name,
-            };
-            api.update_rank(id, &rank).await
-        });
+        let popup = Popup::checked(
+            PopupKind::Rank,
+            |form| update_of(form).is_some_and(|rank| rank.is_valid()),
+            move |api, form| async move { api.update_rank(id, &update_of(&form).unwrap_or_default()).await },
+        );
         let form = Form {
             name: rank.name.clone(),
             value: rank.value.to_string(),
@@ -104,6 +101,22 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         data.set_move_above(above.map(|rank| rank.name.as_str()).unwrap_or_default().into());
         data.set_move_below(below.map(|rank| rank.name.as_str()).unwrap_or_default().into());
     }));
+}
+
+/// None without a number for the level.
+fn rank_of(form: &Form) -> Option<RankCreateDto> {
+    Some(RankCreateDto {
+        value: form.value.parse().ok()?,
+        name: form.name.clone(),
+    })
+}
+
+/// None without a number for the level.
+fn update_of(form: &Form) -> Option<RankUpdateDto> {
+    Some(RankUpdateDto {
+        value: form.value.parse().ok()?,
+        name: form.name.clone(),
+    })
 }
 
 fn rank(app: &App, id: i64) -> Option<Rc<RankDto>> {
@@ -235,7 +248,7 @@ mod tests {
 
     use manax_library::dto::rank::RankDto;
 
-    use super::neighbours;
+    use super::{Form, neighbours, rank_of, update_of};
 
     fn rank(id: i64, value: i32) -> Rc<RankDto> {
         Rc::new(RankDto {
@@ -256,5 +269,20 @@ mod tests {
         assert_eq!(below.map(|rank| rank.id), Some(2));
         let (above, below) = neighbours(&ranks[..1], &ranks[0]);
         assert!(above.is_none() && below.is_none());
+    }
+
+    #[test]
+    fn a_rank_needs_a_name_and_a_number() {
+        let form = |name: &str, value: &str| Form {
+            name: name.into(),
+            value: value.into(),
+            ..Form::default()
+        };
+        assert!(rank_of(&form("Good", "-2")).is_some_and(|rank| rank.is_valid()));
+        assert!(rank_of(&form("  ", "1")).is_some_and(|rank| !rank.is_valid()));
+        assert!(rank_of(&form("Good", "")).is_none());
+        assert!(update_of(&form("Good", "1")).is_some_and(|rank| rank.is_valid()));
+        assert!(update_of(&form("  ", "1")).is_some_and(|rank| !rank.is_valid()));
+        assert!(update_of(&form("Good", "one")).is_none());
     }
 }

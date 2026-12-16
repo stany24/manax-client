@@ -46,13 +46,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<TagsData>();
 
     data.on_create(bind!(app, |app, name| {
-        let popup = Popup::new(PopupKind::Tag, |api, form| async move {
-            let tag = TagCreateDto {
-                name: form.name,
-                color_argb: form.color_argb,
-            };
-            api.create_tag(&tag).await.map(drop)
-        });
+        let popup = Popup::checked(
+            PopupKind::Tag,
+            |form| tag_of(form).is_valid(),
+            |api, form| async move { api.create_tag(&tag_of(&form)).await.map(drop) },
+        );
         let form = Form {
             name: name.into(),
             color_argb: NEW_COLOR.cast_signed(),
@@ -87,16 +85,11 @@ fn tag(app: &App, id: i64) -> Option<Rc<TagDto>> {
 
 fn edit(app: &Rc<App>, tag: &TagDto) {
     let id = tag.id;
-    let popup = Popup::new(PopupKind::Tag, move |api, form| async move {
-        let tag = TagUpdateDto {
-            id,
-            name: form.name,
-            color_argb: form.color_argb,
-            // The one the tag had when it cannot be chosen.
-            age_rating_id: form.age_rating_id,
-        };
-        api.update_tag(id, &tag).await
-    });
+    let popup = Popup::checked(
+        PopupKind::Tag,
+        |form| update_of(0, form).is_valid(),
+        move |api, form| async move { api.update_tag(id, &update_of(id, &form)).await },
+    );
     let form = Form {
         name: tag.name.clone(),
         color_argb: tag.color_argb,
@@ -105,6 +98,23 @@ fn edit(app: &Rc<App>, tag: &TagDto) {
     };
     let popup = popup::open(app, popup, form);
     popup::offer_age_ratings(app, &popup, false);
+}
+
+fn tag_of(form: &Form) -> TagCreateDto {
+    TagCreateDto {
+        name: form.name.clone(),
+        color_argb: form.color_argb,
+    }
+}
+
+fn update_of(id: i64, form: &Form) -> TagUpdateDto {
+    TagUpdateDto {
+        id,
+        name: form.name.clone(),
+        color_argb: form.color_argb,
+        // The one the tag had when it cannot be chosen.
+        age_rating_id: form.age_rating_id,
+    }
 }
 
 /// Binds the page to the tags view and loads what is missing.
@@ -178,4 +188,21 @@ fn changed(app: &Rc<App>, page: &Rc<TagsPage>, change: &Change) {
         _ => return,
     }
     render(app, page);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Form, tag_of, update_of};
+
+    #[test]
+    fn a_tag_needs_a_name() {
+        let form = |name: &str| Form {
+            name: name.into(),
+            ..Form::default()
+        };
+        assert!(tag_of(&form("Action")).is_valid());
+        assert!(!tag_of(&form("  ")).is_valid());
+        assert!(update_of(1, &form("Action")).is_valid());
+        assert!(!update_of(1, &form("  ")).is_valid());
+    }
 }

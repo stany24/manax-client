@@ -27,11 +27,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<CategoriesData>();
 
     data.on_create(bind!(app, |app, name| {
-        let popup = Popup::new(PopupKind::Category, |api, form| async move {
-            api.create_category(&UserCategoryCreateDto { name: form.name })
-                .await
-                .map(drop)
-        })
+        let popup = Popup::checked(
+            PopupKind::Category,
+            |form| category_of(form).is_valid(),
+            |api, form| async move { api.create_category(&category_of(&form)).await.map(drop) },
+        )
         .then(reload);
         let form = Form {
             name: name.into(),
@@ -43,10 +43,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_rename(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(category) = category(&app, id) else { return };
-        let popup = Popup::new(PopupKind::Category, move |api, form| async move {
-            api.update_category(id, &UserCategoryUpdateDto { name: form.name })
-                .await
-        })
+        let popup = Popup::checked(
+            PopupKind::Category,
+            |form| rename_of(form).is_valid(),
+            move |api, form| async move { api.update_category(id, &rename_of(&form)).await },
+        )
         .then(reload);
         let form = Form {
             name: category.name,
@@ -154,13 +155,32 @@ pub fn reload(app: &Rc<App>) {
     });
 }
 
+fn category_of(form: &Form) -> UserCategoryCreateDto {
+    UserCategoryCreateDto {
+        name: form.name.clone(),
+    }
+}
+
+fn rename_of(form: &Form) -> UserCategoryUpdateDto {
+    UserCategoryUpdateDto {
+        name: form.name.clone(),
+    }
+}
+
+/// The category the popup of a serie makes, none with the field left empty.
+fn new_category_of(form: &Form) -> Option<UserCategoryCreateDto> {
+    (!form.name.is_empty()).then(|| category_of(form))
+}
+
 /// The popup of the serie page: a checkbox for each category, and a field to make a new one that gets the serie.
 pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
     let Some(api) = app.api() else { return };
     // The categories offered, by position, with whether the serie was in each.
     let offered: Rc<RefCell<Vec<(i64, bool)>>> = Rc::default();
     let shared = offered.clone();
-    let popup = Popup::new(PopupKind::SerieCategories, move |api, form| {
+    // The new category is optional.
+    let valid = |form: &Form| new_category_of(form).is_none_or(|category| category.is_valid());
+    let popup = Popup::checked(PopupKind::SerieCategories, valid, move |api, form| {
         let offered = shared.borrow().clone();
         async move {
             for (index, (id, was)) in offered.iter().enumerate() {
@@ -172,8 +192,8 @@ pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
                 }
             }
             // A new category has the serie at once: that is why it was made from here.
-            if !form.name.is_empty() {
-                let id = api.create_category(&UserCategoryCreateDto { name: form.name }).await?;
+            if let Some(category) = new_category_of(&form) {
+                let id = api.create_category(&category).await?;
                 api.add_serie_to_category(id, serie_id).await?;
             }
             Ok(())
@@ -213,7 +233,7 @@ pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::moved;
+    use super::{Form, category_of, moved, new_category_of, rename_of};
 
     #[test]
     fn a_category_moves_one_place_and_not_out_of_the_list() {
@@ -222,5 +242,20 @@ mod tests {
         assert_eq!(moved(vec![1, 2, 3], 1, -1), None);
         assert_eq!(moved(vec![1, 2, 3], 3, 1), None);
         assert_eq!(moved(vec![1, 2, 3], 9, 1), None);
+    }
+
+    #[test]
+    fn a_category_needs_a_short_name_and_a_new_one_is_optional() {
+        let form = |name: &str| Form {
+            name: name.into(),
+            ..Form::default()
+        };
+        assert!(category_of(&form("Later")).is_valid());
+        assert!(!category_of(&form("  ")).is_valid());
+        assert!(!category_of(&form(&"a".repeat(51))).is_valid());
+        assert!(rename_of(&form("Later")).is_valid());
+        assert!(!rename_of(&form("  ")).is_valid());
+        assert!(new_category_of(&form("")).is_none());
+        assert!(new_category_of(&form("Later")).is_some_and(|category| category.is_valid()));
     }
 }

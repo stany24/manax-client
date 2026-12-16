@@ -83,15 +83,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
         let Some(person) = person(&app, id) else { return };
-        let popup = Popup::new(PopupKind::Person, move |api, form| async move {
-            let person = PersonUpdateDto {
-                first_name: form.first_name,
-                last_name: form.last_name,
-                pseudonym: form.pseudonym,
-                description: form.description,
-            };
-            api.update_person(id, &person).await
-        });
+        let popup = Popup::checked(
+            PopupKind::Person,
+            |form| update_of(form).is_valid(),
+            move |api, form| async move { api.update_person(id, &update_of(&form)).await },
+        );
         let form = Form {
             first_name: person.first_name.clone(),
             last_name: person.last_name.clone(),
@@ -126,6 +122,15 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         popup::open(&app, popup, form);
     }));
+}
+
+fn update_of(form: &Form) -> PersonUpdateDto {
+    PersonUpdateDto {
+        first_name: form.first_name.clone(),
+        last_name: form.last_name.clone(),
+        pseudonym: form.pseudonym.clone(),
+        description: form.description.clone(),
+    }
 }
 
 fn person(app: &App, id: i64) -> Option<Rc<PersonDto>> {
@@ -490,7 +495,7 @@ fn changed(app: &Rc<App>, page: &Rc<PersonPage>, change: &Change) {
 mod tests {
     use manax_library::dto::person::{PersonDto, PersonSerieDto};
 
-    use super::{clear_match, credits, search_name};
+    use super::{Form, clear_match, credits, search_name, update_of};
     use crate::manga_updates::Candidate;
 
     #[test]
@@ -536,5 +541,15 @@ mod tests {
         assert_eq!(credits(&all, None), (vec![10, 11], vec![2, 1]));
         assert_eq!(credits(&all, Some(11)), (vec![10, 11], vec![1, 2]));
         assert_eq!(credits(&all, Some(10)), (vec![10, 11], vec![2]));
+    }
+
+    #[test]
+    fn an_edited_person_needs_one_name() {
+        let pseudonym = Form {
+            pseudonym: "ONE".into(),
+            ..Form::default()
+        };
+        assert!(update_of(&pseudonym).is_valid());
+        assert!(!update_of(&Form::default()).is_valid());
     }
 }

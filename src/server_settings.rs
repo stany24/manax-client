@@ -312,16 +312,16 @@ fn age_rating(page: &ServerSettingsPage, id: i64) -> Option<AgeRatingDto> {
 fn edit_age_rating(app: &Rc<App>, page: &Rc<ServerSettingsPage>, rating: Option<AgeRatingDto>) {
     let id = rating.as_ref().map(|rating| rating.id);
     let weak = Rc::downgrade(page);
-    let popup = Popup::new(PopupKind::AgeRating, move |api, form| async move {
-        let name = form.name;
-        // The form is only confirmed with a number.
-        let value = form.value.parse().unwrap_or_default();
+    let valid = |form: &Form| age_rating_of(form).is_some_and(|rating| rating.is_valid());
+    let popup = Popup::checked(PopupKind::AgeRating, valid, move |api, form| async move {
+        // Only confirmed with a rating.
+        let rating = age_rating_of(&form).unwrap_or_default();
         match id {
-            Some(id) => api.update_age_rating(id, &AgeRatingUpdateDto { name, value }).await,
-            None => api
-                .create_age_rating(&AgeRatingCreateDto { name, value })
-                .await
-                .map(drop),
+            Some(id) => {
+                let AgeRatingCreateDto { name, value } = rating;
+                api.update_age_rating(id, &AgeRatingUpdateDto { name, value }).await
+            }
+            None => api.create_age_rating(&rating).await.map(drop),
         }
     })
     // Without waiting for the event.
@@ -336,6 +336,14 @@ fn edit_age_rating(app: &Rc<App>, page: &Rc<ServerSettingsPage>, rating: Option<
         ..Form::default()
     });
     popup::open(app, popup, form);
+}
+
+/// None without a number for the value. An update sends the same fields, under the same rule.
+fn age_rating_of(form: &Form) -> Option<AgeRatingCreateDto> {
+    Some(AgeRatingCreateDto {
+        name: form.name.clone(),
+        value: form.value.parse().ok()?,
+    })
 }
 
 fn delete_age_rating(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
@@ -715,7 +723,7 @@ fn changed(app: &Rc<App>, page: &Rc<ServerSettingsPage>, change: &Change) {
 mod tests {
     use manax_library::dto::setting::SettingsDataDto;
 
-    use super::{Tab, human_size, merge};
+    use super::{Form, Tab, age_rating_of, human_size, merge};
 
     #[test]
     fn a_tab_only_changes_its_own_settings() {
@@ -744,5 +752,21 @@ mod tests {
         assert_eq!(human_size(1536), (1.5, 1));
         assert_eq!(human_size(1 << 30), (1.0, 3));
         assert_eq!(human_size(1 << 52), (4096.0, 4));
+    }
+
+    #[test]
+    fn an_age_rating_needs_a_name_and_a_value_from_zero() {
+        let valid = |name: &str, value: &str| {
+            let form = Form {
+                name: name.into(),
+                value: value.into(),
+                ..Form::default()
+            };
+            age_rating_of(&form).is_some_and(|rating| rating.is_valid())
+        };
+        assert!(valid("Teen", "0"));
+        assert!(!valid("  ", "0"));
+        assert!(!valid("Teen", "-1"));
+        assert!(!valid("Teen", ""));
     }
 }
