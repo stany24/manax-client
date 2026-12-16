@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use manax_library::api::ApiError;
 use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
-use manax_library::dto::read::ReadCreateDto;
+use manax_library::dto::read::{ReadCreateDto, is_finished};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{App, bind};
@@ -239,7 +239,7 @@ impl ReaderState {
     /// The page to save now, if any. `read` is the page of the chapter's read: a finished chapter stays as it is,
     /// only marking it as unread undoes that.
     fn take_progress(&mut self, read: Option<u32>, number_of_pages: u32) -> Option<u32> {
-        if !self.moved || self.slots.is_empty() || is_finished(read, number_of_pages) {
+        if !self.moved || self.slots.is_empty() || read.is_some_and(|page| is_finished(page, number_of_pages)) {
             return None;
         }
         // A slot per page and pages counted in `u32` by the server, so the index fits.
@@ -315,15 +315,10 @@ impl ReaderState {
     }
 }
 
-/// A chapter is finished once its last page is reached.
-fn is_finished(read: Option<u32>, number_of_pages: u32) -> bool {
-    read.is_some_and(|page| page >= number_of_pages.saturating_sub(1))
-}
-
 /// Where a chapter opens: an unread or finished one starts over.
 fn start_page(read: Option<u32>, number_of_pages: u32) -> usize {
     match read {
-        Some(page) if !is_finished(read, number_of_pages) => page as usize,
+        Some(page) if !is_finished(page, number_of_pages) => page as usize,
         _ => 0,
     }
 }

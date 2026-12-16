@@ -10,7 +10,7 @@ use std::time::Duration;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
-use manax_library::dto::read::{ContinueReadingDto, ReadDto};
+use manax_library::dto::read::{ContinueReadingDto, SerieProgressDto};
 use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
@@ -213,12 +213,12 @@ fn latest(chapters: &[ChapterDto]) -> Option<&ChapterDto> {
     chapters.iter().max_by_key(|chapter| (chapter.creation, chapter.number))
 }
 
-/// How many chapters are not read to their last page.
-fn unread(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> usize {
-    chapters
-        .iter()
-        .filter(|chapter| read(chapter.id).is_none_or(|read| read.page + 1 < chapter.number_of_pages))
-        .count()
+/// How many chapters of a serie are not finished; all of them for a serie not started.
+fn unread_badge(progress: Option<&SerieProgressDto>, chapter_count: i32) -> usize {
+    match progress {
+        Some(progress) => from_ui(to_ui(progress.chapters.saturating_sub(progress.finished))),
+        None => from_ui(chapter_count),
+    }
 }
 
 fn render(app: &Rc<App>, recent: &Rc<Recent>) {
@@ -231,7 +231,8 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     let columns = from_ui::<usize>(app.window().global::<BrowseData>().get_recent_columns().max(1));
     let featured = newest(series.clone(), FEATURED_COUNT);
     let updated = updated_series(app, series, columns);
-    let updated_unread: Vec<usize> = updated.iter().map(|(serie, _)| unread_of(app, serie.id)).collect();
+    store.ensure_progress(app);
+    let updated_unread: Vec<usize> = updated.iter().map(|(serie, _)| unread_of(app, serie)).collect();
 
     let width = poster_width(app);
     let mut state = recent.state.borrow_mut();
@@ -317,19 +318,15 @@ fn updated_series(app: &Rc<App>, series: Vec<Rc<SerieDto>>, count: usize) -> Vec
     updated.into_iter().map(|(serie, _, number)| (serie, number)).collect()
 }
 
-/// The chapters of a serie not finished: the badge of its poster. The badges need the chapters and reads of each;
-/// `Chapters` and `ReadsLoaded` render again.
-fn unread_of(app: &Rc<App>, serie_id: i64) -> usize {
+/// The badge of a serie's poster: nothing until the progress is loaded; `Progress` renders again.
+fn unread_of(app: &App, serie: &SerieDto) -> usize {
     let store = app.store();
     if !(store.can(Permission::ReadChapterRead) && store.can(Permission::ReadChapters)) {
         return 0;
     }
-    store.ensure_chapters(app, serie_id);
-    store.ensure_reads(app, serie_id);
-    match store.chapters(serie_id) {
-        Some(chapters) if store.reads_settled(serie_id) => unread(&chapters, |id| store.read(id)),
-        _ => 0,
-    }
+    store
+        .progress()
+        .map_or(0, |progress| unread_badge(progress.get(&serie.id), serie.chapter_count))
 }
 
 /// The cards of the newest series: their credits once each, joined.
@@ -467,7 +464,7 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             refresh_later(app, recent);
             render(app, recent);
         }
-        Change::ReadsLoaded(_) => render(app, recent),
+        Change::Progress => render(app, recent),
         // A new chapter, or a new page count, can finish a serie or open it again.
         Change::Chapters(_) => {
             refresh_later(app, recent);
@@ -504,12 +501,12 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
 #[cfg(test)]
 mod tests {
     use manax_library::dto::chapter::ChapterDto;
-    use manax_library::dto::read::ReadDto;
+    use manax_library::dto::read::SerieProgressDto;
 
-    use super::{latest, unread};
+    use super::{latest, unread_badge};
 
     #[test]
-    fn a_chapter_is_unread_until_its_last_page() {
+    fn the_latest_of_chapters_added_together_is_the_furthest() {
         let chapters: Vec<ChapterDto> = (1..=3)
             .map(|id| {
                 serde_json::from_value(serde_json::json!({
@@ -519,21 +516,18 @@ mod tests {
                 .unwrap()
             })
             .collect();
-        let read = |chapter_id: i64| {
-            let page = match chapter_id {
-                1 => 9,
-                2 => 3,
-                _ => return None,
-            };
-            Some(ReadDto {
-                chapter_id,
-                page,
-                date: Default::default(),
-                user_id: 1,
-            })
-        };
-        assert_eq!(unread(&chapters, read), 2);
-        // Added together, the furthest is the latest.
         assert_eq!(latest(&chapters).map(|chapter| chapter.number), Some(3));
+    }
+
+    #[test]
+    fn a_badge_counts_the_chapters_not_finished() {
+        let progress = |finished| SerieProgressDto {
+            serie_id: 1,
+            chapters: 5,
+            finished,
+        };
+        assert_eq!(unread_badge(None, 4), 4);
+        assert_eq!(unread_badge(Some(&progress(3)), 5), 2);
+        assert_eq!(unread_badge(Some(&progress(5)), 5), 0);
     }
 }

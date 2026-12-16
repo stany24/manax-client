@@ -13,7 +13,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
-use manax_library::dto::read::{ReadCreateDto, ReadDto};
+use manax_library::dto::read::{ReadCreateDto, ReadDto, is_finished, last_page};
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::volume::VolumeDto;
 use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
@@ -173,7 +173,7 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
         };
         let read = ReadCreateDto {
             chapter_id: chapter.id,
-            page: last_page(chapter),
+            page: last_page(chapter.number_of_pages),
             date: None,
         };
         tracing::info!(chapter = read.chapter_id, "mark as read");
@@ -306,10 +306,6 @@ fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
     }
 }
 
-fn last_page(chapter: &ChapterDto) -> u32 {
-    chapter.number_of_pages.saturating_sub(1)
-}
-
 /// The chapters by number, a header starting each run of chapters of one volume, or of none, when the serie has
 /// volumes. `volumes` are by first chapter and do not overlap.
 fn chapter_rows(
@@ -343,7 +339,9 @@ fn chapter_rows(
             previous = id;
         }
         let read = read(chapter.id);
-        let finished = read.as_ref().is_some_and(|read| read.page >= last_page(chapter));
+        let finished = read
+            .as_ref()
+            .is_some_and(|read| is_finished(read.page, chapter.number_of_pages));
         if let Some(header) = header {
             rows[header].count += 1;
             rows[header].finished += i32::from(finished);
@@ -368,7 +366,8 @@ fn chapter_rows(
 /// The chapter to go on with, and whether the user started reading the serie: the one read last when it is not
 /// finished, else the first unfinished one after it, or before it. None when all are read. `chapters` are by number.
 fn next_chapter(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> Option<(&ChapterDto, bool)> {
-    let unfinished = |chapter: &&ChapterDto| read(chapter.id).is_none_or(|read| read.page < last_page(chapter));
+    let unfinished =
+        |chapter: &&ChapterDto| read(chapter.id).is_none_or(|read| !is_finished(read.page, chapter.number_of_pages));
     let latest = chapters
         .iter()
         .enumerate()
