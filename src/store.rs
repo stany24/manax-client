@@ -70,6 +70,7 @@ pub enum Change {
     SerieRemoved(i64),
     Poster(i64),
     Banner(i64),
+    PersonPoster(i64),
     /// The volumes of this serie are loaded or changed.
     Volumes(i64),
     /// The features are loaded or changed.
@@ -269,7 +270,13 @@ impl Caches {
             | Notification::ReportedChapterIssueDeleted(_)
             | Notification::ReportedSerieIssueCreated(_)
             | Notification::ReportedSerieIssueDeleted(_) => self.reported_issue_changed(event),
-            _ => Vec::new(),
+            Notification::PersonPosterUpdated(id) => vec![Change::PersonPoster(id)],
+            // Nothing cached: `Store::apply` handles these.
+            Notification::PermissionModified(_)
+            | Notification::AutomaticChapterIssuesChanged(_)
+            | Notification::AutomaticSerieIssuesChanged(_)
+            | Notification::SavePointDeletionProgress(_)
+            | Notification::SavePointDeletionFailed(_) => Vec::new(),
         }
     }
 
@@ -1722,6 +1729,10 @@ mod tests {
         let mut caches = loaded();
         assert_eq!(caches.apply(Notification::PosterUpdated(1)), [Change::Poster(1)]);
         assert_eq!(caches.apply(Notification::BannerUpdated(2)), [Change::Banner(2)]);
+        assert_eq!(
+            caches.apply(Notification::PersonPosterUpdated(3)),
+            [Change::PersonPoster(3)]
+        );
         assert_eq!(caches.apply(Notification::AgeRatingDeleted(1)), [Change::AgeRatings]);
         let age_rating = || manax_library::dto::age_rating::AgeRatingDto {
             id: 1,
