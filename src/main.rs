@@ -83,24 +83,37 @@ fn main() -> Result<(), slint::PlatformError> {
     let app = app::App::new(&window);
     app::wire(&app, &window);
     app::start(&app);
-    mouse_history_buttons(&app, &window);
+    watch_input(&app, &window);
     window.run()
 }
 
-/// The mouse back and forward buttons move in the history wherever the pointer is. Slint's own items would take
-/// these presses (any TouchArea or list grabs every button), so they are caught from winit before Slint sees them.
-fn mouse_history_buttons(app: &Rc<app::App>, window: &AppWindow) {
+/// Watches the input of the window before Slint sees it. The reader counts reading time only while there is some.
+/// The mouse back and forward buttons move in the history wherever the pointer is: Slint's own items would take
+/// these presses (any TouchArea or list grabs every button), so they are caught from winit.
+fn watch_input(app: &Rc<app::App>, window: &AppWindow) {
     let app = Rc::downgrade(app);
     window.window().on_winit_window_event(move |_, event| {
+        let Some(app) = app.upgrade() else {
+            return EventResult::Propagate;
+        };
+        if matches!(
+            event,
+            WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Touch(_)
+                | WindowEvent::PinchGesture { .. }
+                | WindowEvent::PanGesture { .. }
+        ) {
+            reader::input(&app);
+        }
         let WindowEvent::MouseInput {
             state: ElementState::Pressed,
             button,
             ..
         } = event
         else {
-            return EventResult::Propagate;
-        };
-        let Some(app) = app.upgrade() else {
             return EventResult::Propagate;
         };
         match button {
