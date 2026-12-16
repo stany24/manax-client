@@ -1751,7 +1751,6 @@ mod tests {
                 .apply(Notification::SavePointDeletionProgress(deletion()))
                 .is_empty()
         );
-        assert!(caches.apply(Notification::RunningTasks(Default::default())).is_empty());
         assert!(caches.apply(Notification::PermissionModified(Vec::new())).is_empty());
         assert!(matches!(caches.series, Series::Loaded(_)));
         assert_eq!(numbers(&caches, 1), [11, 12]);

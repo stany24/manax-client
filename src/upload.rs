@@ -503,10 +503,6 @@ pub fn follow_uploads(app: &App, event: &Notification) {
             let (serie_id, number) = (chapter.serie_id, chapter.number);
             detach(compute(move || trash.forget(&api.authority(), serie_id, number)));
         }
-        Notification::ChapterUploadFailed(failure) => {
-            let (serie_id, number) = (failure.serie_id, failure.number);
-            detach(compute(move || trash.restore(&api.authority(), serie_id, number)));
-        }
         _ => {}
     }
 }
