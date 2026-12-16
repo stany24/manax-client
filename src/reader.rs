@@ -495,7 +495,9 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize) {
 
 fn changed(app: &Rc<App>, page: &Rc<ReaderPage>, change: &Change) {
     match change {
-        Change::ReadsLoaded(serie_id) if *serie_id == page.serie_id => show_pages(app, page),
+        Change::ReadsLoaded(serie_id) | Change::ReadsFailed(serie_id, _) if *serie_id == page.serie_id => {
+            show_pages(app, page)
+        }
         Change::Resync => app.store().ensure_reads(app, page.serie_id),
         _ => {}
     }

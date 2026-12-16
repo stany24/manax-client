@@ -705,7 +705,11 @@ fn changed(app: &Rc<App>, page: &Rc<SeriePage>, change: &Change) {
         }
         Change::Banner(id) if *id == page.serie_id => page.state.borrow_mut().banner = None,
         Change::ChaptersFailed(id, key) if *id == page.serie_id => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Chapters(id) | Change::ReadsLoaded(id) | Change::Volumes(id) if *id != page.serie_id => return,
+        Change::Chapters(id) | Change::ReadsLoaded(id) | Change::ReadsFailed(id, _) | Change::Volumes(id)
+            if *id != page.serie_id =>
+        {
+            return;
+        }
         // A chapter added to a serie not loaded yet.
         Change::Chapters(_) => app.store().ensure_chapters(app, page.serie_id),
         _ => {}
