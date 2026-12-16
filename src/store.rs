@@ -46,8 +46,10 @@ use crate::notices;
 use crate::runtime::{background, detach};
 use crate::upload;
 
+mod fetch;
 mod resource;
 
+use fetch::{Outcome, drive};
 use resource::Finish;
 pub use resource::{Load, Stage};
 
@@ -871,25 +873,21 @@ impl Store {
         };
         let app = app.clone();
         App::spawn(async move {
-            loop {
-                let result = background(fetch(api.clone())).await;
-                let finished = {
+            let outcome = drive(
+                || background(fetch(api.clone())),
+                |result| {
                     let mut caches = app.store().caches.borrow_mut();
-                    if caches.generation != generation {
-                        return;
-                    }
-                    finish(&mut caches, result)
-                };
-                match finished {
-                    Finish::Again => continue,
-                    Finish::Done => done(&app, None),
-                    Finish::Failed(error) => {
-                        let key = app.failed(&error);
-                        done(&app, Some(key));
-                    }
-                    Finish::Dropped => {}
+                    (caches.generation == generation).then(|| finish(&mut caches, result))
+                },
+            )
+            .await;
+            match outcome {
+                Outcome::Done => done(&app, None),
+                Outcome::Failed(error) => {
+                    let key = app.failed(&error);
+                    done(&app, Some(key));
                 }
-                return;
+                Outcome::Dropped => {}
             }
         });
     }
@@ -1363,21 +1361,20 @@ pub fn load_own<P, T, F>(
     }
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {
-        loop {
-            let result = background(fetch(api.clone())).await;
-            // Released before `failed`: a lost session closes the page.
-            let finished = slot(&page).finish(result);
-            match finished {
-                Finish::Again => continue,
-                Finish::Done => {}
-                Finish::Failed(error) => {
-                    app.failed(&error);
-                }
-                Finish::Dropped => return,
+        // Released before `failed`: a lost session closes the page.
+        let outcome = drive(
+            || background(fetch(api.clone())),
+            |result| Some(slot(&page).finish(result)),
+        )
+        .await;
+        match outcome {
+            Outcome::Done => {}
+            Outcome::Failed(error) => {
+                app.failed(&error);
             }
-            done(&app, &page);
-            return;
+            Outcome::Dropped => return,
         }
+        done(&app, &page);
     });
 }
 
