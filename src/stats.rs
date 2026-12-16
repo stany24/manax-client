@@ -105,30 +105,36 @@ impl ServerStatsPage {
             never_read: Rc::default(),
             posters: RefCell::default(),
         });
-        app.store().ensure_series(app);
         app.store().subscribe(&page, |app, page, change| {
             let forgotten = page.posters.borrow_mut().invalidate(change);
             match change {
-                // Their posters are only asked for the series the store knows.
-                Change::Resync => app.store().ensure_series(app),
+                Change::Resync if page.state.borrow().shown => load_server(app, page),
                 Change::Poster(_) if forgotten => render_server(page, app),
                 Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) => render_server(page, app),
                 _ => {}
             }
         });
-        if let Some(api) = app.api() {
-            let (app, page) = (app.clone(), page.clone());
-            App::spawn(async move {
-                let result = background(async move { api.server_stats().await }).await;
-                match result {
-                    Ok(stats) => page.state.borrow_mut().stats = Some(stats),
-                    Err(error) => page.state.borrow_mut().error = Some(app.failed(&error)),
-                }
-                render_server(&page, &app);
-            });
-        }
         page
     }
+}
+
+/// Fetches the server stats and asks for the series their never-read list is made of.
+fn load_server(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
+    // Their posters are only asked for the series the store knows.
+    app.store().ensure_series(app);
+    let Some(api) = app.api() else { return };
+    let (app, page) = (app.clone(), page.clone());
+    App::spawn(async move {
+        let result = background(async move { api.server_stats().await }).await;
+        match result {
+            Ok(stats) => page.state.borrow_mut().stats = Some(stats),
+            Err(error) => {
+                let key = app.failed(&error);
+                page.state.borrow_mut().error = Some(key);
+            }
+        }
+        render_server(&page, &app);
+    });
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -267,6 +273,7 @@ pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
     let data = window.global::<StatsData>();
     data.set_libraries(ModelRc::from(page.libraries.clone()));
     data.set_never_read(ModelRc::from(page.never_read.clone()));
+    load_server(app, page);
     render_server(page, app);
 }
 
