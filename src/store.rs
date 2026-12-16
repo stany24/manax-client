@@ -1244,9 +1244,12 @@ impl Store {
         // The sidebar outlives the pages, so it is told directly rather than subscribed.
         if changes
             .iter()
-            .any(|change| matches!(change, Change::Features | Change::Resync))
+            .any(|change| matches!(change, Change::Features | Change::Resync | Change::Permissions))
         {
-            crate::sidebar::refresh(app);
+            // The features open its entries, and the issues are counted beside theirs; each gates itself.
+            self.ensure_features(app);
+            self.ensure_issues(app);
+            crate::sidebar::show(app);
         }
         if changes.contains(&Change::Issues) {
             crate::sidebar::show_issue_count(app);
