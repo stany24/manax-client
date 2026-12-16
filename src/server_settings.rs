@@ -20,6 +20,7 @@ use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
     collate, notices,
@@ -52,7 +53,7 @@ impl ServerSettingsPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -412,8 +413,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
             show_form(&data, settings);
         }
     }
-    load(app, page);
-    render(app, page);
+    view::open(app, page);
     sources::opened(app);
 }
 
@@ -598,30 +598,44 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_save_points(ModelRc::from(Rc::new(VecModel::from(save_points))));
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<ServerSettingsPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for ServerSettingsPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    sources::changed(app, change);
-    match change {
-        Change::Resync => load(app, page),
-        Change::Features | Change::Permissions => {
-            app.store().ensure_age_ratings(app);
-            load_save_points(app, page);
+
+    fn load(app: &Rc<App>, page: &Rc<Self>) {
+        load(app, page);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::SavePoints
+                | Change::AgeRatings
+                | Change::AgeRatingsFailed(_)
+                | Change::Catalog(Domain::Libraries)
+                | Change::CatalogFailed(Domain::Libraries, _)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
+
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        if page.shown() {
+            sources::changed(app, change);
+            if *change == Change::SavePoints {
+                load_save_points(app, page);
+            }
         }
-        Change::SavePoints => load_save_points(app, page),
-        Change::AgeRatings
-        | Change::AgeRatingsFailed(_)
-        | Change::Catalog(Domain::Libraries)
-        | Change::CatalogFailed(Domain::Libraries, _) => {}
-        _ => return,
     }
-    render(app, page);
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{Change, Domain};
+    use crate::view::View;
     use manax_library::dto::setting::SettingsDataDto;
 
     use super::{Form, Tab, age_rating_of, human_size, merge};
@@ -669,5 +683,17 @@ mod tests {
         assert!(!valid("  ", "0"));
         assert!(!valid("Teen", "-1"));
         assert!(!valid("Teen", ""));
+    }
+
+    #[test]
+    fn the_page_shows_libraries_age_ratings_and_save_points() {
+        let page = super::ServerSettingsPage {
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::SavePoints));
+        assert!(page.shows(&Change::AgeRatings));
+        assert!(page.shows(&Change::Catalog(Domain::Libraries)));
+        assert!(!page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(!page.shows(&Change::SeriesLoaded));
     }
 }

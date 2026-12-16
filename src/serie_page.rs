@@ -28,6 +28,7 @@ use crate::reader::ReaderPage;
 use crate::runtime::background;
 use crate::store::{Change, Domain, Store};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{
     AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, categories, collate,
     ranks, replace, report, serie_edit,
@@ -86,7 +87,7 @@ impl SeriePage {
                 ..SerieState::default()
             }),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -223,8 +224,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<SeriePage>) {
         data.set_similar(ModelRc::from(state.similar.clone()));
         state.scroll
     };
-    load(app, page);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<SerieData>().set_content_y(scroll);
     if scroll < 0.0 {
         restore_scroll_later(app, page, scroll);
@@ -642,39 +642,56 @@ fn load_image(app: &Rc<App>, page: &Rc<SeriePage>, picture: Picture, load: Arc<A
     });
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<SeriePage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for SeriePage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    let forgotten = page.state.borrow_mut().pictures.invalidate(change);
-    match change {
-        Change::Resync => load(app, page),
-        // Reads, volumes and features need a permission to be loaded.
-        Change::Permissions | Change::Features => {
-            if !app.store().feature(FeatureType::Banners) {
+
+    fn load(app: &Rc<App>, page: &Rc<Self>) {
+        load(app, page);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        match change {
+            // Only one of the page's own pictures changes it: see `react`.
+            Change::Poster(_) => false,
+            Change::Chapters(id) | Change::ReadsLoaded(id) | Change::ReadsFailed(id, _) | Change::Volumes(id) => {
+                *id == self.serie_id
+            }
+            _ => true,
+        }
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
+
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        let forgotten = page.state.borrow_mut().pictures.invalidate(change);
+        match change {
+            // Missing again: the render fetches it.
+            Change::Poster(_) if forgotten => render(app, page),
+            Change::Permissions | Change::Features if !app.store().feature(FeatureType::Banners) => {
                 page.state.borrow_mut().pictures.forget(Picture::Banner(page.serie_id));
             }
-            load(app, page);
+            // A deleted rank may have moved the serie to another.
+            Change::Catalog(Domain::Ranks) if page.shown() => load_my_rank(app, page),
+            Change::ChaptersFailed(id, key) if *id == page.serie_id => {
+                page.state.borrow_mut().error = Some(key.clone());
+            }
+            // A chapter added to a serie not loaded yet.
+            Change::Chapters(id) if *id == page.serie_id && page.shown() => {
+                app.store().ensure_chapters(app, page.serie_id);
+            }
+            _ => {}
         }
-        // A deleted rank may have moved the serie to another.
-        Change::Catalog(Domain::Ranks) => load_my_rank(app, page),
-        Change::Poster(_) if !forgotten => return,
-        Change::ChaptersFailed(id, key) if *id == page.serie_id => page.state.borrow_mut().error = Some(key.clone()),
-        Change::Chapters(id) | Change::ReadsLoaded(id) | Change::ReadsFailed(id, _) | Change::Volumes(id)
-            if *id != page.serie_id =>
-        {
-            return;
-        }
-        // A chapter added to a serie not loaded yet.
-        Change::Chapters(_) => app.store().ensure_chapters(app, page.serie_id),
-        _ => {}
     }
-    render(app, page);
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::store::Change;
+    use crate::view::View;
     use manax_library::dto::chapter::ChapterDto;
     use manax_library::dto::read::ReadDto;
     use manax_library::dto::volume::VolumeDto;
@@ -796,5 +813,19 @@ mod tests {
         assert_eq!(next(&[(101, 3, 1), (102, 9, 2)]), Some((3, true)));
         assert_eq!(next(&[(104, 9, 2)]), Some((1, true)));
         assert_eq!(next(&[(101, 9, 1), (102, 9, 1), (103, 9, 1), (104, 9, 1)]), None);
+    }
+
+    #[test]
+    fn the_page_skips_what_is_about_other_series() {
+        let page = super::SeriePage {
+            serie_id: 1,
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Chapters(1)));
+        assert!(!page.shows(&Change::Chapters(2)));
+        assert!(!page.shows(&Change::Volumes(2)));
+        // Left to `react`, which knows whether it was one of the page's.
+        assert!(!page.shows(&Change::Poster(1)));
+        assert!(page.shows(&Change::Banner(1)));
     }
 }

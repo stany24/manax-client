@@ -18,6 +18,7 @@ use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::{from_ui, to_ui};
+use crate::view::{self, View};
 use crate::{AppWindow, PersonCard, PersonRow, PersonsData, PopupKind, RoleRow, collate};
 
 /// In logical pixels.
@@ -96,7 +97,7 @@ impl PersonsPage {
         let page = Rc::new(Self {
             state: RefCell::default(),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 }
@@ -203,8 +204,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<PersonsPage>) {
         data.set_roles(ModelRc::from(state.roles.clone()));
         state.scroll
     };
-    app.store().ensure_catalogs(app);
-    render(app, page);
+    view::open(app, page);
     app.window().global::<PersonsData>().set_content_y(scroll);
     if scroll < 0.0 {
         // The list only estimates the height of new rows, and clamps the position by that estimate.
@@ -301,28 +301,39 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     }
 }
 
-/// Follows the store.
-fn changed(app: &Rc<App>, page: &Rc<PersonsPage>, change: &Change) {
-    if !page.state.borrow().shown {
-        return;
+impl View for PersonsPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    let forgotten = page.state.borrow_mut().posters.invalidate(change);
-    match change {
-        Change::Resync => {
-            app.store().ensure_catalogs(app);
-        }
-        Change::Catalog(Domain::Persons | Domain::PersonRoles)
-        | Change::CatalogFailed(Domain::Persons, _)
-        | Change::Permissions => {}
+
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        app.store().ensure_catalogs(app);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Catalog(Domain::Persons | Domain::PersonRoles) | Change::CatalogFailed(Domain::Persons, _)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render(app, page);
+    }
+
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        let forgotten = page.state.borrow_mut().posters.invalidate(change);
         // Missing again: the render fetches it.
-        Change::PersonPoster(_) if forgotten => {}
-        _ => return,
+        if forgotten && matches!(change, Change::PersonPoster(_)) {
+            render(app, page);
+        }
     }
-    render(app, page);
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{Change, Domain};
+    use crate::view::View;
     use slint::Model;
 
     use super::{Form, PersonsState, person_of, role_of, role_update_of};
@@ -369,5 +380,17 @@ mod tests {
         assert!(!role_of(&role("  ")).is_valid());
         assert!(role_update_of(&role("Author")).is_valid());
         assert!(!role_update_of(&role("  ")).is_valid());
+    }
+
+    #[test]
+    fn the_page_shows_the_persons_and_their_roles() {
+        let page = super::PersonsPage {
+            state: Default::default(),
+        };
+        assert!(page.shows(&Change::Catalog(Domain::Persons)));
+        assert!(page.shows(&Change::Catalog(Domain::PersonRoles)));
+        assert!(page.shows(&Change::CatalogFailed(Domain::Persons, String::new())));
+        assert!(!page.shows(&Change::Catalog(Domain::Tags)));
+        assert!(!page.shows(&Change::SeriesLoaded));
     }
 }

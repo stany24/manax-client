@@ -19,6 +19,7 @@ use crate::models::patch;
 use crate::runtime::background;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
+use crate::view::{self, View};
 use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData, Tier, notices};
 
 /// The width of a poster of the tier list.
@@ -76,7 +77,7 @@ impl UserStatsPage {
             ranks: Rc::default(),
             tiers: Tiers::default(),
         });
-        app.store().subscribe(&page, user_changed);
+        view::subscribe(app, &page);
         store::load_own(
             app,
             &page,
@@ -97,15 +98,7 @@ impl ServerStatsPage {
             never_read: Rc::default(),
             posters: RefCell::default(),
         });
-        app.store().subscribe(&page, |app, page, change| {
-            let forgotten = page.posters.borrow_mut().invalidate(change);
-            match change {
-                Change::Resync if page.state.borrow().shown => load_server(app, page),
-                Change::Poster(_) if forgotten => render_server(page, app),
-                Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) => render_server(page, app),
-                _ => {}
-            }
-        });
+        view::subscribe(app, &page);
         page
     }
 }
@@ -146,10 +139,8 @@ pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {
     data.set_unranked(ModelRc::from(page.tiers.unranked.clone()));
     data.set_dragged(-1);
     data.set_drop_target(-2);
-    show_ranks(app);
-    // The serie page may have changed them meanwhile.
-    load_tiers(app, page);
-    render_user(page, app);
+    // The serie page may have changed the ranks given meanwhile: `load` asks again.
+    view::open(app, page);
 }
 
 pub fn user_closed(page: &Rc<UserStatsPage>) {
@@ -162,27 +153,68 @@ pub fn user_closed(page: &Rc<UserStatsPage>) {
     tiers.unranked.set_vec(Vec::new());
 }
 
-/// Follows the store.
-fn user_changed(app: &Rc<App>, page: &Rc<UserStatsPage>, change: &Change) {
-    let forgotten = page.tiers.posters.borrow_mut().invalidate(change);
-    if !page.state.borrow().shown {
-        return;
+impl View for UserStatsPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
     }
-    match change {
-        Change::Features | Change::Permissions | Change::Resync => {
-            show_ranks(app);
-            load_tiers(app, page);
+
+    fn load(app: &Rc<App>, page: &Rc<Self>) {
+        load_tiers(app, page);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Catalog(Domain::Ranks)
+                | Change::CatalogFailed(Domain::Ranks, _)
+                | Change::SeriesLoaded
+                | Change::SeriesFailed(_)
+                | Change::Serie(_)
+                | Change::SerieRemoved(_)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        show_ranks(app);
+        render_user(page, app);
+    }
+
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        let forgotten = page.tiers.posters.borrow_mut().invalidate(change);
+        // Missing again: the render fetches it.
+        if forgotten && matches!(change, Change::Poster(_)) {
+            render_user(page, app);
         }
-        Change::Poster(_) if forgotten => {}
-        Change::Catalog(Domain::Ranks)
-        | Change::CatalogFailed(Domain::Ranks, _)
-        | Change::SeriesLoaded
-        | Change::SeriesFailed(_)
-        | Change::Serie(_)
-        | Change::SerieRemoved(_) => {}
-        _ => return,
     }
-    render_user(page, app);
+}
+
+impl View for ServerStatsPage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
+    }
+
+    fn load(app: &Rc<App>, page: &Rc<Self>) {
+        load_server(app, page);
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(
+            change,
+            Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_)
+        )
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        render_server(page, app);
+    }
+
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        let forgotten = page.posters.borrow_mut().invalidate(change);
+        // Missing again: the render fetches it.
+        if forgotten && matches!(change, Change::Poster(_)) {
+            render_server(page, app);
+        }
+    }
 }
 
 /// Whether the tier list is offered: the ranks feature is on and the user may read them.
@@ -259,8 +291,7 @@ pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
     let data = window.global::<StatsData>();
     data.set_libraries(ModelRc::from(page.libraries.clone()));
     data.set_never_read(ModelRc::from(page.never_read.clone()));
-    load_server(app, page);
-    render_server(page, app);
+    view::open(app, page);
 }
 
 pub fn server_closed(page: &Rc<ServerStatsPage>) {
@@ -626,6 +657,8 @@ fn gigabytes(bytes: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{Change, Domain};
+    use crate::view::View;
     use std::collections::HashMap;
     use std::rc::Rc;
 
@@ -774,5 +807,25 @@ mod tests {
                 ("01/01/27".to_owned(), 1)
             ]
         );
+    }
+
+    #[test]
+    fn each_stats_page_shows_its_series_and_the_tier_list_its_ranks() {
+        let user = super::UserStatsPage {
+            state: Default::default(),
+            ranks: Default::default(),
+            tiers: Default::default(),
+        };
+        let server = super::ServerStatsPage {
+            state: Default::default(),
+            libraries: Default::default(),
+            never_read: Default::default(),
+            posters: Default::default(),
+        };
+        assert!(user.shows(&Change::Serie(1)));
+        assert!(server.shows(&Change::Serie(1)));
+        assert!(user.shows(&Change::Catalog(Domain::Ranks)));
+        assert!(!server.shows(&Change::Catalog(Domain::Ranks)));
+        assert!(!user.shows(&Change::Progress));
     }
 }
