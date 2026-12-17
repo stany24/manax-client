@@ -2283,3 +2283,78 @@ msgstr "Ajuster à la largeur"
 
 msgid "Fit height"
 msgstr "Ajuster à la hauteur"
+
+msgid "Backup"
+msgstr "Sauvegarde"
+
+msgid "Backup server"
+msgstr "Serveur de sauvegarde"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Key"
+msgstr "Clé"
+
+msgid "Unchanged"
+msgstr "Inchangée"
+
+msgid "Certificate fingerprint"
+msgstr "Empreinte du certificat"
+
+msgid "Days to keep deleted files"
+msgstr "Jours de conservation des fichiers supprimés"
+
+msgid "Server reachable"
+msgstr "Serveur joignable"
+
+msgid "Yes"
+msgstr "Oui"
+
+msgid "No"
+msgstr "Non"
+
+msgid "Last complete copy"
+msgstr "Dernière copie complète"
+
+msgid "Never"
+msgstr "Jamais"
+
+msgid "Pending changes"
+msgstr "Modifications en attente"
+
+msgid "Last error"
+msgstr "Dernière erreur"
+
+msgid "None"
+msgstr "Aucune"
+
+msgid "The backup server cannot be reached"
+msgstr "Le serveur de sauvegarde est injoignable"
+
+msgid "The backup server refuses the key"
+msgstr "Le serveur de sauvegarde refuse la clé"
+
+msgid "The certificate does not match the fingerprint"
+msgstr "Le certificat ne correspond pas à l’empreinte"
+
+msgid "The backup server has another version"
+msgstr "Le serveur de sauvegarde a une autre version"
+
+msgid "The backup server has no space left"
+msgstr "Le serveur de sauvegarde n’a plus d’espace libre"
+
+msgid "A save point is missing: its files are skipped"
+msgstr "Un point de sauvegarde est absent : ses fichiers sont ignorés"
+
+msgid "Other error: see the server's log"
+msgstr "Autre erreur : voir le journal du serveur"
+
+msgid "The backup server has been unreachable for over 24 hours."
+msgstr "Le serveur de sauvegarde est injoignable depuis plus de 24 heures."
+
+msgid "The backup skips a save point that is missing: check its disk."
+msgstr "La sauvegarde ignore un point de sauvegarde absent : vérifiez son disque."
+
+msgid "State of the copy"
+msgstr "État de la copie"
