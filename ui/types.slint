@@ -90,6 +90,10 @@ export struct TagRow {
     id: int,
     name: string,
     color: color,
+    // Negative while the series are not there.
+    series-count: int,
+    // The name of the age rating, empty without one.
+    age-rating: string,
 }
 
 export struct PersonCard {

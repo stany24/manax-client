@@ -517,6 +517,20 @@ msgstr "Enregistrer"
 msgid "New tag"
 msgstr "Nouvelle étiquette"
 
+msgid "Tags ({})"
+msgstr "Tags ({})"
+
+msgid "Search a tag"
+msgstr "Rechercher un tag"
+
+msgid "{n} series"
+msgid_plural "{n} series"
+msgstr[0] "{n} série"
+msgstr[1] "{n} séries"
+
+msgid "No tag matches the search."
+msgstr "Aucun tag ne correspond à la recherche."
+
 msgid "Edit"
 msgstr "Modifier"
 
