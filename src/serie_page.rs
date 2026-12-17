@@ -14,7 +14,7 @@ use manax_library::dto::action::Action;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
-use manax_library::dto::read::{ReadCreateDto, ReadDto, is_finished, last_page};
+use manax_library::dto::read::{ChapterProgress, ReadCreateDto, ReadDto, is_finished, last_page, reading_position};
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::volume::VolumeDto;
 use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
@@ -363,24 +363,21 @@ fn chapter_rows(
     rows
 }
 
-/// The chapter to go on with, and whether the user started reading the serie: the one read last when it is not
-/// finished, else the first unfinished one after it, or before it. None when all are read. `chapters` are by number.
+/// The chapter to go on with (the library's `read::reading_position`), and whether the user started reading the
+/// serie. None when all are read. `chapters` are by number.
 fn next_chapter(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> Option<(&ChapterDto, bool)> {
-    let unfinished =
-        |chapter: &&ChapterDto| read(chapter.id).is_none_or(|read| !is_finished(read.page, chapter.number_of_pages));
-    let latest = chapters
+    let progress: Vec<ChapterProgress> = chapters
         .iter()
-        .enumerate()
-        .filter_map(|(index, chapter)| Some((read(chapter.id)?.date, index)))
-        .max();
-    let Some((_, latest)) = latest else {
-        return chapters.first().map(|chapter| (chapter, false));
-    };
-    let (before, from) = chapters.split_at(latest);
-    from.iter()
-        .chain(before)
-        .find(unfinished)
-        .map(|chapter| (chapter, true))
+        .map(|chapter| ChapterProgress {
+            chapter_id: chapter.id,
+            number_of_pages: chapter.number_of_pages,
+            read: read(chapter.id).map(|read| (read.page, read.date)),
+        })
+        .collect();
+    let position = reading_position(&progress);
+    let next = position.next?;
+    let chapter = chapters.iter().find(|chapter| chapter.id == next)?;
+    Some((chapter, position.last_read.is_some()))
 }
 
 /// A serie linked to this one, with the relation it has (-1 for a similar one).
@@ -784,7 +781,8 @@ mod tests {
     }
 
     #[test]
-    fn reading_goes_on_from_the_chapter_read_last() {
+    fn continue_names_the_chapter_and_whether_the_serie_was_started() {
+        // The rule itself is the library's `reading_position`, tested there.
         let chapters: Vec<ChapterDto> = (1..=4).map(chapter).collect();
         // Chapters 101 to 104 of ten pages; `reads` are (chapter, page, day).
         let next = |reads: &[(i64, u32, u32)]| {
@@ -800,8 +798,6 @@ mod tests {
             next_chapter(&chapters, read).map(|(chapter, started)| (chapter.number, started))
         };
         assert_eq!(next(&[]), Some((1, false)));
-        assert_eq!(next(&[(102, 3, 1)]), Some((2, true)));
-        assert_eq!(next(&[(101, 3, 1), (102, 9, 2)]), Some((3, true)));
         assert_eq!(next(&[(104, 9, 2)]), Some((1, true)));
         assert_eq!(next(&[(101, 9, 1), (102, 9, 1), (103, 9, 1), (104, 9, 1)]), None);
     }
