@@ -250,6 +250,13 @@ export component AppWindow inherits Window {
     in property <bool> reader-paged;
     in property <bool> reader-right-to-left;
     in property <int> reader-page;
+    in property <int> reader-last-page;
+    in property <bool> reader-can-pair;
+    in property <int> reader-serie-double;
+    in property <int> reader-default-double;
+    callback reader-serie-double-picked(int);
+    callback reader-default-double-picked(int);
+    callback reader-shift-pairing();
     in property <int> reader-serie-mode;
     in property <int> reader-default-mode;
     callback reader-turn(bool);
@@ -367,6 +374,19 @@ export component AppWindow inherits Window {
                 paged: root.reader-paged;
                 right-to-left: root.reader-right-to-left;
                 page: root.reader-page;
+                last-page: root.reader-last-page;
+                can-pair: root.reader-can-pair;
+                serie-double: root.reader-serie-double;
+                default-double: root.reader-default-double;
+                serie-double-picked(index) => {
+                    root.reader-serie-double-picked(index);
+                }
+                default-double-picked(index) => {
+                    root.reader-default-double-picked(index);
+                }
+                shift-pairing => {
+                    root.reader-shift-pairing();
+                }
                 serie-mode: root.reader-serie-mode;
                 default-mode: root.reader-default-mode;
                 turn(forward) => {
