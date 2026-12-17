@@ -377,8 +377,8 @@ component TierLine inherits DropZone {
     }
 }
 
-/// The ranks the user gave, best first, over the series without one; posters are dragged from one to another. The
-/// unranked series scroll beside their label, which stays.
+/// The ranks the user gave, best first, over the series without one, or beside them when the page is not tall; posters
+/// are dragged from one to another. The unranked series scroll beside their label, or under it, which stays.
 component TierList inherits VerticalLayout {
     padding: Theme.page-padding;
     padding-top: Theme.spacing-large;
@@ -391,38 +391,59 @@ component TierList inherits VerticalLayout {
     if StatsData.tiers-status == "" && StatsData.can-rank: InkMuted {
         text: @tr("Drag a poster to another rank to change it.");
     }
-    if StatsData.tiers-status == "": tiers := ScrollView {
+    if StatsData.tiers-status == "": body := Rectangle {
+        // The unranked series go to the right, to leave the height to the ranks.
+        property <bool> side: self.height < 600px;
+        property <length> pool-width: clamp(self.width * 0.3, 240px, 450px);
+        property <length> pool-height: 230px;
         vertical-stretch: 1;
-        VerticalLayout {
-            width: tiers.visible-width;
-            spacing: Theme.spacing-small;
-            alignment: start;
-            for tier in StatsData.tiers: TierLine {
-                id: tier.id;
-                name: tier.name;
-                series: tier.series;
-                shown-top: tiers.absolute-position.y;
-                shown-bottom: tiers.absolute-position.y + tiers.height;
+
+        tiers := ScrollView {
+            x: 0;
+            y: 0;
+            width: body.side ? body.width - body.pool-width - Theme.spacing : body.width;
+            height: body.side ? body.height : body.height - body.pool-height - Theme.spacing;
+            VerticalLayout {
+                width: tiers.visible-width;
+                spacing: Theme.spacing-small;
+                alignment: start;
+                for tier in StatsData.tiers: TierLine {
+                    id: tier.id;
+                    name: tier.name;
+                    series: tier.series;
+                    shown-top: tiers.absolute-position.y;
+                    shown-bottom: tiers.absolute-position.y + tiers.height;
+                }
             }
         }
-    }
-    if StatsData.tiers-status == "": pool := DropZone {
-        id: -1;
-        height: 230px;
-        shown-top: self.absolute-position.y;
-        shown-bottom: self.absolute-position.y + self.height;
-        HorizontalLayout {
-            padding: Theme.spacing-small;
-            spacing: Theme.spacing;
-            TierLabel {
+
+        pool := DropZone {
+            id: -1;
+            x: body.side ? body.width - body.pool-width : 0;
+            y: body.side ? 0 : body.height - body.pool-height;
+            width: body.side ? body.pool-width : body.width;
+            height: body.side ? body.height : body.pool-height;
+            shown-top: self.absolute-position.y;
+            shown-bottom: self.absolute-position.y + self.height;
+
+            label := TierLabel {
                 id: -1;
+                x: Theme.spacing-small;
+                y: Theme.spacing-small;
+                width: body.side ? pool.width - 2 * Theme.spacing-small : 110px;
+                height: body.side ? 40px : pool.height - 2 * Theme.spacing-small;
+                min-height: 0;
             }
 
             posters := ScrollView {
-                horizontal-stretch: 1;
+                x: body.side ? Theme.spacing-small : label.x + label.width + Theme.spacing;
+                y: body.side ? label.y + label.height + Theme.spacing : Theme.spacing-small;
+                width: pool.width - self.x - Theme.spacing-small;
+                height: pool.height - self.y - Theme.spacing-small;
                 // A layout, so that the posters take their height and the view scrolls.
                 VerticalLayout {
                     width: posters.visible-width;
+                    alignment: start;
                     TierSeries {
                         series: StatsData.unranked;
                     }
