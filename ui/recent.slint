@@ -112,27 +112,18 @@ component TagPill inherits Rectangle {
     }
 }
 
-/// The series added last, one at a time over its banner (else its poster), turning by itself.
-component Featured inherits Rectangle {
-    callback open-serie(int);
+/// One featured serie over its banner (else its poster), leaving room for the heading and the arrows.
+component FeaturedSlide inherits Rectangle {
+    in property <FeaturedCard> card;
+    in property <length> poster-width;
+    in property <length> heading-height;
+    /// The width the arrows take at the end of the last line.
+    in property <length> controls-width;
+    callback clicked();
 
-    property <int> count: BrowseData.featured.length;
-    property <int> index: max(0, min(BrowseData.featured-index, self.count - 1));
-    property <FeaturedCard> card: BrowseData.featured[self.index];
     property <bool> narrow: self.width <= 640px;
-    property <length> poster-width: self.narrow ? 120px : 200px;
-    property <length> heading-height: 28px;
 
-    height: 20px + self.heading-height + 14px + self.poster-width * 1.5 + 24px;
     clip: true;
-    background: Theme.colors.surface;
-
-    function step(by: int) {
-        BrowseData.featured-index = Math.mod(root.index + by + root.count, root.count);
-        // A turn by hand waits a full period before the next.
-        timer.running = false;
-        timer.running = root.count > 1;
-    }
 
     Image {
         width: parent.width;
@@ -145,14 +136,6 @@ component Featured inherits Rectangle {
         background: @linear-gradient(180deg, Theme.colors.background.with-alpha(0.72) 0%, Theme.colors.background.with-alpha(0.9) 70%, Theme.colors.background 100%);
     }
 
-    timer := Timer {
-        interval: 8s;
-        running: root.count > 1;
-        triggered => {
-            BrowseData.featured-index = Math.mod(root.index + 1, root.count);
-        }
-    }
-
     VerticalLayout {
         padding-left: Theme.page-padding;
         padding-right: Theme.page-padding;
@@ -160,10 +143,8 @@ component Featured inherits Rectangle {
         padding-bottom: 24px;
         spacing: 14px;
 
-        Heading {
+        Rectangle {
             height: root.heading-height;
-            text: @tr("Newly added");
-            vertical-alignment: center;
         }
 
         HorizontalLayout {
@@ -186,7 +167,7 @@ component Featured inherits Rectangle {
                 TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
-                        root.open-serie(root.card.id);
+                        root.clicked();
                     }
                 }
             }
@@ -207,7 +188,7 @@ component Featured inherits Rectangle {
                     TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
-                            root.open-serie(root.card.id);
+                            root.clicked();
                         }
                     }
                 }
@@ -238,7 +219,8 @@ component Featured inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    spacing: 8px;
+                    height: Theme.control-height;
+                    padding-right: root.controls-width;
                     Text {
                         horizontal-stretch: 1;
                         text: root.card.persons;
@@ -248,29 +230,100 @@ component Featured inherits Rectangle {
                         overflow: elide;
                         vertical-alignment: center;
                     }
-
-                    if root.count > 1: Text {
-                        text: @tr("No. {}", root.index + 1);
-                        color: Theme.colors.foreground;
-                        font-size: Theme.font-size-small;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    if root.count > 1: InkButton {
-                        icon: @image-url("icons/chevron-left.svg");
-                        label: "←";
-                        clicked => {
-                            root.step(-1);
-                        }
-                    }
-                    if root.count > 1: InkButton {
-                        icon: @image-url("icons/chevron-right.svg");
-                        label: "→";
-                        clicked => {
-                            root.step(1);
-                        }
-                    }
                 }
+            }
+        }
+    }
+}
+
+/// The series added last, one at a time, turning by itself and sliding sideways from one to the next.
+component Featured inherits Rectangle {
+    callback open-serie(int);
+
+    property <int> count: BrowseData.featured.length;
+    // `featured-index` counts the turns without wrapping, so that the last serie slides on to the first.
+    property <int> index: Math.mod(BrowseData.featured-index, max(1, self.count));
+    property <float> position: BrowseData.featured-index;
+    property <length> poster-width: self.width <= 640px ? 120px : 200px;
+    property <length> heading-height: 28px;
+
+    height: 20px + self.heading-height + 14px + self.poster-width * 1.5 + 24px;
+    clip: true;
+    background: Theme.colors.surface;
+
+    animate position {
+        duration: 400ms;
+        easing: ease-in-out;
+    }
+
+    function step(by: int) {
+        BrowseData.featured-index += by;
+        // A turn by hand waits a full period before the next.
+        timer.running = false;
+        timer.running = root.count > 1;
+    }
+
+    timer := Timer {
+        interval: 8s;
+        running: root.count > 1;
+        triggered => {
+            BrowseData.featured-index += 1;
+        }
+    }
+
+    for card[i] in BrowseData.featured: FeaturedSlide {
+        // How many widths away from the one shown, the shortest way around.
+        property <float> offset: Math.mod(i - root.position + root.count / 2, root.count) - root.count / 2;
+        x: self.offset * root.width;
+        width: root.width;
+        height: root.height;
+        visible: abs(self.offset) < 1;
+        card: card;
+        poster-width: root.poster-width;
+        heading-height: root.heading-height;
+        controls-width: root.count > 1 ? controls.preferred-width + 8px : 0px;
+        clicked => {
+            root.open-serie(card.id);
+        }
+    }
+
+    Heading {
+        x: Theme.page-padding;
+        y: 20px;
+        height: root.heading-height;
+        text: @tr("Newly added");
+        vertical-alignment: center;
+    }
+
+    controls := HorizontalLayout {
+        x: parent.width - self.width - Theme.page-padding;
+        y: parent.height - self.height - 24px;
+        width: self.preferred-width;
+        height: Theme.control-height;
+        visible: root.count > 1;
+        spacing: 8px;
+
+        Text {
+            text: @tr("No. {}", root.index + 1);
+            color: Theme.colors.foreground;
+            font-size: Theme.font-size-small;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        InkButton {
+            icon: @image-url("icons/chevron-left.svg");
+            label: "←";
+            clicked => {
+                root.step(-1);
+            }
+        }
+
+        InkButton {
+            icon: @image-url("icons/chevron-right.svg");
+            label: "→";
+            clicked => {
+                root.step(1);
             }
         }
     }
