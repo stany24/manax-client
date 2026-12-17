@@ -426,6 +426,11 @@ fn columns_for(width: f32, image_width: u32) -> u32 {
     (columns as u32).clamp(1, MAX_COLUMNS)
 }
 
+/// The scroll position closest to `scroll` that leaves no blank under the last row.
+fn within(scroll: f32, view: f32, content: f32) -> f32 {
+    scroll.clamp((view - content).min(0.0), 0.0)
+}
+
 fn layout(app: &Rc<App>, page: &Rc<UploadPage>) {
     let state = &page.manual;
     let sizes: Vec<(u32, u32)> = state.images.borrow().iter().map(|image| image.size).collect();
@@ -438,6 +443,12 @@ fn layout(app: &Rc<App>, page: &Rc<UploadPage>) {
     }
     if is_current(app, page) {
         app.window().global::<ManualData>().set_content_height(height);
+    }
+    // A shorter grid (zoomed out, images removed) could leave all of it above the view.
+    let scroll = within(state.scroll.get(), state.view.get().1, height);
+    if scroll != state.scroll.get() {
+        state.scroll.set(scroll);
+        apply_scroll(app, page);
     }
 }
 
@@ -614,8 +625,8 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
             if !state.zoomed_by_user.get() && settings.zoom_mode == ZoomMode::Width {
                 state.columns.set(columns_for(width, settings.zoom_image_width));
             }
-            layout(&app, &page);
         }
+        layout(&app, &page);
     }));
     data.on_zoom(bind!(app, |app, closer| {
         let Some(page) = current(&app) else { return };
@@ -717,7 +728,7 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Command, columns_for, command_of, grid, neighbour};
+    use super::{Command, columns_for, command_of, grid, neighbour, within};
     use crate::chapters::SerieFolder;
     use crate::upload_settings::{Button, Shortcut, UploadSettings};
 
@@ -729,6 +740,13 @@ mod tests {
         assert_eq!(height, 348.0);
         assert_eq!(columns_for(1000.0, 300), 3);
         assert_eq!(columns_for(10.0, 300), 1);
+    }
+
+    #[test]
+    fn the_scroll_stays_within_the_grid() {
+        assert_eq!(within(-900.0, 200.0, 500.0), -300.0);
+        assert_eq!(within(-100.0, 200.0, 500.0), -100.0);
+        assert_eq!(within(-900.0, 200.0, 150.0), 0.0);
     }
 
     #[test]
