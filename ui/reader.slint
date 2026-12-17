@@ -48,6 +48,9 @@ export component ReaderView inherits Rectangle {
     // 0 follows the default; then the modes, in the order of `default-mode`.
     in property <int> serie-mode;
     in property <int> default-mode;
+    // 0 follows the default; then screen, width, height.
+    in property <int> serie-fit;
+    in property <int> default-fit;
     // The room the pages are shown in.
     out property <length> view-width: root.paged ? area.width : scroll.visible-width;
     out property <length> view-height: root.paged ? area.height : scroll.visible-height;
@@ -58,8 +61,15 @@ export component ReaderView inherits Rectangle {
     callback previous-chapter();
     callback next-chapter();
     callback viewport-changed(length, length, length);
-    // In the paged modes: forward or back.
-    callback turn(bool);
+    // In the paged modes: forward or back, and whether by scrolling.
+    callback turn(bool, bool);
+    // Pans the page right and down; false when there is no room to.
+    callback pan(length, length) -> bool;
+    // Steps in (or out), around a point of the view.
+    callback zoom(float, length, length);
+    callback zoom-reset();
+    callback serie-fit-picked(int);
+    callback default-fit-picked(int);
     callback serie-mode-picked(int);
     callback default-mode-picked(int);
     callback serie-double-picked(int);
@@ -83,6 +93,13 @@ export component ReaderView inherits Rectangle {
         scroll.content-y = min(0px, max(scroll.visible-height - root.content-height, scroll.content-y - distance));
     }
 
+    // Scrolls within the page, then turns it.
+    function step(distance: length) {
+        if !root.pan(0px, distance) {
+            root.turn(distance > 0px, true);
+        }
+    }
+
     public function focus-pages() {
         keys.focus();
     }
@@ -90,24 +107,44 @@ export component ReaderView inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if root.paged {
-                if event.text == Key.PageDown || event.text == " " || event.text == Key.DownArrow {
-                    root.turn(true);
+                if event.text == Key.PageDown || event.text == " " {
+                    root.step(area.height * 0.9);
                     return accept;
                 }
-                if event.text == Key.PageUp || event.text == Key.UpArrow {
-                    root.turn(false);
+                if event.text == Key.DownArrow {
+                    root.step(80px);
+                    return accept;
+                }
+                if event.text == Key.PageUp {
+                    root.step(-area.height * 0.9);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.step(-80px);
                     return accept;
                 }
                 if event.text == Key.RightArrow {
-                    root.turn(!root.right-to-left);
+                    root.turn(!root.right-to-left, false);
                     return accept;
                 }
                 if event.text == Key.LeftArrow {
-                    root.turn(root.right-to-left);
+                    root.turn(root.right-to-left, false);
                     return accept;
                 }
                 if event.text == "s" || event.text == "S" {
                     root.shift-pairing();
+                    return accept;
+                }
+                if event.text == "+" || event.text == "=" {
+                    root.zoom(1, area.width / 2, area.height / 2);
+                    return accept;
+                }
+                if event.text == "-" {
+                    root.zoom(-1, area.width / 2, area.height / 2);
+                    return accept;
+                }
+                if event.text == "0" {
+                    root.zoom-reset();
                     return accept;
                 }
                 return reject;
@@ -242,16 +279,48 @@ export component ReaderView inherits Rectangle {
                     slot: root.pages[root.last-page];
                 }
 
-                // The halves of the screen turn the page, mirrored from right to left.
+                // The halves of the screen turn the page, mirrored from right to left. A drag pans it.
                 if root.paged: TouchArea {
+                    // Where the pointer was last panned from.
+                    property <length> last-x;
+                    property <length> last-y;
+                    property <bool> dragged;
+
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down {
+                            self.last-x = self.mouse-x;
+                            self.last-y = self.mouse-y;
+                            self.dragged = false;
+                        }
+                    }
+                    moved => {
+                        if abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px {
+                            self.dragged = true;
+                        }
+                        if self.dragged {
+                            root.pan(self.last-x - self.mouse-x, self.last-y - self.mouse-y);
+                            self.last-x = self.mouse-x;
+                            self.last-y = self.mouse-y;
+                        }
+                    }
                     clicked => {
                         keys.focus();
-                        root.turn((self.mouse-x < self.width / 2) == root.right-to-left);
+                        if !self.dragged {
+                            root.turn((self.mouse-x < self.width / 2) == root.right-to-left, false);
+                        }
                     }
                     scroll-event(event) => {
+                        if event.modifiers.control {
+                            root.zoom(event.delta-y / 60px, self.mouse-x, self.mouse-y);
+                            return accept;
+                        }
+                        if root.pan(-event.delta-x, -event.delta-y) {
+                            root.wheel = 0px;
+                            return accept;
+                        }
                         root.wheel += event.delta-y;
                         if root.wheel <= -40px || root.wheel >= 40px {
-                            root.turn(root.wheel < 0px);
+                            root.turn(root.wheel < 0px, true);
                             root.wheel = 0px;
                         }
                         accept
@@ -313,6 +382,32 @@ export component ReaderView inherits Rectangle {
                             current-index: root.default-mode;
                             selected => {
                                 root.default-mode-picked(self.current-index);
+                            }
+                        }
+
+                        if root.paged: InkMuted {
+                            text: @tr("Page fit, this series");
+                        }
+
+                        if root.paged: InkComboBox {
+                            label: @tr("Page fit, this series");
+                            model: [@tr("Default"), @tr("Fit screen"), @tr("Fit width"), @tr("Fit height")];
+                            current-index: root.serie-fit;
+                            selected => {
+                                root.serie-fit-picked(self.current-index);
+                            }
+                        }
+
+                        if root.paged: InkMuted {
+                            text: @tr("Page fit for all series");
+                        }
+
+                        if root.paged: InkComboBox {
+                            label: @tr("Page fit for all series");
+                            model: [@tr("Fit screen"), @tr("Fit width"), @tr("Fit height")];
+                            current-index: root.default-fit;
+                            selected => {
+                                root.default-fit-picked(self.current-index);
                             }
                         }
 

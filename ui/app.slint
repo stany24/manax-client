@@ -259,7 +259,14 @@ export component AppWindow inherits Window {
     callback reader-shift-pairing();
     in property <int> reader-serie-mode;
     in property <int> reader-default-mode;
-    callback reader-turn(bool);
+    callback reader-turn(bool, bool);
+    callback reader-pan(length, length) -> bool;
+    callback reader-zoom(float, length, length);
+    callback reader-zoom-reset();
+    in property <int> reader-serie-fit;
+    in property <int> reader-default-fit;
+    callback reader-serie-fit-picked(int);
+    callback reader-default-fit-picked(int);
     callback reader-serie-mode-picked(int);
     callback reader-default-mode-picked(int);
 
@@ -389,8 +396,25 @@ export component AppWindow inherits Window {
                 }
                 serie-mode: root.reader-serie-mode;
                 default-mode: root.reader-default-mode;
-                turn(forward) => {
-                    root.reader-turn(forward);
+                turn(forward, scrolled) => {
+                    root.reader-turn(forward, scrolled);
+                }
+                pan(x, y) => {
+                    root.reader-pan(x, y)
+                }
+                zoom(steps, x, y) => {
+                    root.reader-zoom(steps, x, y);
+                }
+                zoom-reset => {
+                    root.reader-zoom-reset();
+                }
+                serie-fit: root.reader-serie-fit;
+                default-fit: root.reader-default-fit;
+                serie-fit-picked(index) => {
+                    root.reader-serie-fit-picked(index);
+                }
+                default-fit-picked(index) => {
+                    root.reader-default-fit-picked(index);
                 }
                 serie-mode-picked(index) => {
                     root.reader-serie-mode-picked(index);

@@ -2,7 +2,8 @@
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
 //! the width they are shown at, and released once far from the screen. A chapter opens at the page it was left at,
 //! and how far the reader got is saved once they moved, with the time spent reading ([`ReadingTime`]). The
-//! horizontal paged modes can show two pages side by side ([`spreads`]).
+//! horizontal paged modes can show two pages side by side ([`spreads`]). In the paged modes a page fits the screen, its
+//! width or its height ([`PageFit`]) and can be zoomed; what overflows is panned.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -19,7 +20,7 @@ use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{App, bind};
 use crate::images::{DecodeError, Pixels, decode_to_width};
-use crate::reader_settings::{self, ReadingMode};
+use crate::reader_settings::{self, PageFit, ReadingMode};
 use crate::runtime::{background, compute, page_permits};
 use crate::store::Change;
 use crate::ui_int::{to_ui, ui_index};
@@ -38,6 +39,9 @@ const BYTES_BEHIND: usize = 15;
 const UNKNOWN_RATIO: f32 = 1.5;
 /// Between two pages of the long strip with gaps.
 const PAGE_GAP: f32 = 24.0;
+const MAX_ZOOM: f32 = 5.0;
+/// What a key press or a wheel notch zooms by.
+const ZOOM_STEP: f32 = 1.25;
 /// How long the reader stays still before the place is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(1500);
 /// How long without input before the reader is no longer counted as reading.
@@ -181,6 +185,11 @@ struct ReaderState {
     double: bool,
     /// The pairing is shifted by one. Kept from chapter to chapter, not saved.
     shifted: bool,
+    fit: PageFit,
+    /// Paged: on top of the fit, from 1. Kept while the reader is open, not saved.
+    zoom: f32,
+    /// Paged: how far right and down the screen shown is panned.
+    pan: (f32, f32),
     /// How the chapter is laid out: never auto. In the paged modes each page has a screen of its own, one below
     /// the other, and `offset` is that of the screen shown.
     mode: ReadingMode,
@@ -217,6 +226,9 @@ impl Default for ReaderState {
             current: 0,
             double: false,
             shifted: false,
+            fit: PageFit::Screen,
+            zoom: 1.0,
+            pan: (0.0, 0.0),
             mode: ReadingMode::LongStrip,
             from_end: false,
             decoded: HashMap::new(),
@@ -254,14 +266,15 @@ impl ReaderState {
         self.content_height = 0.0;
         self.offset = 0.0;
         self.current = 0;
+        self.pan = (0.0, 0.0);
         self.from_end = false;
         self.failed.clear();
         self.model.set_vec(Vec::new());
         self.generation
     }
 
-    /// Pages are shrunk to the width of the reader, and in the paged modes to its height too, never enlarged, and
-    /// centered. The two pages of a pair get the same height.
+    /// Pages are shrunk to the width of the reader, never enlarged, and centered. In the paged modes they are sized
+    /// by the fit and the zoom. The two pages of a pair get the same height.
     fn layout(&mut self) {
         let paged = self.mode.is_paged();
         let gap = if self.mode == ReadingMode::LongStripGaps {
@@ -293,11 +306,15 @@ impl ReaderState {
                 .collect();
             let mut height = natural.iter().map(|page| page.1).fold(f32::MAX, f32::min);
             let total: f32 = natural.iter().map(|(w, h)| w * height / h).sum();
-            if total > self.width {
-                height *= self.width / total;
-            }
             if paged {
-                height = height.min(screen);
+                let scale = match self.fit {
+                    PageFit::Screen => (self.width / total).min(screen / height).min(1.0),
+                    PageFit::Width => self.width / total,
+                    PageFit::Height => screen / height,
+                };
+                height *= scale * self.zoom;
+            } else if total > self.width {
+                height *= self.width / total;
             }
             let widths: Vec<f32> = natural.iter().map(|(w, h)| w * height / h).collect();
             let mut x = ((self.width - widths.iter().sum::<f32>()) / 2.0).max(0.0);
@@ -311,7 +328,7 @@ impl ReaderState {
                     y,
                     width: widths[index],
                     height,
-                    inset: if paged { (screen - height) / 2.0 } else { 0.0 },
+                    inset: if paged { ((screen - height) / 2.0).max(0.0) } else { 0.0 },
                     first: group.start,
                     last: group.end - 1,
                 };
@@ -344,6 +361,79 @@ impl ReaderState {
         } else {
             (slot.y + within * slot.height).min((self.content_height - self.height).max(0.0))
         };
+        self.set_pan(self.pan);
+    }
+
+    /// Where the pages of the screen shown are before panning: left, top, width and height.
+    fn screen_box(&self) -> (f32, f32, f32, f32) {
+        let Some(slot) = self.slots.get(self.current) else {
+            return (0.0, 0.0, 0.0, 0.0);
+        };
+        let pages = &self.slots[slot.first..=slot.last];
+        let left = pages.iter().map(|page| page.x).fold(f32::MAX, f32::min);
+        let width = pages.iter().map(|page| page.width).sum();
+        (left, slot.inset, width, slot.height)
+    }
+
+    /// How far the screen shown can be panned: nowhere in the strip.
+    fn max_pan(&self) -> (f32, f32) {
+        if !self.mode.is_paged() {
+            return (0.0, 0.0);
+        }
+        let (_, _, width, height) = self.screen_box();
+        // Less than half a pixel is rounding.
+        let over = |length: f32, room: f32| if length - room < 0.5 { 0.0 } else { length - room };
+        (over(width, self.width), over(height, self.height.max(1.0)))
+    }
+
+    fn set_pan(&mut self, (x, y): (f32, f32)) {
+        let max = self.max_pan();
+        self.pan = (x.clamp(0.0, max.0), y.clamp(0.0, max.1));
+    }
+
+    /// Pans by this much, if there is room to.
+    fn pan_by(&mut self, x: f32, y: f32) -> bool {
+        let before = self.pan;
+        self.set_pan((before.0 + x, before.1 + y));
+        self.pan != before
+    }
+
+    /// Pans to where reading the screen starts.
+    fn show_start(&mut self) {
+        let right = self.mode == ReadingMode::PagedRightToLeft;
+        self.set_pan((if right { f32::MAX } else { 0.0 }, 0.0));
+    }
+
+    /// Pans to where reading the screen ends.
+    fn show_end(&mut self) {
+        let right = self.mode == ReadingMode::PagedRightToLeft;
+        self.set_pan((if right { 0.0 } else { f32::MAX }, f32::MAX));
+    }
+
+    /// Zooms by `factor`, keeping what is at (`x`, `y`) of the view in place.
+    fn zoom_by(&mut self, factor: f32, x: f32, y: f32) -> bool {
+        let zoom = (self.zoom * factor).clamp(1.0, MAX_ZOOM);
+        if !self.loaded || !self.mode.is_paged() || self.slots.is_empty() || zoom == self.zoom {
+            return false;
+        }
+        let (left, top, width, height) = self.screen_box();
+        let across = (x - left + self.pan.0) / width.max(1.0);
+        let down = (y - top + self.pan.1) / height.max(1.0);
+        self.zoom = zoom;
+        self.layout();
+        let (left, top, width, height) = self.screen_box();
+        self.set_pan((left + across * width - x, top + down * height - y));
+        true
+    }
+
+    fn reset_zoom(&mut self) -> bool {
+        if !self.loaded || !self.mode.is_paged() || self.zoom == 1.0 {
+            return false;
+        }
+        self.zoom = 1.0;
+        self.layout();
+        self.show_start();
+        true
     }
 
     fn set_mode(&mut self, mode: ReadingMode) {
@@ -351,6 +441,7 @@ impl ReaderState {
             let within = self.within_page();
             self.mode = mode;
             self.relayout(within);
+            self.show_start();
         }
     }
 
@@ -360,6 +451,16 @@ impl ReaderState {
             self.double = double;
             self.shifted = shifted;
             self.relayout(within);
+            self.show_start();
+        }
+    }
+
+    fn set_fit(&mut self, fit: PageFit) {
+        if fit != self.fit {
+            let within = self.within_page();
+            self.fit = fit;
+            self.relayout(within);
+            self.show_start();
         }
     }
 
@@ -383,6 +484,7 @@ impl ReaderState {
             Some(page) => {
                 self.current = page;
                 self.offset = self.slots[page].y;
+                self.show_start();
                 self.moved = true;
                 Turn::Page
             }
@@ -408,6 +510,11 @@ impl ReaderState {
         if self.mode.is_paged() {
             self.current = start;
             self.offset = self.slots[start].y;
+            if self.from_end {
+                self.show_end();
+            } else {
+                self.show_start();
+            }
         } else {
             self.offset = self.slots[start].y.min((self.content_height - self.height).max(0.0));
             self.update_current();
@@ -443,8 +550,12 @@ impl ReaderState {
     fn page_slot(&self, index: usize) -> PageSlot {
         let slot = self.slots[index];
         PageSlot {
-            x: slot.x,
-            y: if self.mode.is_paged() { slot.inset } else { slot.y },
+            x: slot.x - self.pan.0,
+            y: if self.mode.is_paged() {
+                slot.inset - self.pan.1
+            } else {
+                slot.y
+            },
             width: slot.width,
             height: slot.height,
             image: self.decoded.get(&index).map(|d| d.image.clone()).unwrap_or_default(),
@@ -462,6 +573,13 @@ impl ReaderState {
                     .map(|index| self.page_slot(index))
                     .collect::<Vec<_>>(),
             );
+        }
+    }
+
+    /// Moves the pages on screen in the view, after a pan.
+    fn push_shown(&self) {
+        for index in self.visible() {
+            self.model.set_row_data(index, self.page_slot(index));
         }
     }
 
@@ -574,10 +692,54 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         }
     }));
 
-    window.on_reader_turn(bind!(app, |app, forward| {
+    window.on_reader_turn(bind!(app, |app, forward, scrolled| {
         if let Some(page) = app.current_reader() {
-            turn(&app, &page, forward);
+            turn(&app, &page, forward, scrolled);
         }
+    }));
+
+    // Not `bind!`: it answers whether there was room to pan.
+    let weak = Rc::downgrade(app);
+    window.on_reader_pan(move |x, y| {
+        let Some(app) = weak.upgrade() else { return false };
+        let Some(page) = app.current_reader() else {
+            return false;
+        };
+        let mut state = page.state.borrow_mut();
+        let panned = state.pan_by(x, y);
+        if panned {
+            state.push_shown();
+        }
+        panned
+    });
+
+    window.on_reader_zoom(bind!(app, |app, steps, x, y| {
+        if let Some(page) = app.current_reader() {
+            zoom(&app, &page, |state| state.zoom_by(ZOOM_STEP.powf(steps), x, y));
+        }
+    }));
+
+    window.on_reader_zoom_reset(bind!(app, |app| {
+        if let Some(page) = app.current_reader() {
+            zoom(&app, &page, ReaderState::reset_zoom);
+        }
+    }));
+
+    // Index 0 follows the default, the fits come after it.
+    window.on_reader_serie_fit_picked(bind!(app, |app, index| {
+        let Some(page) = app.current_reader() else { return };
+        let fit = ui_index(index - 1).and_then(|index| PageFit::ALL.get(index).copied());
+        pick_mode(&app, &page, |settings, server| {
+            settings.set_serie_fit(server, page.serie_id, fit)
+        });
+    }));
+
+    window.on_reader_default_fit_picked(bind!(app, |app, index| {
+        let Some(page) = app.current_reader() else { return };
+        let Some(fit) = ui_index(index).and_then(|index| PageFit::ALL.get(index).copied()) else {
+            return;
+        };
+        pick_mode(&app, &page, |settings, _| settings.default_fit = fit);
     }));
 
     // Index 0 follows the default, the modes come after it.
@@ -643,9 +805,20 @@ fn next_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
     load_chapter(app, page, index, false);
 }
 
-/// Turns a page of the paged modes, going on to the next or previous chapter at the ends.
-fn turn(app: &Rc<App>, page: &Rc<ReaderPage>, forward: bool) {
-    let turned = page.state.borrow_mut().turn(forward);
+/// Turns a page of the paged modes, going on to the next or previous chapter at the ends. A page `scrolled` back into
+/// shows its end.
+fn turn(app: &Rc<App>, page: &Rc<ReaderPage>, forward: bool, scrolled: bool) {
+    let turned = {
+        let mut state = page.state.borrow_mut();
+        let turned = state.turn(forward);
+        if turned == Turn::Page {
+            if scrolled && !forward {
+                state.show_end();
+            }
+            state.push_shown();
+        }
+        turned
+    };
     match turned {
         Turn::Page => {
             let position = {
@@ -661,6 +834,18 @@ fn turn(app: &Rc<App>, page: &Rc<ReaderPage>, forward: bool) {
         Turn::PreviousChapter => previous_chapter(app, page, true),
         Turn::Nothing => {}
     }
+}
+
+/// Zooms the page shown, then has it decoded at its new width. Not progress: nothing is saved.
+fn zoom(app: &Rc<App>, page: &Rc<ReaderPage>, zoom: impl FnOnce(&mut ReaderState) -> bool) {
+    {
+        let mut state = page.state.borrow_mut();
+        if !zoom(&mut state) {
+            return;
+        }
+        state.push_layout();
+    }
+    schedule(app, page);
 }
 
 /// Shifts the pairing of the pages, if they are paired.
@@ -681,13 +866,14 @@ fn shift_pairing(app: &Rc<App>, page: &Rc<ReaderPage>) {
     schedule(app, page);
 }
 
-/// The mode and double page chosen for the serie on the server signed in to.
-fn chosen_layout(app: &App, serie_id: i64) -> (ReadingMode, bool) {
+/// The mode, double page and fit chosen for the serie on the server signed in to.
+fn chosen_layout(app: &App, serie_id: i64) -> (ReadingMode, bool, PageFit) {
     let server = app.api().map(|api| api.authority()).unwrap_or_default();
     let settings = reader_settings::load(&reader_settings::file());
     (
         settings.mode_of(&server, serie_id),
         settings.double_of(&server, serie_id),
+        settings.fit_of(&server, serie_id),
     )
 }
 
@@ -715,6 +901,11 @@ fn show_modes(app: &App, serie_id: i64) {
     let double = settings.serie_double(&api.authority(), serie_id);
     window.set_reader_serie_double(double.map_or(0, |double| 1 + i32::from(double)));
     window.set_reader_default_double(i32::from(settings.default_double));
+    let fit = settings
+        .serie_fit(&api.authority(), serie_id)
+        .map_or(0, |fit| fit.index() + 1);
+    window.set_reader_serie_fit(to_ui(fit));
+    window.set_reader_default_fit(to_ui(settings.default_fit.index()));
 }
 
 /// Hands the layout and the place to the view.
@@ -736,13 +927,13 @@ fn present(app: &App, state: &ReaderState) {
 
 /// Shows a chapter already laid out in the mode now chosen, at the same page.
 fn apply_mode(app: &Rc<App>, page: &Rc<ReaderPage>) {
-    let (chosen, double) = chosen_layout(app, page.serie_id);
+    let (chosen, double, fit) = chosen_layout(app, page.serie_id);
     let window = app.window();
     {
         let mut state = page.state.borrow_mut();
         let mode = chosen.resolve(&state.sizes);
         // The same layout: a resize meanwhile is left to `viewport_changed`.
-        if !state.loaded || (mode == state.mode && double == state.double) {
+        if !state.loaded || (mode, double, fit) == (state.mode, state.double, state.fit) {
             return;
         }
         // The strip leaves room for its scroll bar, so the width goes with the mode.
@@ -750,6 +941,7 @@ fn apply_mode(app: &Rc<App>, page: &Rc<ReaderPage>) {
         state.width = window.get_reader_view_width();
         state.height = window.get_reader_view_height();
         let shifted = state.shifted;
+        state.set_fit(fit);
         state.set_pairing(double, shifted);
         state.set_mode(mode);
         state.push_layout();
@@ -910,7 +1102,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
     if !app.store().reads_settled(page.serie_id) {
         return;
     }
-    let (chosen, double) = chosen_layout(app, page.serie_id);
+    let (chosen, double, fit) = chosen_layout(app, page.serie_id);
     let window = app.window();
     let position = {
         let mut state = page.state.borrow_mut();
@@ -922,6 +1114,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
         };
         state.mode = chosen.resolve(&state.sizes);
         state.double = double;
+        state.fit = fit;
         if is_current(app, page) {
             // The view's size goes with the mode.
             window.set_reader_paged(state.mode.is_paged());
@@ -1205,6 +1398,47 @@ mod tests {
         assert_eq!(state.visible(), 3..4);
         state.set_mode(LongStrip);
         assert_eq!((state.current, state.offset), (3, 3000.0));
+    }
+
+    #[test]
+    fn a_page_fits_the_width_or_the_height() {
+        let mut state = opened(None);
+        state.set_mode(ReadingMode::PagedLeftToRight);
+        // Enlarged or not, the width is filled and the rest is panned.
+        state.width = 1000.0;
+        state.relayout(0.0);
+        state.set_fit(PageFit::Width);
+        assert_eq!((state.page_slot(0).width, state.page_slot(0).height), (1000.0, 2000.0));
+        assert_eq!(state.max_pan(), (0.0, 1200.0));
+        state.set_fit(PageFit::Height);
+        assert_eq!((state.page_slot(0).width, state.max_pan()), (400.0, (0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_zoomed_page_is_panned_and_is_not_progress() {
+        let mut state = opened(None);
+        state.set_mode(ReadingMode::PagedRightToLeft);
+        // The 400×800 page, twice as large, keeps the middle of the screen where it was.
+        assert!(state.zoom_by(2.0, 250.0, 400.0));
+        assert_eq!((state.max_pan(), state.pan), ((300.0, 800.0), (150.0, 400.0)));
+        assert!(state.pan_by(1000.0, -1000.0));
+        assert_eq!(state.pan, (300.0, 0.0));
+        assert!(!state.pan_by(1.0, -1.0));
+        assert!(!state.moved);
+        assert_eq!(state.take_progress(true, Instant::now()), None);
+        // The next page starts at its top right corner.
+        assert!(state.pan_by(-100.0, 100.0));
+        state.turn(true);
+        assert_eq!(state.pan, (300.0, 0.0));
+        state.show_end();
+        assert_eq!(state.pan, (0.0, 800.0));
+        assert!(state.reset_zoom());
+        assert_eq!((state.zoom, state.pan), (1.0, (0.0, 0.0)));
+        // Never smaller than the fit.
+        assert!(!state.zoom_by(0.5, 0.0, 0.0));
+        // Decoded at the width shown, never above the image's own.
+        state.zoom_by(MAX_ZOOM, 0.0, 0.0);
+        assert_eq!(state.target_width(1, 1.0), 500);
     }
 
     #[test]

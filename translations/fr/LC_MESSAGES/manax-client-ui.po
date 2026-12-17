@@ -2268,3 +2268,18 @@ msgstr "Bande continue"
 
 msgid "Long strip with gaps"
 msgstr "Bande continue avec espaces"
+
+msgid "Page fit, this series"
+msgstr "Ajustement de la page, cette série"
+
+msgid "Page fit for all series"
+msgstr "Ajustement de la page pour toutes les séries"
+
+msgid "Fit screen"
+msgstr "Ajuster à l’écran"
+
+msgid "Fit width"
+msgstr "Ajuster à la largeur"
+
+msgid "Fit height"
+msgstr "Ajuster à la hauteur"
