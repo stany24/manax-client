@@ -76,6 +76,25 @@ impl ReadingMode {
     }
 }
 
+/// How a page of the paged modes fits the screen. Only `Screen` never enlarges it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PageFit {
+    #[default]
+    Screen,
+    Width,
+    Height,
+}
+
+impl PageFit {
+    /// In the order the reader lists them.
+    pub const ALL: [Self; 3] = [Self::Screen, Self::Width, Self::Height];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|fit| *fit == self).unwrap_or(0)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ReaderSettings {
@@ -86,6 +105,9 @@ pub struct ReaderSettings {
     pub default_double: bool,
     /// As `series`.
     series_double: BTreeMap<String, BTreeMap<i64, bool>>,
+    pub default_fit: PageFit,
+    /// As `series`.
+    series_fit: BTreeMap<String, BTreeMap<i64, PageFit>>,
 }
 
 impl ReaderSettings {
@@ -121,6 +143,23 @@ impl ReaderSettings {
 
     pub fn double_of(&self, server: &str, serie_id: i64) -> bool {
         self.serie_double(server, serie_id).unwrap_or(self.default_double)
+    }
+
+    pub fn serie_fit(&self, server: &str, serie_id: i64) -> Option<PageFit> {
+        self.series_fit.get(server)?.get(&serie_id).copied()
+    }
+
+    /// `None` follows the default.
+    pub fn set_serie_fit(&mut self, server: &str, serie_id: i64, fit: Option<PageFit>) {
+        let series = self.series_fit.entry(server.into()).or_default();
+        match fit {
+            Some(fit) => series.insert(serie_id, fit),
+            None => series.remove(&serie_id),
+        };
+    }
+
+    pub fn fit_of(&self, server: &str, serie_id: i64) -> PageFit {
+        self.serie_fit(server, serie_id).unwrap_or(self.default_fit)
     }
 }
 
@@ -221,6 +260,26 @@ mod tests {
 
         settings.set_serie_mode("a", 1, None);
         assert_eq!(settings.mode_of("a", 1), ReadingMode::LongStrip);
+    }
+
+    #[test]
+    fn pages_fit_the_screen_until_chosen() {
+        let folder = storage::TestFolder::new();
+        let file = folder.path().join("reader.json");
+        assert_eq!(load(&file).fit_of("a", 1), PageFit::Screen);
+
+        let mut settings = ReaderSettings {
+            default_fit: PageFit::Width,
+            ..ReaderSettings::default()
+        };
+        settings.set_serie_fit("a", 1, Some(PageFit::Height));
+        save(&file, &settings);
+        let mut settings = load(&file);
+        assert_eq!(settings.fit_of("a", 1), PageFit::Height);
+        assert_eq!(settings.fit_of("b", 1), PageFit::Width);
+
+        settings.set_serie_fit("a", 1, None);
+        assert_eq!(settings.fit_of("a", 1), PageFit::Width);
     }
 
     #[test]
