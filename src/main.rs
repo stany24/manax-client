@@ -23,6 +23,7 @@ mod images;
 mod issues;
 mod komga;
 mod language;
+mod limits;
 mod login_store;
 mod logs;
 mod manga_updates;

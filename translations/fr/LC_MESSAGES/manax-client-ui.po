@@ -82,8 +82,8 @@ msgstr "Données de bannière invalides"
 msgid "User does not exist"
 msgstr "L'utilisateur n'existe pas"
 
-msgid "Invalid password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol"
-msgstr "Mot de passe invalide : au moins 14 caractères, dont une majuscule, une minuscule et un chiffre ou un symbole"
+msgid "Invalid password: too short, or without an uppercase letter, a lowercase letter and a digit or a symbol"
+msgstr "Mot de passe invalide : trop court, ou sans majuscule, minuscule et chiffre ou symbole"
 
 msgid "Cannot delete yourself"
 msgstr "Impossible de vous supprimer vous-même"
@@ -777,8 +777,8 @@ msgstr "Permissions"
 msgid "Delete this user?"
 msgstr "Supprimer cet utilisateur ?"
 
-msgid "At least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
-msgstr "Au moins 14 caractères, avec une majuscule, une minuscule et un chiffre ou un symbole."
+msgid "At least {} characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Au moins {} caractères, dont une majuscule, une minuscule et un chiffre ou un symbole."
 
 msgid "Role"
 msgstr "Rôle"
@@ -2358,3 +2358,39 @@ msgstr "La sauvegarde ignore un point de sauvegarde absent : vérifiez son disqu
 
 msgid "State of the copy"
 msgstr "État de la copie"
+
+msgid "Limits"
+msgstr "Limites"
+
+msgid "Sessions and passwords"
+msgstr "Sessions et mots de passe"
+
+msgid "Session lifetime (days)"
+msgstr "Durée d’une session (jours)"
+
+msgid "Unused session ends after (days)"
+msgstr "Une session inutilisée expire après (jours)"
+
+msgid "Minimum password length"
+msgstr "Longueur minimale des mots de passe"
+
+msgid "Chapter uploads"
+msgstr "Envoi de chapitres"
+
+msgid "Maximum file size (MB)"
+msgstr "Taille maximale du fichier (Mo)"
+
+msgid "Maximum pages"
+msgstr "Nombre maximal de pages"
+
+msgid "Server"
+msgstr "Serveur"
+
+msgid "Pages per minute for one address"
+msgstr "Pages par minute pour une adresse"
+
+msgid "Days of logs kept, from the next start"
+msgstr "Jours de journaux conservés, au prochain démarrage"
+
+msgid "Space left free when moving series (MB)"
+msgstr "Espace laissé libre lors du déplacement des séries (Mo)"

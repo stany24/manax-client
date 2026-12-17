@@ -9,7 +9,7 @@ import { SourcesTab } from "sources.slint";
 import { BackupTab } from "backup.slint";
 
 /// The tabs of the server settings page, in their order.
-export enum ServerSettingsTab { general, features, storage, issues, migration, sources, backup }
+export enum ServerSettingsTab { general, features, storage, issues, migration, sources, backup, limits }
 
 /// What the server settings page shows, filled by `src/server_settings.rs`.
 export global ServerSettingsData {
@@ -18,6 +18,19 @@ export global ServerSettingsData {
     in property <bool> show-migration;
     in property <bool> show-sources;
     in property <bool> show-backup;
+    in property <bool> show-limits;
+
+    // The owner's limits; the status is a key of `Texts`.
+    in property <string> limits-status;
+    in property <bool> limits-loaded;
+    in-out property <int> session-lifetime-days;
+    in-out property <int> refresh-idle-days;
+    in-out property <int> min-password-length;
+    in-out property <int> max-chapter-upload-mb;
+    in-out property <int> max-chapter-pages;
+    in-out property <int> pages-per-minute;
+    in-out property <int> log-retention-days;
+    in-out property <int> disk-headroom-mb;
 
     in property <bool> show-features;
     in property <bool> show-banners;
@@ -50,6 +63,7 @@ export global ServerSettingsData {
     in-out property <int> min-poster-width;
     in-out property <int> banner-format;
     in-out property <int> banner-quality;
+    in-out property <int> max-banner-width;
     in-out property <int> image-format;
     in-out property <int> archive-format;
     in-out property <int> max-chapter-width;
@@ -68,6 +82,7 @@ export global ServerSettingsData {
     callback delete-save-point(int);
     callback apply-storage();
     callback apply-issues();
+    callback apply-limits();
 }
 
 component Row inherits InkRow {
@@ -228,6 +243,14 @@ export component ServerSettingsView inherits Rectangle {
                     ServerSettingsData.tab = ServerSettingsTab.backup;
                 }
             }
+
+            if ServerSettingsData.show-limits: InkTab {
+                text: @tr("Limits");
+                selected: ServerSettingsData.tab == ServerSettingsTab.limits;
+                clicked => {
+                    ServerSettingsData.tab = ServerSettingsTab.limits;
+                }
+            }
         }
 
         scroll := ScrollView {
@@ -241,7 +264,7 @@ export component ServerSettingsView inherits Rectangle {
 
                 columns := Columns {
                     available: scroll.visible-width - 2 * Theme.page-padding;
-                    has-second: (ServerSettingsData.tab == ServerSettingsTab.general && (ServerSettingsData.show-age-ratings || ServerSettingsData.show-save-points)) || (ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded);
+                    has-second: (ServerSettingsData.tab == ServerSettingsTab.general && (ServerSettingsData.show-age-ratings || ServerSettingsData.show-save-points)) || (ServerSettingsData.tab == ServerSettingsTab.storage && ServerSettingsData.loaded) || (ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-loaded);
                     first-height: first.preferred-height;
                     second-height: second.preferred-height;
 
@@ -299,6 +322,34 @@ export component ServerSettingsView inherits Rectangle {
 
                         if ServerSettingsData.tab == ServerSettingsTab.backup && ServerSettingsData.show-backup: BackupTab { }
 
+                        if ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-status != "": Status {
+                            key: ServerSettingsData.limits-status;
+                        }
+
+                        if ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-loaded: InkCard {
+                            title: @tr("Sessions and passwords");
+                            Number {
+                                label: @tr("Session lifetime (days)");
+                                value <=> ServerSettingsData.session-lifetime-days;
+                                minimum: 1;
+                                maximum: 365;
+                            }
+
+                            Number {
+                                label: @tr("Unused session ends after (days)");
+                                value <=> ServerSettingsData.refresh-idle-days;
+                                minimum: 1;
+                                maximum: ServerSettingsData.session-lifetime-days;
+                            }
+
+                            Number {
+                                label: @tr("Minimum password length");
+                                value <=> ServerSettingsData.min-password-length;
+                                minimum: 8;
+                                maximum: 128;
+                            }
+                        }
+
                         if (ServerSettingsData.tab == ServerSettingsTab.storage || ServerSettingsData.tab == ServerSettingsTab.issues) && ServerSettingsData.status != "": Status {
                             key: ServerSettingsData.status;
                         }
@@ -335,6 +386,13 @@ export component ServerSettingsView inherits Rectangle {
                                 value <=> ServerSettingsData.banner-quality;
                                 minimum: 1;
                                 maximum: 100;
+                            }
+
+                            Number {
+                                label: @tr("Maximum width");
+                                value <=> ServerSettingsData.max-banner-width;
+                                minimum: 1;
+                                maximum: 8000;
                             }
                         }
 
@@ -438,6 +496,53 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Maximum page width");
                                 value <=> ServerSettingsData.max-chapter-width;
+                            }
+                        }
+
+                        if ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-loaded: InkCard {
+                            title: @tr("Chapter uploads");
+                            Number {
+                                label: @tr("Maximum file size (MB)");
+                                value <=> ServerSettingsData.max-chapter-upload-mb;
+                                minimum: 50;
+                                maximum: 500;
+                            }
+
+                            Number {
+                                label: @tr("Maximum pages");
+                                value <=> ServerSettingsData.max-chapter-pages;
+                                minimum: 100;
+                                maximum: 2000;
+                            }
+                        }
+
+                        if ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-loaded: InkCard {
+                            title: @tr("Server");
+                            Number {
+                                label: @tr("Pages per minute for one address");
+                                value <=> ServerSettingsData.pages-per-minute;
+                                minimum: 60;
+                                maximum: 3000;
+                            }
+
+                            Number {
+                                label: @tr("Days of logs kept, from the next start");
+                                value <=> ServerSettingsData.log-retention-days;
+                                minimum: 1;
+                                maximum: 365;
+                            }
+
+                            Number {
+                                label: @tr("Space left free when moving series (MB)");
+                                value <=> ServerSettingsData.disk-headroom-mb;
+                                minimum: 100;
+                                maximum: 1000000;
+                            }
+                        }
+
+                        if ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-loaded: Apply {
+                            clicked => {
+                                ServerSettingsData.apply-limits();
                             }
                         }
 

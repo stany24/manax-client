@@ -25,7 +25,7 @@ use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
     collate, notices,
 };
-use crate::{backup, migration, sources};
+use crate::{backup, limits, migration, sources};
 
 /// From there, moving the series of a save point takes long enough to warn about it.
 const LARGE_SIZE: i64 = 1 << 30;
@@ -82,6 +82,7 @@ fn show_form(data: &ServerSettingsData, settings: &SettingsDataDto) {
     data.set_min_poster_width(int(settings.min_poster_width));
     data.set_banner_format(format_code(settings.banner_format));
     data.set_banner_quality(int(settings.banner_quality));
+    data.set_max_banner_width(int(settings.max_banner_width));
     data.set_image_format(format_code(settings.image_format));
     data.set_archive_format(settings.archive_format as i32);
     data.set_max_chapter_width(int(settings.max_chapter_width));
@@ -98,6 +99,7 @@ fn storage_fields(data: &ServerSettingsData, settings: SettingsDataDto) -> Setti
         max_poster_width: number(data.get_max_poster_width()),
         banner_format: image_format(data.get_banner_format()),
         banner_quality: number(data.get_banner_quality()),
+        max_banner_width: number(data.get_max_banner_width()),
         image_format: image_format(data.get_image_format()),
         archive_format: ArchiveFormat::Cbz,
         max_chapter_width: number(data.get_max_chapter_width()),
@@ -416,6 +418,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     view::open(app, page);
     sources::opened(app);
     backup::opened(app);
+    limits::opened(app);
 }
 
 pub fn closed(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
@@ -503,7 +506,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         ServerSettingsTab::Issues => data.get_show_issues(),
         ServerSettingsTab::Migration => data.get_show_migration(),
         ServerSettingsTab::Sources => data.get_show_sources(),
-        ServerSettingsTab::Backup => app.role() == UserRole::Owner,
+        ServerSettingsTab::Backup | ServerSettingsTab::Limits => app.role() == UserRole::Owner,
     };
     if !shown {
         data.set_tab(ServerSettingsTab::General);
@@ -516,6 +519,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_can_delete_age_ratings(can(Permission::DeleteAgeRatings));
     let owner = app.role() == UserRole::Owner;
     data.set_show_backup(owner);
+    data.set_show_limits(owner);
     data.set_show_save_points(owner);
     data.set_can_write_save_points(owner);
     data.set_can_write_settings(can(Permission::WriteServerSettings));
