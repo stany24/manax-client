@@ -32,7 +32,7 @@ pub async fn chapter(api: &ManaxApi, archive: Vec<u8>) -> Result<Vec<u8>, ApiErr
     blocking(ErrorCode::InvalidChapterData, move || fit_chapter(&archive, &settings)).await
 }
 
-/// A poster or banner in the format, and for a poster at most the width, of the settings.
+/// A poster or banner in the format, and at most the width, of the settings.
 pub async fn image(api: &ManaxApi, bytes: Vec<u8>, kind: Kind) -> Result<Vec<u8>, ApiError> {
     let Some(settings) = settings(api).await? else {
         return Ok(bytes);
@@ -47,7 +47,7 @@ pub async fn image(api: &ManaxApi, bytes: Vec<u8>, kind: Kind) -> Result<Vec<u8>
         Kind::Banner => (
             settings.banner_format,
             settings.banner_quality,
-            None,
+            Some(settings.max_banner_width),
             ErrorCode::InvalidBannerData,
         ),
         Kind::PersonPoster => (

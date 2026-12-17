@@ -1,0 +1,460 @@
+//! Whole migrations, against stand-ins for the Komga and Manax servers on the loopback.
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::test_server::{Reply, Request, Stub, done, ok, refused};
+
+const DATE: &str = "2026-12-09T10:20:30Z";
+
+/// Two Komga series titled "One", told apart only by their folder, and one titled "Two".
+fn komga() -> Stub {
+    Stub::start(|request| {
+        let serie = |id: &str, title: &str, metadata: Value, authors: Value| {
+            let mut metadata = metadata;
+            metadata["title"] = json!(title);
+            json!({"id": id, "libraryId": "l1", "name": id, "metadata": metadata,
+                   "booksMetadata": {"authors": authors}})
+        };
+        let book = |id: &str, serie: &str, number: i64, created: &str, progress: Value| {
+            json!({"id": id, "seriesId": serie, "number": number, "name": id, "created": created,
+                   "lastModified": created, "readProgress": progress})
+        };
+        let read = |page: i64| json!({"page": page, "completed": false, "readDate": DATE});
+        match (request.method.as_str(), request.path.as_str()) {
+            ("GET", "/api/v2/users/me") => ok(json!({})),
+            // Two pages, to be read to the last.
+            ("POST", "/api/v1/series/list?page=0&size=500") => ok(json!({"last": false, "content": [
+                serie(
+                    "s1",
+                    "One",
+                    json!({"summary": "First", "status": "ENDED", "tags": ["Action", " action ", "New", " "],
+                           "alternateTitles": [{"label": "ja", "title": "Ichi"}]}),
+                    json!([{"name": "Ann Writer", "role": "writer"}, {"name": "Old Hand", "role": "writer"}]),
+                ),
+            ]})),
+            ("POST", "/api/v1/series/list?page=1&size=500") => ok(json!({"last": true, "content": [
+                serie("s2", "One", json!({"summary": "Second"}), json!([])),
+                serie("s3", "Two", json!({"status": "HIATUS"}), json!([])),
+            ]})),
+            ("POST", "/api/v1/books/list?page=0&size=500") => ok(json!({"last": true, "content": [
+                book("b1", "s1", 1, "2020-01-02T00:00:00Z", read(3)),
+                book("b2", "s1", 2, "2021-03-04T00:00:00Z", read(5)),
+                book("b0", "s1", -1, "2019-01-01T00:00:00Z", Value::Null),
+                book("again", "s2", 1, "2022-01-01T00:00:00Z", read(9)),
+                book("b3", "s3", 7, "2023-01-01T00:00:00Z", Value::Null),
+            ]})),
+            ("GET", "/api/v1/series/s1/thumbnail") => (200, b"poster".to_vec()),
+            ("GET", path) if path.ends_with("/thumbnail") => (404, Vec::new()),
+            ("GET", path) if path.starts_with("/api/v1/books/") => (200, b"archive".to_vec()),
+            _ => (500, Vec::new()),
+        }
+    })
+}
+
+/// A Manax server which already has the serie "Two" (id 20), its chapter 7, the tag "action" and the person
+/// "Old Hand", and where chapter 2 of "One" is read to the end once uploaded. It keeps its settings to itself.
+fn manax(mut refuse: impl FnMut(&Request) -> Option<Reply> + Send + 'static) -> Stub {
+    // (serie, number); the id of a chapter is its place plus one.
+    let mut chapters: Vec<(i64, u32)> = vec![(20, 7)];
+    let mut series: Vec<(i64, String)> = vec![(20, "Two".to_owned())];
+    let mut roles: Vec<String> = Vec::new();
+    let mut persons: Vec<(String, String)> = vec![("Old".to_owned(), "Hand".to_owned())];
+    let mut libraries: Vec<String> = Vec::new();
+    let mut tags: Vec<String> = vec!["action".to_owned()];
+    Stub::start(move |request| {
+        if let Some(reply) = refuse(request) {
+            return reply;
+        }
+        let ids = |count: usize| ok(json!((1..=count as i64).collect::<Vec<_>>()));
+        let of_serie = |chapters: &[(i64, u32)], path: &str| -> Vec<(usize, u32)> {
+            let serie: i64 = path.split('/').nth(3).unwrap().parse().unwrap();
+            let all = chapters.iter().enumerate().filter(|(_, chapter)| chapter.0 == serie);
+            all.map(|(index, chapter)| (index + 1, chapter.1)).collect()
+        };
+        match (request.method.as_str(), request.path.as_str()) {
+            ("POST", "/api/auth/login") => ok(json!({
+                "accessToken": "access", "refreshToken": "refresh",
+                "user": {"id": 1, "username": "owner", "role": 3, "ageRatingId": 1, "creation": DATE}
+            })),
+            ("POST", "/api/libraries") => {
+                libraries.push(request.json()["name"].as_str().unwrap().to_owned());
+                ok(json!(libraries.len()))
+            }
+            ("GET", "/api/libraries") => ids(libraries.len()),
+            ("GET", path) if path.starts_with("/api/libraries/") => {
+                let id: usize = path.rsplit('/').next().unwrap().parse().unwrap();
+                ok(json!({"id": id, "name": libraries[id - 1], "creation": DATE, "ageRatingId": null}))
+            }
+            ("GET", "/api/age-ratings") => ok(json!([
+                {"id": 4, "name": "Adult", "value": 18}, {"id": 9, "name": "All", "value": 0}
+            ])),
+            ("POST", "/api/users") if request.json()["username"] == "there@x" => refused(ErrorCode::UserAlreadyExists),
+            ("POST", "/api/users") => ok(json!(2)),
+            ("POST", "/api/person-roles") => {
+                roles.push(request.json()["name"].as_str().unwrap().to_owned());
+                ok(json!(roles.len()))
+            }
+            ("GET", "/api/person-roles") => {
+                let roles = roles.iter().enumerate();
+                ok(roles.map(|(i, name)| json!({"id": i + 1, "name": name})).collect())
+            }
+            ("POST", "/api/persons") => {
+                let person = request.json();
+                let part = |key: &str| person[key].as_str().unwrap().to_owned();
+                persons.push((part("firstName"), part("lastName")));
+                ok(json!(persons.len()))
+            }
+            ("GET", "/api/persons") => {
+                let persons = persons.iter().enumerate();
+                ok(persons
+                    .map(|(i, (first, last))| {
+                        json!({"id": i + 1, "firstName": first, "lastName": last, "pseudonym": "", "description": ""})
+                    })
+                    .collect())
+            }
+            ("POST", "/api/tags") => {
+                tags.push(request.json()["name"].as_str().unwrap().to_owned());
+                ok(json!(tags.len()))
+            }
+            ("GET", "/api/tags") => ids(tags.len()),
+            ("GET", path) if path.starts_with("/api/tags/") => {
+                let id: usize = path.rsplit('/').next().unwrap().parse().unwrap();
+                ok(json!({"id": id, "name": tags[id - 1], "colorArgb": -1, "ageRatingId": null}))
+            }
+            ("GET", "/api/series") => ok(json!(series.iter().map(|serie| serie.0).collect::<Vec<_>>())),
+            ("POST", "/api/series/lookup") => ok(series
+                .iter()
+                .map(|(id, title)| {
+                    json!({"id": id, "libraryId": null, "title": title, "description": "", "status": 0,
+                           "creation": DATE, "lastModification": DATE, "ageRatingId": null,
+                           "isAgeRatingManual": false, "relations": [], "similarSerieIds": [], "chapterCount": 0})
+                })
+                .collect()),
+            ("POST", "/api/series") => {
+                let id = 30 + series.len() as i64;
+                series.push((id, request.json()["title"].as_str().unwrap().to_owned()));
+                ok(json!(id))
+            }
+            ("PUT", path) if path.ends_with("/poster") => done(),
+            ("PUT", path) if path.starts_with("/api/series/") => done(),
+            ("GET", path) if path.ends_with("/chapter-numbers") => {
+                let numbers: Vec<u32> = of_serie(&chapters, path).into_iter().map(|c| c.1).collect();
+                ok(json!(numbers))
+            }
+            ("POST", "/api/chapters" | "/api/chapters/replacements") => {
+                let chapter = (
+                    request.field("SerieId").parse().unwrap(),
+                    request.field("Number").parse().unwrap(),
+                );
+                if !chapters.contains(&chapter) {
+                    chapters.push(chapter);
+                }
+                done()
+            }
+            ("GET", "/api/chapters") => ids(chapters.len()),
+            ("GET", path) if path.ends_with("/chapters") => {
+                let ids: Vec<usize> = of_serie(&chapters, path).into_iter().map(|c| c.0).collect();
+                ok(json!(ids))
+            }
+            ("POST", "/api/chapters/lookup") => ok(request
+                .json()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| {
+                    let id = id.as_u64().unwrap() as usize;
+                    let (serie_id, number) = chapters[id - 1];
+                    json!({"id": id, "serieId": serie_id, "number": number, "title": null, "numberOfPages": 10,
+                           "creation": DATE, "lastModification": DATE})
+                })
+                .collect()),
+            ("GET", path) if path.ends_with("/reads") => ok(of_serie(&chapters, path)
+                .into_iter()
+                .filter(|(_, number)| *number == 2)
+                .map(|(id, _)| json!({"chapterId": id, "page": 9, "date": DATE, "userId": 1}))
+                .collect()),
+            ("POST", "/api/me/reads") => done(),
+            // The settings among others.
+            _ => (403, Vec::new()),
+        }
+    })
+}
+
+fn user(email: &str, roles: &[&str]) -> UserMapping {
+    UserMapping {
+        user: User {
+            email: email.to_owned(),
+            roles: roles.iter().map(|role| (*role).to_owned()).collect(),
+        },
+        target: None,
+    }
+}
+
+fn plan() -> Plan {
+    Plan {
+        libraries: vec![Library {
+            id: "l1".to_owned(),
+            name: "Manga".to_owned(),
+        }],
+        users: Vec::new(),
+        max_concurrent_uploads: 2,
+        override_existing_chapters: false,
+        persons: true,
+    }
+}
+
+fn migrate(komga: &Stub, manax: &Stub, plan: Plan, cancelled: bool) -> (Outcome<()>, Vec<Event>) {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let api = Arc::new(ManaxApi::new(&manax.address).unwrap());
+        api.login("owner", "password").await.unwrap();
+        let komga = Komga::connect(&komga.address, "me", "secret").await.unwrap();
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let cancelled = Arc::new(AtomicBool::new(cancelled));
+        let outcome = Migrator::new(api, komga, plan, sender, cancelled).run().await;
+        let events = std::iter::from_fn(|| receiver.try_recv().ok()).collect();
+        (outcome, events)
+    })
+}
+
+fn completed(events: &[Event]) -> Vec<(Step, usize)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Completed { step, total } => Some((*step, *total)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn failure_key(outcome: Outcome<()>) -> (&'static str, String, String) {
+    match outcome {
+        Err(Failure::Step(error)) => (error.key, error.first, error.second),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_migration_brings_over_what_the_server_lacks() {
+    let komga = komga();
+    let manax = manax(|_| None);
+    let mut mapped = user("mapped@x", &[]);
+    mapped.target = Some((5, "bob".to_owned()));
+    let plan = Plan {
+        users: vec![user("admin@x", &["ADMIN"]), user("there@x", &[]), mapped],
+        ..plan()
+    };
+
+    let (outcome, events) = migrate(&komga, &manax, plan, false);
+    outcome.unwrap();
+
+    assert_eq!(
+        completed(&events),
+        [
+            (Step::Libraries, 1),
+            (Step::Users, 3),
+            (Step::FetchingSeries, 3),
+            (Step::FetchingChapters, 5),
+            (Step::PersonRoles, 1),
+            (Step::Persons, 2),
+            (Step::Tags, 2),
+            (Step::Series, 3),
+            (Step::Chapters, 2),
+            (Step::WaitingChapters, 1),
+            (Step::Reads, 2),
+        ]
+    );
+
+    // Only the user the server took gets a password to hand out, the lowest age rating.
+    let created: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::UserCreated { username, .. } => Some(username.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(created, ["admin@x"]);
+    let users: Vec<Value> = manax.requests("POST", "/api/users").iter().map(Request::json).collect();
+    assert_eq!(users.len(), 2, "a mapped user is not created");
+    assert_eq!((&users[0]["role"], &users[0]["ageRatingId"]), (&json!(2), &json!(9)));
+    assert_eq!(users[1]["role"], json!(1));
+
+    assert_eq!(manax.requests("POST", "/api/persons").len(), 1);
+    assert_eq!(manax.requests("POST", "/api/persons")[0].json()["firstName"], "Ann");
+    let tags = manax.requests("POST", "/api/tags");
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0].json()["name"], "New");
+
+    // "Two" was there; both Komga series titled "One" become the one serie created.
+    let created = manax.requests("POST", "/api/series");
+    assert_eq!(created.len(), 1);
+    let updates: Vec<Value> = manax
+        .requests("PUT", "/api/series/31")
+        .iter()
+        .map(Request::json)
+        .collect();
+    assert_eq!(updates.len(), 2);
+    let first = &updates[0];
+    assert_eq!(first["description"], "First");
+    assert_eq!(updates[1]["description"], "Second", "in the order of Komga");
+    assert_eq!(first["libraryId"], 1);
+    assert_eq!(first["status"], 1);
+    assert_eq!(first["tagIds"], json!([1, 2]));
+    assert_eq!(first["persons"].as_array().unwrap().len(), 2);
+    assert_eq!(first["alternativeTitles"][0]["name"], "Ichi");
+    assert!(first["creation"].as_str().unwrap().starts_with("2019-01-01"), "{first}");
+    assert!(
+        first["lastModification"].as_str().unwrap().starts_with("2021-03-04"),
+        "{first}"
+    );
+    assert_eq!(manax.requests("PUT", "/api/series/20").len(), 1);
+    assert_eq!(manax.requests("PUT", "/api/series/31/poster").len(), 1);
+
+    // Chapter 7 was there, -1 is no number, and the second book numbered 1 loses to the first.
+    let mut uploads: Vec<(String, String)> = manax
+        .requests("POST", "/api/chapters")
+        .iter()
+        .map(|upload| (upload.field("Number"), upload.field("Title")))
+        .collect();
+    uploads.sort();
+    assert_eq!(uploads, [("1".into(), "b1".into()), ("2".into(), "b2".into())]);
+    assert!(komga.requests("GET", "/api/v1/books/again/file").is_empty());
+    assert!(komga.requests("GET", "/api/v1/books/b3/file").is_empty());
+
+    // Chapter 2 is already read further in Manax; pages count from 0 there.
+    let reads = manax.requests("POST", "/api/me/reads");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].json()["page"], 2);
+}
+
+#[test]
+fn chapters_already_there_are_replaced_on_demand() {
+    let manax = manax(|_| None);
+    let plan = Plan {
+        override_existing_chapters: true,
+        persons: false,
+        ..plan()
+    };
+
+    migrate(&komga(), &manax, plan, false).0.unwrap();
+
+    let replaced = manax.requests("POST", "/api/chapters/replacements");
+    assert_eq!(replaced.len(), 1);
+    assert_eq!(replaced[0].field("SerieId"), "20");
+    assert_eq!(manax.requests("POST", "/api/chapters").len(), 2);
+    // Without the feature, no person is read, created or credited.
+    assert!(manax.requests("GET", "/api/persons").is_empty());
+    assert!(manax.requests("POST", "/api/person-roles").is_empty());
+    assert_eq!(manax.requests("PUT", "/api/series/31")[0].json()["persons"], json!([]));
+}
+
+#[test]
+fn a_chapter_refused_twice_fails_the_step_before_the_reads() {
+    let manax = manax(|request| {
+        let second = request.path == "/api/chapters" && request.field("Number") == "2";
+        second.then(|| refused(ErrorCode::InvalidChapterData))
+    });
+
+    let (outcome, events) = migrate(&komga(), &manax, plan(), false);
+
+    assert_eq!(failure_key(outcome), ("ChaptersFailed", "1".into(), "2".into()));
+    // Once for chapter 1, twice for chapter 2.
+    assert_eq!(manax.requests("POST", "/api/chapters").len(), 3);
+    assert!(manax.requests("POST", "/api/me/reads").is_empty());
+    assert!(!completed(&events).iter().any(|(step, _)| *step == Step::Chapters));
+}
+
+#[test]
+fn a_chapter_already_queued_counts_as_sent() {
+    let manax = manax(|request| {
+        let upload = request.method == "POST" && request.path == "/api/chapters";
+        upload.then(|| refused(ErrorCode::ChapterUploadAlreadyQueued))
+    });
+    let plan = Plan {
+        libraries: plan().libraries,
+        max_concurrent_uploads: 0,
+        ..plan()
+    };
+    // Nothing read, so no wait for a chapter the stand-in never creates.
+    let komga = Stub::start(|request| match request.path.as_str() {
+        "/api/v2/users/me" => ok(json!({})),
+        "/api/v1/series/list?page=0&size=500" => {
+            ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}], "last": true}))
+        }
+        "/api/v1/books/list?page=0&size=500" => {
+            ok(json!({"content": [{"id": "b1", "seriesId": "s1", "number": 1}], "last": true}))
+        }
+        "/api/v1/series/s1/thumbnail" => (404, Vec::new()),
+        _ => (200, b"archive".to_vec()),
+    });
+
+    let (outcome, events) = migrate(&komga, &manax, plan, false);
+
+    outcome.unwrap();
+    assert!(completed(&events).contains(&(Step::Chapters, 1)));
+    assert_eq!(manax.requests("POST", "/api/chapters").len(), 1, "not sent again");
+}
+
+#[test]
+fn a_server_without_a_save_point_says_so() {
+    let manax = manax(|request| {
+        let create = request.method == "POST" && request.path == "/api/series";
+        create.then(|| refused(ErrorCode::NoSavePointAvailable))
+    });
+
+    let (outcome, _) = migrate(&komga(), &manax, plan(), false);
+
+    assert_eq!(failure_key(outcome).0, "NoSavePoint");
+}
+
+#[test]
+fn what_exists_is_not_a_failure_but_another_refusal_is() {
+    let exists = manax(|request| {
+        let create = request.method == "POST" && request.path == "/api/libraries";
+        create.then(|| refused(ErrorCode::LibraryAlreadyExists))
+    });
+    let plan_of_libraries = plan();
+    // The library the server says it has is not listed: the serie goes without one.
+    migrate(&komga(), &exists, plan_of_libraries, false).0.unwrap();
+    assert_eq!(
+        exists.requests("PUT", "/api/series/31")[0].json()["libraryId"],
+        Value::Null
+    );
+
+    let broken = manax(|request| {
+        let create = request.method == "POST" && request.path == "/api/libraries";
+        create.then(|| refused(ErrorCode::InvalidLibraryData))
+    });
+    let (outcome, _) = migrate(&komga(), &broken, plan(), false);
+    assert_eq!(
+        failure_key(outcome),
+        ("LibraryFailed", "Manga".into(), "InvalidLibraryData".into())
+    );
+}
+
+#[test]
+fn a_cancelled_migration_changes_nothing() {
+    let manax = manax(|_| None);
+
+    let (outcome, _) = migrate(&komga(), &manax, plan(), true);
+
+    assert!(matches!(outcome, Err(Failure::Cancelled)), "{outcome:?}");
+    assert_eq!(manax.writes(), Vec::<String>::new());
+}
+
+#[test]
+fn users_alone_ask_komga_for_nothing_else() {
+    let komga = komga();
+    let plan = Plan {
+        libraries: Vec::new(),
+        users: vec![user("new@x", &[])],
+        ..plan()
+    };
+
+    let (outcome, events) = migrate(&komga, &manax(|_| None), plan, false);
+
+    outcome.unwrap();
+    assert_eq!(completed(&events), [(Step::Users, 1)]);
+    assert_eq!(komga.count(), 1, "the sign-in");
+}

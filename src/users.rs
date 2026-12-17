@@ -125,10 +125,25 @@ fn create(app: &Rc<App>) {
     };
     let popup = popup::open(app, popup, form);
     set_roles(app, roles_below(app.role()));
+    show_password_rules(app);
     if popup::offer_age_ratings(app, &popup, true) {
         app.window().global::<PopupData>().set_show_age_rating(true);
         popup::revalidate(app);
     }
+}
+
+/// Keeps the last length told when the server does not answer: it checks the password anyway.
+fn show_password_rules(app: &Rc<App>) {
+    let Some(api) = app.api() else { return };
+    let app = app.clone();
+    App::spawn(async move {
+        if let Ok(rules) = background(async move { api.password_rules().await }).await {
+            let window = app.window();
+            window
+                .global::<PopupData>()
+                .set_min_password_length(to_ui(rules.min_length));
+        }
+    });
 }
 
 fn edit(app: &Rc<App>, user: &UserDto) {

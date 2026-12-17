@@ -29,6 +29,8 @@ export global PopupData {
     in property <string> move-above;
     in property <string> move-below;
     in-out property <string> password;
+    /// The fewest characters the server takes in a new password.
+    in property <int> min-password-length: 14;
     // A `UserRole` number, chosen among `roles`.
     in-out property <int> role;
     in property <[int]> roles;
@@ -581,7 +583,7 @@ export component PopupLayer inherits Rectangle {
                 input-type: InputType.password;
             }
             if PopupData.kind == PopupKind.new-user: InkText {
-                text: @tr("At least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol.");
+                text: @tr("At least {} characters, with an uppercase letter, a lowercase letter and a digit or a symbol.", PopupData.min-password-length);
                 wrap: word-wrap;
                 color: Theme.colors.muted;
             }

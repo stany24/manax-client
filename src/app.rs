@@ -12,6 +12,7 @@ use crate::backup;
 use crate::browse::BrowsePage;
 use crate::folders;
 use crate::history::History;
+use crate::limits;
 use crate::login_store::{self, LoginValues};
 use crate::migration;
 use crate::navigation::Page;
@@ -97,6 +98,7 @@ impl App {
         migration::attach(&app, window);
         sources::attach(&app, window);
         backup::attach(&app, window);
+        limits::attach(&app, window);
         onboarding::attach(&app, window);
         folders::attach(&app, window);
         notices::attach(&app, window);
@@ -162,6 +164,7 @@ impl App {
         migration::reset(self);
         sources::reset(self);
         backup::reset(self);
+        limits::reset(self);
         onboarding::clear(self);
         let window = self.window();
         window.set_sidebar_access(Default::default());
