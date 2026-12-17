@@ -15,6 +15,7 @@ use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
+use crate::form_bounds::{self, Slot};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::background;
@@ -74,6 +75,30 @@ fn number(value: i32) -> u32 {
     u32::try_from(value).unwrap_or(0)
 }
 
+/// The fields of the form that have bounds, by their name in the library's table; the image quality has no field.
+const SLOTS: &[(&str, Slot)] = &[
+    ("MaxPosterWidth", |data, bounds| {
+        data.set_max_poster_width_bounds(bounds)
+    }),
+    ("MaxChapterWidth", |data, bounds| {
+        data.set_max_chapter_width_bounds(bounds)
+    }),
+    ("MaxDescriptionLength", |data, bounds| {
+        data.set_max_description_length_bounds(bounds)
+    }),
+    ("MaxBannerWidth", |data, bounds| {
+        data.set_max_banner_width_bounds(bounds)
+    }),
+    ("PosterQuality", |data, bounds| data.set_poster_quality_bounds(bounds)),
+    ("BannerQuality", |data, bounds| data.set_banner_quality_bounds(bounds)),
+];
+
+/// The bounds of the fields, over the values the form holds.
+fn show_bounds(data: &ServerSettingsData) {
+    let form = issue_fields(data, storage_fields(data, SettingsDataDto::default()));
+    form_bounds::show(data, &form, SLOTS);
+}
+
 fn show_form(data: &ServerSettingsData, settings: &SettingsDataDto) {
     let int = |value: u32| i32::try_from(value).unwrap_or(i32::MAX);
     data.set_poster_format(format_code(settings.poster_format));
@@ -89,6 +114,7 @@ fn show_form(data: &ServerSettingsData, settings: &SettingsDataDto) {
     data.set_min_chapter_width(int(settings.min_chapter_width));
     data.set_max_description_length(int(settings.max_description_length));
     data.set_min_description_length(int(settings.min_description_length));
+    show_bounds(data);
 }
 
 /// The fields of the storage tab over `settings`.
@@ -134,6 +160,17 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             }
         })
     };
+    data.set_unbounded(form_bounds::unbounded());
+    data.on_values_edited(bind!(app, |app| {
+        let window = app.window();
+        let data = window.global::<ServerSettingsData>();
+        if data.get_loaded() {
+            show_bounds(&data);
+        }
+        if data.get_limits_loaded() {
+            limits::show_bounds(&data);
+        }
+    }));
     data.on_apply_features(on(apply_features));
     data.on_apply_storage(on(|app, _| apply(app, Tab::Storage)));
     data.on_apply_issues(on(|app, _| apply(app, Tab::Issues)));
@@ -647,6 +684,12 @@ mod tests {
     use manax_library::dto::setting::SettingsDataDto;
 
     use super::{Form, Tab, age_rating_of, human_size, merge};
+
+    #[test]
+    fn every_setting_has_its_bounds_on_the_form() {
+        // The image quality has no field.
+        super::form_bounds::assert_covered::<SettingsDataDto>(super::SLOTS, &["ImageQuality"]);
+    }
 
     #[test]
     fn a_tab_only_changes_its_own_settings() {

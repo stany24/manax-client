@@ -8,9 +8,44 @@ use manax_library::dto::user::UserRole;
 use slint::ComponentHandle;
 
 use crate::app::{App, bind};
+use crate::form_bounds::{self, Slot};
 use crate::runtime::background;
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, ServerSettingsData, notices};
+
+/// The fields of the form, by their name in the library's table.
+const SLOTS: &[(&str, Slot)] = &[
+    ("SessionLifetimeDays", |data, bounds| {
+        data.set_session_lifetime_days_bounds(bounds)
+    }),
+    ("RefreshIdleDays", |data, bounds| {
+        data.set_refresh_idle_days_bounds(bounds)
+    }),
+    ("MinPasswordLength", |data, bounds| {
+        data.set_min_password_length_bounds(bounds)
+    }),
+    ("MaxChapterUploadMb", |data, bounds| {
+        data.set_max_chapter_upload_mb_bounds(bounds)
+    }),
+    ("MaxChapterPages", |data, bounds| {
+        data.set_max_chapter_pages_bounds(bounds)
+    }),
+    ("PagesPerMinute", |data, bounds| {
+        data.set_pages_per_minute_bounds(bounds)
+    }),
+    ("LogRetentionDays", |data, bounds| {
+        data.set_log_retention_days_bounds(bounds)
+    }),
+    ("DiskHeadroomMb", |data, bounds| {
+        data.set_disk_headroom_mb_bounds(bounds)
+    }),
+    ("LoginHistoryDays", |data, bounds| {
+        data.set_login_history_days_bounds(bounds)
+    }),
+    ("MaxImageUploadMb", |data, bounds| {
+        data.set_max_image_upload_mb_bounds(bounds)
+    }),
+];
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     window
@@ -64,14 +99,18 @@ fn show_form(data: &ServerSettingsData, limits: &ServerLimitsDto) {
     data.set_disk_headroom_mb(to_ui(limits.disk_headroom_mb));
     data.set_login_history_days(to_ui(limits.login_history_days));
     data.set_max_image_upload_mb(to_ui(limits.max_image_upload_mb));
+    show_bounds(data);
+}
+
+/// The bounds of the fields, over the values the form holds.
+pub fn show_bounds(data: &ServerSettingsData) {
+    form_bounds::show(data, &read_form(data), SLOTS);
 }
 
 fn read_form(data: &ServerSettingsData) -> ServerLimitsDto {
-    let session_lifetime_days = from_ui(data.get_session_lifetime_days());
-    ServerLimitsDto {
-        session_lifetime_days,
-        // The lifetime may have been lowered under it since it was typed.
-        refresh_idle_days: from_ui::<u32>(data.get_refresh_idle_days()).min(session_lifetime_days),
+    let mut limits = ServerLimitsDto {
+        session_lifetime_days: from_ui(data.get_session_lifetime_days()),
+        refresh_idle_days: from_ui(data.get_refresh_idle_days()),
         min_password_length: from_ui(data.get_min_password_length()),
         max_chapter_upload_mb: from_ui(data.get_max_chapter_upload_mb()),
         max_chapter_pages: from_ui(data.get_max_chapter_pages()),
@@ -80,7 +119,10 @@ fn read_form(data: &ServerSettingsData) -> ServerLimitsDto {
         disk_headroom_mb: from_ui(data.get_disk_headroom_mb()),
         login_history_days: from_ui(data.get_login_history_days()),
         max_image_upload_mb: from_ui(data.get_max_image_upload_mb()),
-    }
+    };
+    // The lifetime may have been lowered under the idle time since it was typed.
+    form_bounds::clamp(&mut limits);
+    limits
 }
 
 fn apply(app: &Rc<App>) {
@@ -112,4 +154,14 @@ pub fn reset(app: &App) {
     let data = window.global::<ServerSettingsData>();
     data.set_limits_loaded(false);
     data.set_limits_status(Default::default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_limit_has_its_bounds_on_the_form() {
+        form_bounds::assert_covered::<ServerLimitsDto>(SLOTS, &[]);
+    }
 }
