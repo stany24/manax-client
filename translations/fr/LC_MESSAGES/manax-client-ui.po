@@ -2236,6 +2236,18 @@ msgstr "Cette série"
 msgid "Default for all series"
 msgstr "Par défaut pour toutes les séries"
 
+msgid "Double page, this series (S shifts the pairs)"
+msgstr "Double page, cette série (S décale les paires)"
+
+msgid "Double page for all series"
+msgstr "Double page pour toutes les séries"
+
+msgid "Off"
+msgstr "Désactivée"
+
+msgid "On"
+msgstr "Activée"
+
 msgid "Default"
 msgstr "Par défaut"
 

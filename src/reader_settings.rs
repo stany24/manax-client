@@ -46,6 +46,11 @@ impl ReadingMode {
         )
     }
 
+    /// Whether two pages can be shown side by side.
+    pub fn can_pair(self) -> bool {
+        matches!(self, Self::PagedLeftToRight | Self::PagedRightToLeft)
+    }
+
     /// The mode a chapter of these pages is shown in: auto goes by the median shape of the pages of a known size.
     pub fn resolve(self, sizes: &[PageSizeDto]) -> Self {
         if self != Self::Auto {
@@ -77,6 +82,10 @@ pub struct ReaderSettings {
     pub default_mode: ReadingMode,
     /// The series with a mode of their own, by server: ids are only unique on one.
     series: BTreeMap<String, BTreeMap<i64, ReadingMode>>,
+    /// Two pages side by side, in the modes that can.
+    pub default_double: bool,
+    /// As `series`.
+    series_double: BTreeMap<String, BTreeMap<i64, bool>>,
 }
 
 impl ReaderSettings {
@@ -95,6 +104,23 @@ impl ReaderSettings {
 
     pub fn mode_of(&self, server: &str, serie_id: i64) -> ReadingMode {
         self.serie_mode(server, serie_id).unwrap_or(self.default_mode)
+    }
+
+    pub fn serie_double(&self, server: &str, serie_id: i64) -> Option<bool> {
+        self.series_double.get(server)?.get(&serie_id).copied()
+    }
+
+    /// `None` follows the default.
+    pub fn set_serie_double(&mut self, server: &str, serie_id: i64, double: Option<bool>) {
+        let series = self.series_double.entry(server.into()).or_default();
+        match double {
+            Some(double) => series.insert(serie_id, double),
+            None => series.remove(&serie_id),
+        };
+    }
+
+    pub fn double_of(&self, server: &str, serie_id: i64) -> bool {
+        self.serie_double(server, serie_id).unwrap_or(self.default_double)
     }
 }
 
@@ -195,5 +221,25 @@ mod tests {
 
         settings.set_serie_mode("a", 1, None);
         assert_eq!(settings.mode_of("a", 1), ReadingMode::LongStrip);
+    }
+
+    #[test]
+    fn double_page_is_off_until_chosen() {
+        let folder = storage::TestFolder::new();
+        let file = folder.path().join("reader.json");
+        assert!(!load(&file).double_of("a", 1));
+
+        let mut settings = ReaderSettings {
+            default_double: true,
+            ..ReaderSettings::default()
+        };
+        settings.set_serie_double("a", 1, Some(false));
+        save(&file, &settings);
+        let mut settings = load(&file);
+        assert!(!settings.double_of("a", 1));
+        assert!(settings.double_of("b", 1));
+
+        settings.set_serie_double("a", 1, None);
+        assert!(settings.double_of("a", 1));
     }
 }

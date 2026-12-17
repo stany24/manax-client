@@ -4,7 +4,22 @@ import { Texts } from "texts.slint";
 import { InkButton, InkComboBox, InkMuted, InkText } from "ink.slint";
 import { Theme } from "theme.slint";
 
-/// The reader: a long strip, or one page at a time when `paged`. Every page has its final place from the start; the
+component PagedPage inherits Rectangle {
+    in property <PageSlot> slot;
+
+    x: slot.x;
+    y: slot.y;
+    width: slot.width;
+    height: slot.height;
+    background: Theme.colors.surface;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.slot.image;
+    }
+}
+
+/// The reader: a long strip, or one page or pair at a time when `paged`. Every page has its final place from the start; the
 /// images come in later.
 export component ReaderView inherits Rectangle {
     in property <[PageSlot]> pages;
@@ -21,8 +36,15 @@ export component ReaderView inherits Rectangle {
     in-out property <length> viewport-y <=> scroll.content-y;
     in property <bool> paged;
     in property <bool> right-to-left;
-    // The page shown when paged.
+    // The pages shown when paged, the same one unless paired.
     in property <int> page;
+    in property <int> last-page;
+    // The mode can show two pages side by side.
+    in property <bool> can-pair;
+    // 0 follows the default, then off and on.
+    in property <int> serie-double;
+    // Off, on.
+    in property <int> default-double;
     // 0 follows the default; then the modes, in the order of `default-mode`.
     in property <int> serie-mode;
     in property <int> default-mode;
@@ -40,6 +62,9 @@ export component ReaderView inherits Rectangle {
     callback turn(bool);
     callback serie-mode-picked(int);
     callback default-mode-picked(int);
+    callback serie-double-picked(int);
+    callback default-double-picked(int);
+    callback shift-pairing();
 
     background: Theme.colors.background;
 
@@ -79,6 +104,10 @@ export component ReaderView inherits Rectangle {
                 }
                 if event.text == Key.LeftArrow {
                     root.turn(root.right-to-left);
+                    return accept;
+                }
+                if event.text == "s" || event.text == "S" {
+                    root.shift-pairing();
                     return accept;
                 }
                 return reject;
@@ -205,17 +234,12 @@ export component ReaderView inherits Rectangle {
                     }
                 }
 
-                if root.paged && root.page < root.pages.length: Rectangle {
-                    x: root.pages[root.page].x;
-                    y: root.pages[root.page].y;
-                    width: root.pages[root.page].width;
-                    height: root.pages[root.page].height;
-                    background: Theme.colors.surface;
-                    Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: root.pages[root.page].image;
-                    }
+                if root.paged && root.page < root.pages.length: PagedPage {
+                    slot: root.pages[root.page];
+                }
+
+                if root.paged && root.last-page != root.page && root.last-page < root.pages.length: PagedPage {
+                    slot: root.pages[root.last-page];
                 }
 
                 // The halves of the screen turn the page, mirrored from right to left.
@@ -289,6 +313,32 @@ export component ReaderView inherits Rectangle {
                             current-index: root.default-mode;
                             selected => {
                                 root.default-mode-picked(self.current-index);
+                            }
+                        }
+
+                        if root.can-pair: InkMuted {
+                            text: @tr("Double page, this series (S shifts the pairs)");
+                        }
+
+                        if root.can-pair: InkComboBox {
+                            label: @tr("Double page, this series (S shifts the pairs)");
+                            model: [@tr("Default"), @tr("Off"), @tr("On")];
+                            current-index: root.serie-double;
+                            selected => {
+                                root.serie-double-picked(self.current-index);
+                            }
+                        }
+
+                        if root.can-pair: InkMuted {
+                            text: @tr("Double page for all series");
+                        }
+
+                        if root.can-pair: InkComboBox {
+                            label: @tr("Double page for all series");
+                            model: [@tr("Off"), @tr("On")];
+                            current-index: root.default-double;
+                            selected => {
+                                root.default-double-picked(self.current-index);
                             }
                         }
                     }

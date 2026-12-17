@@ -1,7 +1,8 @@
 //! The reader, a long strip or one page at a time ([`ReadingMode`]). A chapter is laid out from its page sizes before any image loads, so nothing moves while
 //! they arrive. Pages are fetched nearest to the current one first (on screen, then ahead, then behind), decoded at
 //! the width they are shown at, and released once far from the screen. A chapter opens at the page it was left at,
-//! and how far the reader got is saved once they moved, with the time spent reading ([`ReadingTime`]).
+//! and how far the reader got is saved once they moved, with the time spent reading ([`ReadingTime`]). The
+//! horizontal paged modes can show two pages side by side ([`spreads`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -92,6 +93,9 @@ struct Slot {
     height: f32,
     /// Paged: how far down its screen the page is, to be centered.
     inset: f32,
+    /// The first and last pages of the screen this one is on: itself unless paired.
+    first: usize,
+    last: usize,
 }
 
 struct Decoded {
@@ -171,7 +175,12 @@ struct ReaderState {
     offset: f32,
     width: f32,
     height: f32,
+    /// Paged and paired: either page of the screen shown, so a change of pairing does not drift.
     current: usize,
+    /// Two pages side by side, if the mode can.
+    double: bool,
+    /// The pairing is shifted by one. Kept from chapter to chapter, not saved.
+    shifted: bool,
     /// How the chapter is laid out: never auto. In the paged modes each page has a screen of its own, one below
     /// the other, and `offset` is that of the screen shown.
     mode: ReadingMode,
@@ -206,6 +215,8 @@ impl Default for ReaderState {
             width: 0.0,
             height: 0.0,
             current: 0,
+            double: false,
+            shifted: false,
             mode: ReadingMode::LongStrip,
             from_end: false,
             decoded: HashMap::new(),
@@ -250,7 +261,7 @@ impl ReaderState {
     }
 
     /// Pages are shrunk to the width of the reader, and in the paged modes to its height too, never enlarged, and
-    /// centered.
+    /// centered. The two pages of a pair get the same height.
     fn layout(&mut self) {
         let paged = self.mode.is_paged();
         let gap = if self.mode == ReadingMode::LongStripGaps {
@@ -258,34 +269,57 @@ impl ReaderState {
         } else {
             0.0
         };
-        // Never zero, so each page keeps a screen of its own.
+        // Never zero, so each screen keeps an offset of its own.
         let screen = self.height.max(1.0);
+        let groups = if self.double && self.mode.can_pair() {
+            spreads(&self.sizes, self.shifted)
+        } else {
+            (0..self.sizes.len()).map(|page| page..page + 1).collect()
+        };
+        let mut slots = vec![Slot::default(); self.sizes.len()];
         let mut y = 0.0;
-        self.slots = self
-            .sizes
-            .iter()
-            .map(|size| {
-                let (mut width, mut height) = if size.width == 0 || size.height == 0 {
-                    (self.width, self.width * UNKNOWN_RATIO)
-                } else {
-                    let width = (size.width as f32).min(self.width);
-                    (width, size.height as f32 * width / size.width as f32)
-                };
-                if paged && height > screen {
-                    width *= screen / height;
-                    height = screen;
-                }
-                let slot = Slot {
-                    x: ((self.width - width) / 2.0).max(0.0),
+        for group in groups {
+            let natural: Vec<(f32, f32)> = self.sizes[group.clone()]
+                .iter()
+                .map(|size| {
+                    if size.width == 0 || size.height == 0 {
+                        // Never zero, which the sizes are divided by.
+                        let width = self.width.max(1.0);
+                        (width, width * UNKNOWN_RATIO)
+                    } else {
+                        (size.width as f32, size.height as f32)
+                    }
+                })
+                .collect();
+            let mut height = natural.iter().map(|page| page.1).fold(f32::MAX, f32::min);
+            let total: f32 = natural.iter().map(|(w, h)| w * height / h).sum();
+            if total > self.width {
+                height *= self.width / total;
+            }
+            if paged {
+                height = height.min(screen);
+            }
+            let widths: Vec<f32> = natural.iter().map(|(w, h)| w * height / h).collect();
+            let mut x = ((self.width - widths.iter().sum::<f32>()) / 2.0).max(0.0);
+            let mut order: Vec<usize> = (0..widths.len()).collect();
+            if self.mode == ReadingMode::PagedRightToLeft {
+                order.reverse();
+            }
+            for index in order {
+                slots[group.start + index] = Slot {
+                    x,
                     y,
-                    width,
+                    width: widths[index],
                     height,
                     inset: if paged { (screen - height) / 2.0 } else { 0.0 },
+                    first: group.start,
+                    last: group.end - 1,
                 };
-                y += if paged { screen } else { height + gap };
-                slot
-            })
-            .collect();
+                x += widths[index];
+            }
+            y += if paged { screen } else { height + gap };
+        }
+        self.slots = slots;
         self.content_height = (y - gap).max(0.0);
     }
 
@@ -320,15 +354,30 @@ impl ReaderState {
         }
     }
 
-    /// Goes one page on or back, if the chapter has one there.
+    fn set_pairing(&mut self, double: bool, shifted: bool) {
+        if (double, shifted) != (self.double, self.shifted) {
+            let within = self.within_page();
+            self.double = double;
+            self.shifted = shifted;
+            self.relayout(within);
+        }
+    }
+
+    /// The furthest page on screen: `current`, or the second of its pair.
+    fn last_shown(&self) -> usize {
+        self.slots.get(self.current).map_or(self.current, |slot| slot.last)
+    }
+
+    /// Goes one screen on or back, if the chapter has one there.
     fn turn(&mut self, forward: bool) -> Turn {
         if !self.loaded || self.slots.is_empty() {
             return Turn::Nothing;
         }
+        let shown = self.slots[self.current];
         let target = if forward {
-            Some(self.current + 1).filter(|&page| page < self.slots.len())
+            Some(shown.last + 1).filter(|&page| page < self.slots.len())
         } else {
-            self.current.checked_sub(1)
+            shown.first.checked_sub(1)
         };
         match target {
             Some(page) => {
@@ -382,7 +431,7 @@ impl ReaderState {
         }
         self.reading.settle(now);
         // A slot per page and pages counted in `u32` by the server, so the index fits.
-        let page = self.current as u32;
+        let page = self.last_shown() as u32;
         let timed = leaving && self.reading.counted.as_secs() > 0;
         if self.saved_page == Some(page) && !timed {
             return None;
@@ -433,6 +482,11 @@ impl ReaderState {
     }
 
     fn visible(&self) -> Range<usize> {
+        if self.mode.is_paged()
+            && let Some(slot) = self.slots.get(self.current)
+        {
+            return slot.first..slot.last + 1;
+        }
         let first = self.page_at(self.offset);
         let last = self.page_at(self.offset + self.height.max(1.0) - 1.0);
         first..(last + 1).min(self.slots.len())
@@ -447,10 +501,14 @@ impl ReaderState {
     }
 
     fn position_text(&self) -> String {
-        if self.slots.is_empty() {
-            String::new()
+        let Some(slot) = self.slots.get(self.current) else {
+            return String::new();
+        };
+        let count = self.slots.len();
+        if slot.first == slot.last {
+            format!("{} / {count}", self.current + 1)
         } else {
-            format!("{} / {}", self.current + 1, self.slots.len())
+            format!("{}-{} / {count}", slot.first + 1, slot.last + 1)
         }
     }
 }
@@ -462,6 +520,23 @@ enum Turn {
     NextChapter,
     PreviousChapter,
     Nothing,
+}
+
+/// The pages shown together when paired: the first alone, then two by two, a wide page always alone and the pairing
+/// starting over after it. `shifted` moves it by one, after each wide page too.
+fn spreads(sizes: &[PageSizeDto], shifted: bool) -> Vec<Range<usize>> {
+    let wide = |page: usize| sizes[page].width > sizes[page].height;
+    let mut spreads = Vec::new();
+    let mut page = 0;
+    let mut alone = !shifted;
+    while page < sizes.len() {
+        let pair = !alone && !wide(page) && page + 1 < sizes.len() && !wide(page + 1);
+        let end = page + if pair { 2 } else { 1 };
+        spreads.push(page..end);
+        alone = wide(page) && shifted;
+        page = end;
+    }
+    spreads
 }
 
 /// Where a chapter opens: an unread or finished one starts over.
@@ -521,6 +596,26 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         pick_mode(&app, &page, |settings, _| settings.default_mode = mode);
     }));
+
+    // Follow the default, off, on.
+    window.on_reader_serie_double_picked(bind!(app, |app, index| {
+        let Some(page) = app.current_reader() else { return };
+        let double = (index > 0).then_some(index == 2);
+        pick_mode(&app, &page, |settings, server| {
+            settings.set_serie_double(server, page.serie_id, double)
+        });
+    }));
+
+    window.on_reader_default_double_picked(bind!(app, |app, index| {
+        let Some(page) = app.current_reader() else { return };
+        pick_mode(&app, &page, |settings, _| settings.default_double = index == 1);
+    }));
+
+    window.on_reader_shift_pairing(bind!(app, |app| {
+        if let Some(page) = app.current_reader() {
+            shift_pairing(&app, &page);
+        }
+    }));
 }
 
 fn previous_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, at_end: bool) {
@@ -540,7 +635,7 @@ fn next_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
         // Moving on from the last page finishes the chapter, even one too short to be scrolled. Not one only seen
         // by turning back into it.
         let mut state = page.state.borrow_mut();
-        if state.current + 1 == state.slots.len() && !state.from_end {
+        if state.last_shown() + 1 == state.slots.len() && !state.from_end {
             state.moved = true;
         }
     }
@@ -568,10 +663,32 @@ fn turn(app: &Rc<App>, page: &Rc<ReaderPage>, forward: bool) {
     }
 }
 
-/// The mode chosen for the serie on the server signed in to.
-fn chosen_mode(app: &App, serie_id: i64) -> ReadingMode {
+/// Shifts the pairing of the pages, if they are paired.
+fn shift_pairing(app: &Rc<App>, page: &Rc<ReaderPage>) {
+    let position = {
+        let mut state = page.state.borrow_mut();
+        if !state.loaded || !state.double || !state.mode.can_pair() {
+            return;
+        }
+        let (double, shifted) = (state.double, !state.shifted);
+        state.set_pairing(double, shifted);
+        state.push_layout();
+        present(app, &state);
+        state.position_text()
+    };
+    set_position(app, page, position);
+    save_later(app, page);
+    schedule(app, page);
+}
+
+/// The mode and double page chosen for the serie on the server signed in to.
+fn chosen_layout(app: &App, serie_id: i64) -> (ReadingMode, bool) {
     let server = app.api().map(|api| api.authority()).unwrap_or_default();
-    reader_settings::load(&reader_settings::file()).mode_of(&server, serie_id)
+    let settings = reader_settings::load(&reader_settings::file());
+    (
+        settings.mode_of(&server, serie_id),
+        settings.double_of(&server, serie_id),
+    )
 }
 
 /// Saves a choice of mode and shows the chapter in it.
@@ -595,6 +712,9 @@ fn show_modes(app: &App, serie_id: i64) {
     let window = app.window();
     window.set_reader_serie_mode(to_ui(serie));
     window.set_reader_default_mode(to_ui(settings.default_mode.index()));
+    let double = settings.serie_double(&api.authority(), serie_id);
+    window.set_reader_serie_double(double.map_or(0, |double| 1 + i32::from(double)));
+    window.set_reader_default_double(i32::from(settings.default_double));
 }
 
 /// Hands the layout and the place to the view.
@@ -603,7 +723,10 @@ fn present(app: &App, state: &ReaderState) {
     let paged = state.mode.is_paged();
     window.set_reader_paged(paged);
     window.set_reader_right_to_left(state.mode == ReadingMode::PagedRightToLeft);
-    window.set_reader_page(to_ui(state.current));
+    window.set_reader_can_pair(state.mode.can_pair());
+    let first = state.slots.get(state.current).map_or(state.current, |slot| slot.first);
+    window.set_reader_page(to_ui(first));
+    window.set_reader_last_page(to_ui(state.last_shown()));
     // The strip is hidden in the paged modes, where only the current page is drawn.
     window.set_reader_content_height(if paged { 0.0 } else { state.content_height });
     if !paged {
@@ -613,19 +736,21 @@ fn present(app: &App, state: &ReaderState) {
 
 /// Shows a chapter already laid out in the mode now chosen, at the same page.
 fn apply_mode(app: &Rc<App>, page: &Rc<ReaderPage>) {
-    let chosen = chosen_mode(app, page.serie_id);
+    let (chosen, double) = chosen_layout(app, page.serie_id);
     let window = app.window();
     {
         let mut state = page.state.borrow_mut();
         let mode = chosen.resolve(&state.sizes);
-        // The same mode: a resize meanwhile is left to `viewport_changed`.
-        if !state.loaded || mode == state.mode {
+        // The same layout: a resize meanwhile is left to `viewport_changed`.
+        if !state.loaded || (mode == state.mode && double == state.double) {
             return;
         }
         // The strip leaves room for its scroll bar, so the width goes with the mode.
         window.set_reader_paged(mode.is_paged());
         state.width = window.get_reader_view_width();
         state.height = window.get_reader_view_height();
+        let shifted = state.shifted;
+        state.set_pairing(double, shifted);
         state.set_mode(mode);
         state.push_layout();
         present(app, &state);
@@ -785,7 +910,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
     if !app.store().reads_settled(page.serie_id) {
         return;
     }
-    let chosen = chosen_mode(app, page.serie_id);
+    let (chosen, double) = chosen_layout(app, page.serie_id);
     let window = app.window();
     let position = {
         let mut state = page.state.borrow_mut();
@@ -796,6 +921,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
             return;
         };
         state.mode = chosen.resolve(&state.sizes);
+        state.double = double;
         if is_current(app, page) {
             // The view's size goes with the mode.
             window.set_reader_paged(state.mode.is_paged());
@@ -1116,6 +1242,82 @@ mod tests {
             assert_eq!(state.current, 9);
             assert_eq!(state.take_progress(true, Instant::now()), None);
         }
+    }
+
+    fn sizes(widths: &[u32]) -> Vec<PageSizeDto> {
+        widths
+            .iter()
+            .map(|width| serde_json::from_value(serde_json::json!({"width": width, "height": 1000})).unwrap())
+            .collect()
+    }
+
+    /// Six narrow pages on a screen of 1000 by 800, paired.
+    fn paired(mode: ReadingMode, read: Option<u32>) -> ReaderState {
+        let mut state = ReaderState {
+            width: 1000.0,
+            height: 800.0,
+            sizes: sizes(&[500; 6]),
+            mode,
+            double: true,
+            ..ReaderState::default()
+        };
+        state.open_at(read, 6);
+        state
+    }
+
+    #[test]
+    fn pages_pair_after_the_first_one() {
+        let narrow = sizes(&[500; 6]);
+        assert_eq!(spreads(&narrow, false), [0..1, 1..3, 3..5, 5..6]);
+        assert_eq!(spreads(&narrow, true), [0..2, 2..4, 4..6]);
+        assert!(spreads(&[], false).is_empty());
+    }
+
+    #[test]
+    fn a_wide_page_is_alone() {
+        // The third and sixth are wide.
+        let pages = sizes(&[500, 500, 1500, 500, 500, 1500, 500]);
+        assert_eq!(spreads(&pages, false), [0..1, 1..2, 2..3, 3..5, 5..6, 6..7]);
+        // The shift holds after a wide page too.
+        assert_eq!(spreads(&pages, true), [0..2, 2..3, 3..4, 4..5, 5..6, 6..7]);
+        // An unknown size is not wide.
+        assert_eq!(spreads(&sizes(&[500, 0, 0]), false), [0..1, 1..3]);
+    }
+
+    #[test]
+    fn a_pair_shares_the_screen_from_the_side_it_is_read() {
+        let state = paired(ReadingMode::PagedLeftToRight, Some(1));
+        let (first, second) = (state.page_slot(1), state.page_slot(2));
+        assert_eq!((first.x, first.width, first.height), (100.0, 400.0, 800.0));
+        assert_eq!((second.x, second.y), (500.0, first.y));
+        let state = paired(ReadingMode::PagedRightToLeft, Some(1));
+        assert_eq!((state.page_slot(1).x, state.page_slot(2).x), (500.0, 100.0));
+    }
+
+    #[test]
+    fn pairs_turn_together_and_count_up_to_the_second_page() {
+        let mut state = paired(ReadingMode::PagedRightToLeft, None);
+        assert_eq!(state.turn(true), Turn::Page);
+        assert_eq!((state.visible(), state.position_text()), (1..3, "2-3 / 6".into()));
+        assert_eq!(state.take_progress(false, Instant::now()), Some((2, 0)));
+        assert_eq!(state.turn(true), Turn::Page);
+        assert_eq!(state.turn(true), Turn::Page);
+        assert_eq!(state.turn(true), Turn::NextChapter);
+        assert_eq!(state.turn(false), Turn::Page);
+        assert_eq!(state.visible(), 3..5);
+    }
+
+    #[test]
+    fn shifting_twice_shows_the_same_pages() {
+        let mut state = paired(ReadingMode::PagedLeftToRight, Some(3));
+        assert_eq!(state.visible(), 3..5);
+        state.set_pairing(true, true);
+        assert_eq!(state.visible(), 2..4);
+        state.set_pairing(true, false);
+        assert_eq!(state.visible(), 3..5);
+        // The strip pairs nothing.
+        state.set_mode(ReadingMode::LongStrip);
+        assert_eq!(state.page_slot(3).width, 500.0);
     }
 
     #[test]
