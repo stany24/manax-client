@@ -31,6 +31,8 @@ export global ServerSettingsData {
     in-out property <int> pages-per-minute;
     in-out property <int> log-retention-days;
     in-out property <int> disk-headroom-mb;
+    in-out property <int> login-history-days;
+    in-out property <int> max-image-upload-mb;
 
     in property <bool> show-features;
     in property <bool> show-banners;
@@ -348,6 +350,13 @@ export component ServerSettingsView inherits Rectangle {
                                 minimum: 8;
                                 maximum: 128;
                             }
+
+                            Number {
+                                label: @tr("Days of sign-in history kept");
+                                value <=> ServerSettingsData.login-history-days;
+                                minimum: 7;
+                                maximum: 365;
+                            }
                         }
 
                         if (ServerSettingsData.tab == ServerSettingsTab.storage || ServerSettingsData.tab == ServerSettingsTab.issues) && ServerSettingsData.status != "": Status {
@@ -500,9 +509,9 @@ export component ServerSettingsView inherits Rectangle {
                         }
 
                         if ServerSettingsData.tab == ServerSettingsTab.limits && ServerSettingsData.limits-loaded: InkCard {
-                            title: @tr("Chapter uploads");
+                            title: @tr("Uploads");
                             Number {
-                                label: @tr("Maximum file size (MB)");
+                                label: @tr("Maximum chapter size (MB)");
                                 value <=> ServerSettingsData.max-chapter-upload-mb;
                                 minimum: 50;
                                 maximum: 500;
@@ -513,6 +522,13 @@ export component ServerSettingsView inherits Rectangle {
                                 value <=> ServerSettingsData.max-chapter-pages;
                                 minimum: 100;
                                 maximum: 2000;
+                            }
+
+                            Number {
+                                label: @tr("Maximum poster or banner size (MB)");
+                                value <=> ServerSettingsData.max-image-upload-mb;
+                                minimum: 1;
+                                maximum: 50;
                             }
                         }
 

@@ -2374,14 +2374,20 @@ msgstr "Une session inutilisée expire après (jours)"
 msgid "Minimum password length"
 msgstr "Longueur minimale des mots de passe"
 
-msgid "Chapter uploads"
-msgstr "Envoi de chapitres"
+msgid "Days of sign-in history kept"
+msgstr "Jours d’historique des connexions conservés"
 
-msgid "Maximum file size (MB)"
-msgstr "Taille maximale du fichier (Mo)"
+msgid "Uploads"
+msgstr "Envois"
+
+msgid "Maximum chapter size (MB)"
+msgstr "Taille maximale d’un chapitre (Mo)"
 
 msgid "Maximum pages"
 msgstr "Nombre maximal de pages"
+
+msgid "Maximum poster or banner size (MB)"
+msgstr "Taille maximale d’une affiche ou d’une bannière (Mo)"
 
 msgid "Server"
 msgstr "Serveur"

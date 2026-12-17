@@ -62,6 +62,8 @@ fn show_form(data: &ServerSettingsData, limits: &ServerLimitsDto) {
     data.set_pages_per_minute(to_ui(limits.pages_per_minute));
     data.set_log_retention_days(to_ui(limits.log_retention_days));
     data.set_disk_headroom_mb(to_ui(limits.disk_headroom_mb));
+    data.set_login_history_days(to_ui(limits.login_history_days));
+    data.set_max_image_upload_mb(to_ui(limits.max_image_upload_mb));
 }
 
 fn read_form(data: &ServerSettingsData) -> ServerLimitsDto {
@@ -76,6 +78,8 @@ fn read_form(data: &ServerSettingsData) -> ServerLimitsDto {
         pages_per_minute: from_ui(data.get_pages_per_minute()),
         log_retention_days: from_ui(data.get_log_retention_days()),
         disk_headroom_mb: from_ui(data.get_disk_headroom_mb()),
+        login_history_days: from_ui(data.get_login_history_days()),
+        max_image_upload_mb: from_ui(data.get_max_image_upload_mb()),
     }
 }
 
