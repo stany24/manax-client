@@ -18,6 +18,7 @@ mod fetch;
 mod files;
 mod filter;
 mod folders;
+mod form_bounds;
 mod history;
 mod images;
 mod issues;

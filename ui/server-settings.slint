@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { AgeRatingRow, FeatureRow, NamedRow, Section, Sections } from "types.slint";
+import { AgeRatingRow, Bounds, FeatureRow, NamedRow, Section, Sections } from "types.slint";
 import { Columns, InkButton, InkCard, InkChoice, InkMuted, InkRow, InkRowButton, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
@@ -33,6 +33,24 @@ export global ServerSettingsData {
     in-out property <int> disk-headroom-mb;
     in-out property <int> login-history-days;
     in-out property <int> max-image-upload-mb;
+    // The values each field accepts, set by `src/form_bounds.rs` from the library's tables.
+    in property <Bounds> unbounded;
+    in property <Bounds> session-lifetime-days-bounds;
+    in property <Bounds> refresh-idle-days-bounds;
+    in property <Bounds> min-password-length-bounds;
+    in property <Bounds> max-chapter-upload-mb-bounds;
+    in property <Bounds> max-chapter-pages-bounds;
+    in property <Bounds> pages-per-minute-bounds;
+    in property <Bounds> log-retention-days-bounds;
+    in property <Bounds> disk-headroom-mb-bounds;
+    in property <Bounds> login-history-days-bounds;
+    in property <Bounds> max-image-upload-mb-bounds;
+    in property <Bounds> poster-quality-bounds;
+    in property <Bounds> banner-quality-bounds;
+    in property <Bounds> max-poster-width-bounds;
+    in property <Bounds> max-banner-width-bounds;
+    in property <Bounds> max-chapter-width-bounds;
+    in property <Bounds> max-description-length-bounds;
 
     in property <bool> show-features;
     in property <bool> show-banners;
@@ -85,6 +103,8 @@ export global ServerSettingsData {
     callback apply-storage();
     callback apply-issues();
     callback apply-limits();
+    // A number was typed: the bounds that follow another field are worked out again.
+    callback values-edited();
 }
 
 component Row inherits InkRow {
@@ -137,13 +157,16 @@ component Setting inherits HorizontalLayout {
 
 component Number inherits Setting {
     in-out property <int> value <=> box.value;
-    in property <int> minimum <=> box.minimum;
-    in property <int> maximum: 100000;
+    in property <Bounds> bounds: ServerSettingsData.unbounded;
 
     box := InkSpinBox {
         width: 160px;
         label: root.label;
-        maximum: root.maximum;
+        minimum: root.bounds.minimum;
+        maximum: root.bounds.maximum;
+        edited => {
+            ServerSettingsData.values-edited();
+        }
     }
 }
 
@@ -333,29 +356,25 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Session lifetime (days)");
                                 value <=> ServerSettingsData.session-lifetime-days;
-                                minimum: 1;
-                                maximum: 365;
+                                bounds: ServerSettingsData.session-lifetime-days-bounds;
                             }
 
                             Number {
                                 label: @tr("Unused session ends after (days)");
                                 value <=> ServerSettingsData.refresh-idle-days;
-                                minimum: 1;
-                                maximum: ServerSettingsData.session-lifetime-days;
+                                bounds: ServerSettingsData.refresh-idle-days-bounds;
                             }
 
                             Number {
                                 label: @tr("Minimum password length");
                                 value <=> ServerSettingsData.min-password-length;
-                                minimum: 8;
-                                maximum: 128;
+                                bounds: ServerSettingsData.min-password-length-bounds;
                             }
 
                             Number {
                                 label: @tr("Days of sign-in history kept");
                                 value <=> ServerSettingsData.login-history-days;
-                                minimum: 7;
-                                maximum: 365;
+                                bounds: ServerSettingsData.login-history-days-bounds;
                             }
                         }
 
@@ -373,13 +392,13 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Quality (1-100)");
                                 value <=> ServerSettingsData.poster-quality;
-                                minimum: 1;
-                                maximum: 100;
+                                bounds: ServerSettingsData.poster-quality-bounds;
                             }
 
                             Number {
                                 label: @tr("Maximum width");
                                 value <=> ServerSettingsData.max-poster-width;
+                                bounds: ServerSettingsData.max-poster-width-bounds;
                             }
                         }
 
@@ -393,15 +412,13 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Quality (1-100)");
                                 value <=> ServerSettingsData.banner-quality;
-                                minimum: 1;
-                                maximum: 100;
+                                bounds: ServerSettingsData.banner-quality-bounds;
                             }
 
                             Number {
                                 label: @tr("Maximum width");
                                 value <=> ServerSettingsData.max-banner-width;
-                                minimum: 1;
-                                maximum: 8000;
+                                bounds: ServerSettingsData.max-banner-width-bounds;
                             }
                         }
 
@@ -410,18 +427,17 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Minimum poster width");
                                 value <=> ServerSettingsData.min-poster-width;
-                                minimum: 1;
                             }
 
                             Number {
                                 label: @tr("Minimum page width");
                                 value <=> ServerSettingsData.min-chapter-width;
-                                minimum: 1;
                             }
 
                             Number {
                                 label: @tr("Maximum description length");
                                 value <=> ServerSettingsData.max-description-length;
+                                bounds: ServerSettingsData.max-description-length-bounds;
                             }
 
                             Number {
@@ -505,6 +521,7 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Maximum page width");
                                 value <=> ServerSettingsData.max-chapter-width;
+                                bounds: ServerSettingsData.max-chapter-width-bounds;
                             }
                         }
 
@@ -513,22 +530,19 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Maximum chapter size (MB)");
                                 value <=> ServerSettingsData.max-chapter-upload-mb;
-                                minimum: 50;
-                                maximum: 500;
+                                bounds: ServerSettingsData.max-chapter-upload-mb-bounds;
                             }
 
                             Number {
                                 label: @tr("Maximum pages");
                                 value <=> ServerSettingsData.max-chapter-pages;
-                                minimum: 100;
-                                maximum: 2000;
+                                bounds: ServerSettingsData.max-chapter-pages-bounds;
                             }
 
                             Number {
                                 label: @tr("Maximum poster or banner size (MB)");
                                 value <=> ServerSettingsData.max-image-upload-mb;
-                                minimum: 1;
-                                maximum: 50;
+                                bounds: ServerSettingsData.max-image-upload-mb-bounds;
                             }
                         }
 
@@ -537,22 +551,19 @@ export component ServerSettingsView inherits Rectangle {
                             Number {
                                 label: @tr("Pages per minute for one address");
                                 value <=> ServerSettingsData.pages-per-minute;
-                                minimum: 60;
-                                maximum: 3000;
+                                bounds: ServerSettingsData.pages-per-minute-bounds;
                             }
 
                             Number {
                                 label: @tr("Days of logs kept, from the next start");
                                 value <=> ServerSettingsData.log-retention-days;
-                                minimum: 1;
-                                maximum: 365;
+                                bounds: ServerSettingsData.log-retention-days-bounds;
                             }
 
                             Number {
                                 label: @tr("Space left free when moving series (MB)");
                                 value <=> ServerSettingsData.disk-headroom-mb;
-                                minimum: 100;
-                                maximum: 1000000;
+                                bounds: ServerSettingsData.disk-headroom-mb-bounds;
                             }
                         }
 
