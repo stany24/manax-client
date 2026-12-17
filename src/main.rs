@@ -60,6 +60,8 @@ mod stats;
 mod storage;
 mod store;
 mod tags;
+#[cfg(test)]
+mod test_server;
 mod theme;
 mod ui_int;
 mod upload;

@@ -851,6 +851,8 @@ impl Importer {
 }
 
 #[cfg(test)]
+mod write_tests;
+#[cfg(test)]
 mod tests {
     use manax_library::chrono::Utc;
 

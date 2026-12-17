@@ -1091,6 +1091,8 @@ pub fn generate_password() -> String {
 }
 
 #[cfg(test)]
+mod run_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
