@@ -6,9 +6,10 @@ import { Texts } from "texts.slint";
 import { FeatureList } from "features.slint";
 import { MigrationTab } from "migration.slint";
 import { SourcesTab } from "sources.slint";
+import { BackupTab } from "backup.slint";
 
 /// The tabs of the server settings page, in their order.
-export enum ServerSettingsTab { general, features, storage, issues, migration, sources }
+export enum ServerSettingsTab { general, features, storage, issues, migration, sources, backup }
 
 /// What the server settings page shows, filled by `src/server_settings.rs`.
 export global ServerSettingsData {
@@ -16,6 +17,7 @@ export global ServerSettingsData {
     in property <bool> show-issues;
     in property <bool> show-migration;
     in property <bool> show-sources;
+    in property <bool> show-backup;
 
     in property <bool> show-features;
     in property <bool> show-banners;
@@ -218,6 +220,14 @@ export component ServerSettingsView inherits Rectangle {
                     ServerSettingsData.tab = ServerSettingsTab.sources;
                 }
             }
+
+            if ServerSettingsData.show-backup: InkTab {
+                text: @tr("Backup");
+                selected: ServerSettingsData.tab == ServerSettingsTab.backup;
+                clicked => {
+                    ServerSettingsData.tab = ServerSettingsTab.backup;
+                }
+            }
         }
 
         scroll := ScrollView {
@@ -286,6 +296,8 @@ export component ServerSettingsView inherits Rectangle {
                         if ServerSettingsData.tab == ServerSettingsTab.migration && ServerSettingsData.show-migration: MigrationTab { }
 
                         if ServerSettingsData.tab == ServerSettingsTab.sources && ServerSettingsData.show-sources: SourcesTab { }
+
+                        if ServerSettingsData.tab == ServerSettingsTab.backup && ServerSettingsData.show-backup: BackupTab { }
 
                         if (ServerSettingsData.tab == ServerSettingsTab.storage || ServerSettingsData.tab == ServerSettingsTab.issues) && ServerSettingsData.status != "": Status {
                             key: ServerSettingsData.status;

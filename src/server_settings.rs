@@ -25,7 +25,7 @@ use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
     collate, notices,
 };
-use crate::{migration, sources};
+use crate::{backup, migration, sources};
 
 /// From there, moving the series of a save point takes long enough to warn about it.
 const LARGE_SIZE: i64 = 1 << 30;
@@ -415,9 +415,11 @@ pub fn opened(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     }
     view::open(app, page);
     sources::opened(app);
+    backup::opened(app);
 }
 
 pub fn closed(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
+    backup::closed(app);
     let mut state = page.state.borrow_mut();
     state.shown = false;
     let window = app.window();
@@ -501,6 +503,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         ServerSettingsTab::Issues => data.get_show_issues(),
         ServerSettingsTab::Migration => data.get_show_migration(),
         ServerSettingsTab::Sources => data.get_show_sources(),
+        ServerSettingsTab::Backup => app.role() == UserRole::Owner,
     };
     if !shown {
         data.set_tab(ServerSettingsTab::General);
@@ -512,6 +515,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_can_write_age_ratings(can(Permission::WriteAgeRatings));
     data.set_can_delete_age_ratings(can(Permission::DeleteAgeRatings));
     let owner = app.role() == UserRole::Owner;
+    data.set_show_backup(owner);
     data.set_show_save_points(owner);
     data.set_can_write_save_points(owner);
     data.set_can_write_settings(can(Permission::WriteServerSettings));

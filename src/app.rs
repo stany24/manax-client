@@ -8,6 +8,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::user::{UserDto, UserRole};
 use slint::ComponentHandle;
 
+use crate::backup;
 use crate::browse::BrowsePage;
 use crate::folders;
 use crate::history::History;
@@ -54,6 +55,7 @@ pub struct App {
     pub trash: Arc<UploadTrash>,
     pub(crate) migration: migration::Migration,
     pub(crate) sources: sources::Sources,
+    pub(crate) backup: backup::Watch,
 }
 
 impl App {
@@ -70,6 +72,7 @@ impl App {
             trash: Arc::default(),
             migration: Default::default(),
             sources: Default::default(),
+            backup: Default::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -93,6 +96,7 @@ impl App {
         server_settings::attach(&app, window);
         migration::attach(&app, window);
         sources::attach(&app, window);
+        backup::attach(&app, window);
         onboarding::attach(&app, window);
         folders::attach(&app, window);
         notices::attach(&app, window);
@@ -157,6 +161,7 @@ impl App {
         notices::clear(self);
         migration::reset(self);
         sources::reset(self);
+        backup::reset(self);
         onboarding::clear(self);
         let window = self.window();
         window.set_sidebar_access(Default::default());

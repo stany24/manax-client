@@ -315,7 +315,7 @@ fn merge(mut first: Vec<HistoryEntryDto>, older: Vec<HistoryEntryDto>) -> Vec<Hi
 }
 
 /// The day and the time of `date` in `zone`.
-fn day_and_time<Zone: TimeZone>(date: DateTime<Utc>, zone: &Zone) -> (String, String)
+pub(crate) fn day_and_time<Zone: TimeZone>(date: DateTime<Utc>, zone: &Zone) -> (String, String)
 where
     Zone::Offset: std::fmt::Display,
 {

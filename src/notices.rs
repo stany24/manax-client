@@ -1,5 +1,5 @@
 //! The notices over the window: outcomes that close by themselves, and the progress of each save point deletion,
-//! which stays and follows the push channel until the deletion ends.
+//! which stays and follows the push channel until the deletion ends. A problem of the backup stays until it ends.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -29,6 +29,8 @@ pub struct Notices {
     /// When each save point last had news, counted in news received: a catch-up older than it must not undo them.
     news: HashMap<i64, u64>,
     news_count: u64,
+    /// The problems lasting now, by key: their notice, `None` once clicked away. Forgotten once the problem ends.
+    standing: HashMap<&'static str, Option<i32>>,
     model: Rc<VecModel<Notice>>,
 }
 
@@ -60,6 +62,9 @@ impl Notices {
         if let Some(save_point) = followed {
             self.progress.remove(&save_point);
             self.dismissed.insert(save_point);
+        }
+        for notice in self.standing.values_mut() {
+            notice.take_if(|shown| *shown == id);
         }
         self.remove(id);
     }
@@ -120,6 +125,20 @@ impl Notices {
         }
     }
 
+    fn stand(&mut self, key: &'static str, holds: bool) {
+        if !holds {
+            if let Some(Some(id)) = self.standing.remove(key) {
+                self.remove(id);
+            }
+        } else if !self.standing.contains_key(key) {
+            let id = self.push(Notice {
+                key: key.into(),
+                ..Notice::default()
+            });
+            self.standing.insert(key, Some(id));
+        }
+    }
+
     fn publish(&self) {
         patch(&self.model, self.list.clone(), |notice| notice.id);
     }
@@ -173,6 +192,11 @@ pub fn deletion_ended(app: &Rc<App>, deletion: &SavePointDeletionDto, failed: bo
     close_later(app, id);
 }
 
+/// Shows the notice `key` while `holds`: once, until the problem ends and comes back.
+pub fn stand(app: &App, key: &'static str, holds: bool) {
+    change(app, |notices| notices.stand(key, holds));
+}
+
 /// Asks for the deletions running, on each connection of the push channel.
 pub fn catch_up(app: &Rc<App>) {
     let Some(api) = app.api() else { return };
@@ -219,6 +243,22 @@ mod tests {
 
     fn shown(notices: &Notices) -> Vec<(&str, i32)> {
         notices.list.iter().map(|n| (n.key.as_str(), n.moved)).collect()
+    }
+
+    #[test]
+    fn a_standing_notice_is_shown_once_per_problem() {
+        let mut notices = Notices::default();
+        notices.stand("BackupUnreachable", true);
+        notices.stand("BackupUnreachable", true);
+        assert_eq!(shown(&notices), [("BackupUnreachable", 0)]);
+        notices.dismiss(notices.list[0].id);
+        notices.stand("BackupUnreachable", true);
+        assert_eq!(shown(&notices), []);
+        notices.stand("BackupUnreachable", false);
+        notices.stand("BackupUnreachable", true);
+        assert_eq!(shown(&notices), [("BackupUnreachable", 0)]);
+        notices.stand("BackupUnreachable", false);
+        assert_eq!(shown(&notices), []);
     }
 
     #[test]

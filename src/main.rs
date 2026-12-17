@@ -6,6 +6,7 @@ mod app;
 mod archives;
 mod artwork;
 mod auto_upload;
+mod backup;
 mod browse;
 mod categories;
 mod chapters;

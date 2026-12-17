@@ -1,0 +1,162 @@
+import { InkButton, InkCard, InkField, InkMuted, InkSpinBox, InkText } from "ink.slint";
+import { Texts } from "texts.slint";
+
+/// What the backup tab of the server settings shows, filled by `src/backup.rs`.
+export global BackupData {
+    in-out property <string> address;
+    // The one typed: the stored key never comes back from the server.
+    in-out property <string> key;
+    in-out property <string> fingerprint;
+    in-out property <int> retention-days: 30;
+    /// The server holds settings, hence a key.
+    in property <bool> configured;
+    in property <bool> loaded;
+    // A key of `Texts`, empty for none.
+    in property <string> status;
+
+    in property <bool> has-status;
+    in property <bool> reachable;
+    /// Empty when there was none.
+    in property <string> last-copy;
+    in property <int> pending-changes;
+    /// The number of the error in the wire format, -1 for none.
+    in property <int> last-error: -1;
+
+    callback apply();
+}
+
+component Field inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <string> placeholder;
+    in property <bool> secret;
+
+    spacing: 12px;
+    InkText {
+        text: root.label;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    InkField {
+        width: 320px;
+        label: root.label;
+        text <=> root.value;
+        placeholder: root.placeholder;
+        input-type: root.secret ? InputType.password : InputType.text;
+    }
+}
+
+component Line inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    spacing: 12px;
+    InkText {
+        text: root.label;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+
+    InkText {
+        text: root.value;
+        wrap: word-wrap;
+        horizontal-alignment: right;
+    }
+}
+
+export component BackupTab inherits VerticalLayout {
+    pure function error(code: int) -> string {
+        if code == -1 { return @tr("None"); }
+        if code == 0 { return @tr("The backup server cannot be reached"); }
+        if code == 1 { return @tr("The backup server refuses the key"); }
+        if code == 2 { return @tr("The certificate does not match the fingerprint"); }
+        if code == 3 { return @tr("The backup server has another version"); }
+        if code == 4 { return @tr("The backup server has no space left"); }
+        if code == 5 { return @tr("A save point is missing: its files are skipped"); }
+        return @tr("Other error: see the server's log");
+    }
+
+    spacing: 16px;
+
+    if BackupData.status != "": InkMuted {
+        text: Texts.text(BackupData.status);
+        wrap: word-wrap;
+    }
+
+    if BackupData.loaded: InkCard {
+        title: @tr("Backup server");
+
+        Field {
+            label: @tr("Address");
+            placeholder: "nas.lan:8443";
+            value <=> BackupData.address;
+        }
+
+        Field {
+            label: @tr("Key");
+            placeholder: BackupData.configured ? @tr("Unchanged") : "";
+            secret: true;
+            value <=> BackupData.key;
+        }
+
+        Field {
+            label: @tr("Certificate fingerprint");
+            value <=> BackupData.fingerprint;
+        }
+
+        HorizontalLayout {
+            spacing: 12px;
+            InkText {
+                text: @tr("Days to keep deleted files");
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            InkSpinBox {
+                width: 160px;
+                label: @tr("Days to keep deleted files");
+                minimum: 1;
+                maximum: 100000;
+                value <=> BackupData.retention-days;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            InkButton {
+                text: @tr("Apply");
+                primary: true;
+                clicked => {
+                    BackupData.apply();
+                }
+            }
+        }
+    }
+
+    if BackupData.configured && BackupData.has-status: InkCard {
+        title: @tr("State of the copy");
+
+        Line {
+            label: @tr("Server reachable");
+            value: BackupData.reachable ? @tr("Yes") : @tr("No");
+        }
+
+        Line {
+            label: @tr("Last complete copy");
+            value: BackupData.last-copy == "" ? @tr("Never") : BackupData.last-copy;
+        }
+
+        Line {
+            label: @tr("Pending changes");
+            value: BackupData.pending-changes;
+        }
+
+        Line {
+            label: @tr("Last error");
+            value: root.error(BackupData.last-error);
+        }
+    }
+}

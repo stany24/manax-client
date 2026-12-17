@@ -19,6 +19,8 @@ export component NoticeStack inherits VerticalLayout {
         if notice.key == "SavePointDeletionFailed" { return @tr("Save point {} could not be deleted: {}/{} series were moved, the others stayed there", notice.path, notice.moved, notice.total); }
         if notice.key == "SettingsUpdated" { return @tr("Settings updated successfully."); }
         if notice.key == "FeaturesUpdated" { return @tr("Features updated successfully."); }
+        if notice.key == "BackupUnreachable" { return @tr("The backup server has been unreachable for over 24 hours."); }
+        if notice.key == "BackupSavePointSkipped" { return @tr("The backup skips a save point that is missing: check its disk."); }
         if notice.key == "SavePointAdded" { return @tr("Save point added"); }
         if notice.key == "RankSet" { return @tr("Rating saved."); }
         if notice.key == "IssueReported" { return @tr("Issue reported."); }
