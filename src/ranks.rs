@@ -2,7 +2,7 @@
 //! there. Deleting offers to move the series ranked this way to the neighbouring rank, only where there is one. The
 //! rank of the user on a serie page is picked with [`choose`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use manax_library::dto::permission::Permission;
@@ -137,14 +137,19 @@ fn neighbours<'a>(ranks: &'a [Rc<RankDto>], rank: &RankDto) -> (Option<&'a RankD
 }
 
 /// Lets the user pick the rank of a serie: the ranks from the best, the current one chosen.
-pub fn choose(app: &Rc<App>, serie_id: i64, current: Option<i64>) {
+pub fn choose(app: &Rc<App>, serie_id: i64) {
     let Some(mut ranks) = app.store().ranks() else { return };
+    let current = app.store().my_rank(serie_id);
     ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
     let ids: Vec<i64> = ranks.iter().map(|rank| rank.id).collect();
+    // What the confirmed call picked, for the store once the server took it.
+    let picked = Rc::new(Cell::new(None));
     let popup = Popup::new(PopupKind::ChooseRank, {
         let ids = ids.clone();
+        let picked = picked.clone();
         move |api, form| {
             let rank_id = form.problem.and_then(|index| ids.get(index).copied());
+            picked.set(rank_id);
             async move {
                 match rank_id {
                     Some(rank_id) => api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await,
@@ -153,7 +158,12 @@ pub fn choose(app: &Rc<App>, serie_id: i64, current: Option<i64>) {
             }
         }
     })
-    .then(|app| notices::show(app, "RankSet"));
+    .then(move |app| {
+        if let Some(rank_id) = picked.get() {
+            app.store().rank_given(app, serie_id, Some(rank_id));
+        }
+        notices::show(app, "RankSet");
+    });
     let form = Form {
         problem: current.and_then(|id| ids.iter().position(|rank| *rank == id)),
         ..Form::default()

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use manax_library::chrono::{Datelike, Days, Months, NaiveDate};
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
-use manax_library::dto::rank::{RankDto, UserRankCreateDto};
+use manax_library::dto::rank::RankDto;
 use manax_library::dto::serie::SerieDto;
 use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -16,11 +16,10 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slots};
 use crate::models::patch;
-use crate::runtime::background;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
-use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData, Tier, notices};
+use crate::{AppWindow, CardMetrics, PeriodReads, ReadsSeries, StatRow, StatSerie, StatsData, Tier};
 
 /// The width of a poster of the tier list.
 const TIER_POSTER_WIDTH: f32 = 64.0;
@@ -53,8 +52,6 @@ pub struct UserStatsPage {
 /// The tier list: the series of each rank the user gave, and those without one.
 #[derive(Default)]
 struct Tiers {
-    /// The rank the user gave each serie, by serie.
-    given: RefCell<Load<HashMap<i64, i64>>>,
     rows: Rc<VecModel<Tier>>,
     /// The series of each rank, kept so that their rows are patched in place.
     series: RefCell<HashMap<i64, Rc<VecModel<StatSerie>>>>,
@@ -124,8 +121,8 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     window
         .global::<StatsData>()
         .on_move_serie(bind!(app, |app, serie_id, rank_id| {
-            if let Some(crate::navigation::Page::UserStats(page)) = app.current_page() {
-                move_serie(&app, &page, i64::from(serie_id), i64::from(rank_id));
+            if let Some(crate::navigation::Page::UserStats(_)) = app.current_page() {
+                move_serie(&app, i64::from(serie_id), i64::from(rank_id));
             }
         }));
 }
@@ -139,7 +136,6 @@ pub fn user_opened(app: &Rc<App>, page: &Rc<UserStatsPage>) {
     data.set_unranked(ModelRc::from(page.tiers.unranked.clone()));
     data.set_dragged(-1);
     data.set_drop_target(-2);
-    // The serie page may have changed the ranks given meanwhile: `load` asks again.
     view::open(app, page);
 }
 
@@ -158,8 +154,8 @@ impl View for UserStatsPage {
         self.state.borrow().shown
     }
 
-    fn load(app: &Rc<App>, page: &Rc<Self>) {
-        load_tiers(app, page);
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        load_tiers(app);
     }
 
     fn shows(&self, change: &Change) -> bool {
@@ -167,6 +163,8 @@ impl View for UserStatsPage {
             change,
             Change::Catalog(Domain::Ranks)
                 | Change::CatalogFailed(Domain::Ranks, _)
+                | Change::MyRanks
+                | Change::MyRanksFailed(_)
                 | Change::SeriesLoaded
                 | Change::SeriesFailed(_)
                 | Change::Serie(_)
@@ -223,66 +221,19 @@ fn tiers_allowed(app: &App) -> bool {
 }
 
 /// Loads the ranks, the series and the ranks the user gave them.
-fn load_tiers(app: &Rc<App>, page: &Rc<UserStatsPage>) {
+fn load_tiers(app: &Rc<App>) {
     if !tiers_allowed(app) {
         return;
     }
     app.store().ensure_ranks(app);
     app.store().ensure_series(app);
-    store::load_own(
-        app,
-        page,
-        |page| page.tiers.given.borrow_mut(),
-        Load::refresh,
-        |api| async move {
-            let given = api.my_ranks().await?;
-            Ok(given.iter().map(|rank| (rank.serie_id, rank.rank_id)).collect())
-        },
-        |app, page| render_user(page, app),
-    );
+    app.store().ensure_my_ranks(app);
 }
 
-/// Gives the serie the rank dropped on, or none, at once; put back as it was when the server refuses.
-fn move_serie(app: &Rc<App>, page: &Rc<UserStatsPage>, serie_id: i64, rank_id: i64) {
-    let Some(api) = app.api() else { return };
-    let before = {
-        let mut given = page.tiers.given.borrow_mut();
-        let Some(given) = given.value_mut() else { return };
-        let before = given.get(&serie_id).copied();
-        if before == Some(rank_id) || (before.is_none() && rank_id == UNRANKED) {
-            return;
-        }
-        if rank_id == UNRANKED {
-            given.remove(&serie_id);
-        } else {
-            given.insert(serie_id, rank_id);
-        }
-        before
-    };
-    render_user(page, app);
-    let (app, page) = (app.clone(), page.clone());
-    App::spawn(async move {
-        let result = background(async move {
-            if rank_id == UNRANKED {
-                api.remove_my_rank(serie_id).await
-            } else {
-                api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await
-            }
-        })
-        .await;
-        let Err(error) = result else { return };
-        let key = app.failed(&error);
-        notices::show(&app, &key);
-        if let Some(given) = page.tiers.given.borrow_mut().value_mut()
-            && given.get(&serie_id).copied().unwrap_or(UNRANKED) == rank_id
-        {
-            match before {
-                Some(before) => given.insert(serie_id, before),
-                None => given.remove(&serie_id),
-            };
-        }
-        render_user(&page, &app);
-    });
+/// Gives the serie the rank dropped on, or none; the store puts it back when the server refuses.
+fn move_serie(app: &Rc<App>, serie_id: i64, rank_id: i64) {
+    app.store()
+        .give_rank(app, serie_id, (rank_id != UNRANKED).then_some(rank_id));
 }
 
 pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
@@ -328,8 +279,8 @@ fn render_user(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     data.set_chapters_remaining(to_ui(stats.chapters_remaining()));
 
     // From the ranks given once known, so that the tier list's changes show.
-    let counts = match (app.store().ranks(), page.tiers.given.borrow().value()) {
-        (Some(ranks), Some(given)) => distribution(&ranks, given),
+    let counts = match (app.store().ranks(), app.store().my_rank_stage()) {
+        (Some(ranks), Stage::Ready(given)) => distribution(&ranks, &given),
         _ => {
             let mut ranks: Vec<_> = stats.ranks.iter().collect();
             ranks.sort_by_key(|count| (count.rank.value, count.rank.id));
@@ -396,10 +347,10 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     }
     let store = app.store();
     let tiers = &page.tiers;
-    let given = tiers.given.borrow();
-    let (Some(ranks), Some(series), Some(given)) = (store.ranks(), store.series(), given.value()) else {
+    let (Some(ranks), Some(series), Stage::Ready(given)) = (store.ranks(), store.series(), store.my_rank_stage())
+    else {
         // Only the failure of the ranks given shows; the others leave it loading.
-        let status = match given.stage() {
+        let status = match store.my_rank_stage() {
             Stage::Failed(key) => key,
             _ => "Loading".to_owned(),
         };
@@ -407,7 +358,7 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
         return;
     };
     data.set_tiers_status(if ranks.is_empty() { "NoRanks" } else { "" }.into());
-    let (grouped, unranked) = group(&ranks, &series, given);
+    let (grouped, unranked) = group(&ranks, &series, &given);
 
     let posters = tiers.posters.borrow();
     let card = |serie: &SerieDto| StatSerie {
