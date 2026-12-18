@@ -26,7 +26,7 @@ use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::runtime::background;
-use crate::store::{Change, Domain, Store};
+use crate::store::{Change, Store};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
 use crate::{
@@ -61,8 +61,6 @@ struct SerieState {
     title: String,
     /// The key of the error when the chapters could not be loaded.
     error: Option<String>,
-    /// The rank the user gave the serie, once known.
-    my_rank: Option<i64>,
     rows: Rc<VecModel<SeriePageRow>>,
     other_titles: Rc<VecModel<OtherTitle>>,
     tags: Rc<VecModel<TagChip>>,
@@ -122,8 +120,7 @@ fn attach_page(app: &Rc<App>, data: &SerieData) {
 
     data.on_choose_rank(bind!(app, |app| {
         if let Some(page) = app.current_serie() {
-            let current = page.state.borrow().my_rank;
-            ranks::choose(&app, page.serie_id, current);
+            ranks::choose(&app, page.serie_id);
         }
     }));
 
@@ -268,34 +265,13 @@ fn load(app: &Rc<App>, page: &Rc<SeriePage>) {
     store.ensure_volumes(app, page.serie_id);
     if ranks_allowed(app) {
         store.ensure_ranks(app);
-        load_my_rank(app, page);
+        store.ensure_my_ranks(app);
     }
 }
 
 /// Whether ranks are offered: the feature is on and the user may read them.
 fn ranks_allowed(app: &App) -> bool {
     app.store().allows(Permission::ReadRanks)
-}
-
-/// Asks which rank the user gave the serie.
-fn load_my_rank(app: &Rc<App>, page: &Rc<SeriePage>) {
-    let Some(api) = app.api() else { return };
-    let (app, page) = (app.clone(), page.clone());
-    App::spawn(async move {
-        match background(async move { api.my_ranks().await }).await {
-            Ok(ranked) => {
-                page.state.borrow_mut().my_rank = ranked
-                    .iter()
-                    .find(|rank| rank.serie_id == page.serie_id)
-                    .map(|rank| rank.rank_id);
-                render(&app, &page);
-            }
-            // Without it the serie shows no rank.
-            Err(error) => {
-                app.failed(&error);
-            }
-        }
-    });
 }
 
 fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
@@ -481,8 +457,8 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     );
     set_permissions(app, &data);
     data.set_rank(
-        state
-            .my_rank
+        store
+            .my_rank(page.serie_id)
             .and_then(|id| store.ranks()?.into_iter().find(|rank| rank.id == id))
             .map_or_else(Default::default, |rank| rank.name.as_str().into()),
     );
@@ -662,8 +638,6 @@ impl View for SeriePage {
             Change::Permissions | Change::Features if !app.store().feature(FeatureType::Banners) => {
                 page.state.borrow_mut().pictures.forget(Picture::Banner(page.serie_id));
             }
-            // A deleted rank may have moved the serie to another.
-            Change::Catalog(Domain::Ranks) if page.shown() => load_my_rank(app, page),
             Change::ChaptersFailed(id, key) if *id == page.serie_id => {
                 page.state.borrow_mut().error = Some(key.clone());
             }

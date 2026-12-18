@@ -31,7 +31,7 @@ use manax_library::dto::library::LibraryDto;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonDto;
 use manax_library::dto::person_role::PersonRoleDto;
-use manax_library::dto::rank::RankDto;
+use manax_library::dto::rank::{RankDto, UserRankCreateDto, UserRankDto};
 use manax_library::dto::read::{ReadDto, SerieProgressDto};
 use manax_library::dto::save_point::SavePointDeletionDto;
 use manax_library::dto::serie::SerieDto;
@@ -125,6 +125,10 @@ pub enum Change {
     History,
     /// The key of the error.
     ProgressFailed(String),
+    /// The ranks the user gave the series are loaded or changed.
+    MyRanks,
+    /// The key of the error.
+    MyRanksFailed(String),
 }
 
 /// What an event asks of the client beyond the caches; `Store::apply` runs them.
@@ -132,6 +136,8 @@ pub enum Change {
 pub enum Effect {
     /// The server counts the chapters finished: asked again when reads or chapters change.
     ReloadProgress,
+    /// A deleted rank may have moved the series given it to another: the server says which.
+    ReloadMyRanks,
     ReloadAgeRatings,
     /// The server does not say which issues: the list replaces what was known.
     ReloadIssues(IssueKind),
@@ -212,6 +218,8 @@ pub struct Caches {
     person_roles: Catalog<PersonRoleDto>,
     users: Catalog<UserDto>,
     ranks: Catalog<RankDto>,
+    /// The rank the user gave each serie, by serie.
+    my_ranks: Load<HashMap<i64, i64>>,
     /// Lowest first.
     age_ratings: Load<Rc<[AgeRatingDto]>>,
     automatic_chapter_issues: IssueList<IssueChapterAutomaticDto>,
@@ -329,8 +337,11 @@ impl Caches {
             | Notification::UserUpdated(_)
             | Notification::UserDeleted(_)
             | Notification::RankCreated(_)
-            | Notification::RankUpdated(_)
-            | Notification::RankDeleted(_) => self.catalog_changed(event),
+            | Notification::RankUpdated(_) => self.catalog_changed(event),
+            Notification::RankDeleted(_) => {
+                effects.push(Effect::ReloadMyRanks);
+                self.catalog_changed(event)
+            }
             Notification::ReportedChapterIssueCreated(_) => {
                 effects.push(Effect::FetchIssueChapters);
                 self.reported_issue_changed(event)
@@ -354,6 +365,35 @@ impl Caches {
             ..Caches::default()
         };
         vec![Change::Resync]
+    }
+
+    /// Gives the serie the rank, or none, in the ranks of the user. Returns the rank it had, when the ranks are loaded
+    /// and this changes them. Not loaded, a load in flight is told to fetch again: it may predate the change.
+    fn give_rank(&mut self, serie_id: i64, rank: Option<i64>) -> Option<Option<i64>> {
+        let Some(given) = self.my_ranks.value_mut() else {
+            self.my_ranks.start(true);
+            return None;
+        };
+        let before = given.get(&serie_id).copied();
+        if before == rank {
+            return None;
+        }
+        match rank {
+            Some(rank_id) => given.insert(serie_id, rank_id),
+            None => given.remove(&serie_id),
+        };
+        Some(before)
+    }
+
+    /// Puts back what `give_rank` replaced, unless the serie was given another rank meanwhile. Whether it did.
+    fn restore_rank(&mut self, serie_id: i64, given: Option<i64>, before: Option<i64>) -> bool {
+        let Some(ranks) = self.my_ranks.value() else {
+            return false;
+        };
+        if ranks.get(&serie_id).copied() != given {
+            return false;
+        }
+        self.give_rank(serie_id, before).is_some()
     }
 
     fn serie_changed(&mut self, serie: SerieDto) -> Vec<Change> {
@@ -758,6 +798,84 @@ impl Store {
 
     pub fn ranks(&self) -> Option<Vec<Rc<RankDto>>> {
         self.caches.borrow().ranks.values()
+    }
+
+    /// The rank the user gave the serie, once the ranks they gave are loaded.
+    pub fn my_rank(&self, serie_id: i64) -> Option<i64> {
+        self.caches.borrow().my_ranks.value()?.get(&serie_id).copied()
+    }
+
+    /// The rank the user gave each serie, by serie.
+    pub fn my_rank_stage(&self) -> Stage<HashMap<i64, i64>> {
+        self.caches.borrow().my_ranks.stage().map(Clone::clone)
+    }
+
+    /// Loads the ranks the user gave unless they are loaded or loading, when they may read ranks; `MyRanks` or
+    /// `MyRanksFailed` follows.
+    pub fn ensure_my_ranks(&self, app: &Rc<App>) {
+        self.load_my_ranks(app, false);
+    }
+
+    fn load_my_ranks(&self, app: &Rc<App>, reload: bool) {
+        if !self.allows(Permission::ReadRanks) {
+            return;
+        }
+        self.load(
+            app,
+            move |c| c.my_ranks.start(reload),
+            |api| async move { api.my_ranks().await },
+            |c, result| {
+                let by_serie = |items: Vec<UserRankDto>| items.into_iter().map(|r| (r.serie_id, r.rank_id)).collect();
+                c.my_ranks.finish(result.map(by_serie))
+            },
+            |app, failure| {
+                let change = failure.map_or(Change::MyRanks, Change::MyRanksFailed);
+                app.store().dispatch(app, &[change]);
+            },
+        );
+    }
+
+    /// Tells the store the server took this rank (or none) for the serie.
+    pub fn rank_given(&self, app: &Rc<App>, serie_id: i64, rank: Option<i64>) {
+        let changed = self.caches.borrow_mut().give_rank(serie_id, rank).is_some();
+        if changed {
+            self.dispatch(app, &[Change::MyRanks]);
+        }
+    }
+
+    /// Gives the serie the rank, or none, at once, and asks the server; put back as it was, with a notice, when the
+    /// server refuses.
+    pub fn give_rank(&self, app: &Rc<App>, serie_id: i64, rank: Option<i64>) {
+        let Some(api) = app.api() else { return };
+        let (before, generation) = {
+            let mut caches = self.caches.borrow_mut();
+            let Some(before) = caches.give_rank(serie_id, rank) else {
+                return;
+            };
+            (before, caches.generation)
+        };
+        self.dispatch(app, &[Change::MyRanks]);
+        let app = app.clone();
+        App::spawn(async move {
+            let result = background(async move {
+                match rank {
+                    Some(rank_id) => api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await,
+                    None => api.remove_my_rank(serie_id).await,
+                }
+            })
+            .await;
+            let Err(error) = result else { return };
+            let key = app.failed(&error);
+            notices::show(&app, &key);
+            let store = app.store();
+            let restored = {
+                let mut caches = store.caches.borrow_mut();
+                caches.generation == generation && caches.restore_rank(serie_id, rank, before)
+            };
+            if restored {
+                store.dispatch(&app, &[Change::MyRanks]);
+            }
+        });
     }
 
     /// Loads the ranks unless they are loaded or loading, when the user may read them and the feature is on.
@@ -1296,6 +1414,7 @@ impl Store {
     fn run(&self, app: &Rc<App>, effect: Effect) {
         match effect {
             Effect::ReloadProgress => self.load_progress(app, true),
+            Effect::ReloadMyRanks => self.load_my_ranks(app, true),
             Effect::ReloadAgeRatings => self.reload_age_ratings(app),
             Effect::ReloadIssues(IssueKind::Chapter) => self.load_issues(
                 app,
@@ -1445,7 +1564,7 @@ mod tests {
     use manax_library::dto::volume::VolumeDto;
     use manax_library::notification::Notification;
 
-    use super::{Caches, Change, Domain, Effect, IssueKind, Load, Notice, Stage, Uploads};
+    use super::{Caches, Change, Domain, Effect, Finish, IssueKind, Load, Notice, Stage, Uploads};
 
     fn serie(id: i64, title: &str) -> SerieDto {
         serde_json::from_value(serde_json::json!({
@@ -2066,5 +2185,89 @@ mod tests {
                 failed: true
             })]
         );
+    }
+
+    fn given(ranks: &[(i64, i64)]) -> Caches {
+        Caches {
+            my_ranks: Load::loaded(ranks.iter().copied().collect()),
+            ..Caches::default()
+        }
+    }
+
+    #[test]
+    fn a_rank_given_reaches_every_reader() {
+        let mut caches = given(&[(1, 10)]);
+        assert_eq!(caches.give_rank(1, Some(11)), Some(Some(10)));
+        assert_eq!(caches.give_rank(2, Some(10)), Some(None));
+        assert_eq!(caches.give_rank(1, None), Some(Some(11)));
+        let ranks = caches.my_ranks.value().unwrap();
+        assert_eq!(ranks.get(&1), None);
+        assert_eq!(ranks.get(&2), Some(&10));
+        assert_eq!(caches.my_ranks.stage(), Stage::Ready(&HashMap::from([(2, 10)])));
+    }
+
+    #[test]
+    fn the_same_rank_changes_nothing() {
+        let mut caches = given(&[(1, 10)]);
+        assert_eq!(caches.give_rank(1, Some(10)), None);
+        assert_eq!(caches.give_rank(2, None), None);
+    }
+
+    #[test]
+    fn a_refused_move_is_put_back() {
+        let mut caches = given(&[(1, 10)]);
+        let before = caches.give_rank(1, Some(11)).unwrap();
+        assert!(caches.restore_rank(1, Some(11), before));
+        assert_eq!(caches.my_ranks.value().unwrap().get(&1), Some(&10));
+
+        let before = caches.give_rank(2, Some(10)).unwrap();
+        assert!(caches.restore_rank(2, Some(10), before));
+        assert_eq!(caches.my_ranks.value().unwrap().get(&2), None);
+    }
+
+    #[test]
+    fn a_refused_move_leaves_a_later_one() {
+        let mut caches = given(&[(1, 10)]);
+        let before = caches.give_rank(1, Some(11)).unwrap();
+        caches.give_rank(1, Some(12));
+        assert!(!caches.restore_rank(1, Some(11), before));
+        assert_eq!(caches.my_ranks.value().unwrap().get(&1), Some(&12));
+    }
+
+    #[test]
+    fn a_rank_given_before_the_load_ends_loads_again() {
+        let mut caches = Caches::default();
+        assert!(caches.my_ranks.start(false));
+        assert_eq!(caches.give_rank(1, Some(10)), None);
+        assert!(matches!(caches.my_ranks.finish(Ok(HashMap::new())), Finish::Again));
+        assert!(matches!(
+            caches.my_ranks.finish(Ok(HashMap::from([(1, 10)]))),
+            Finish::Done
+        ));
+    }
+
+    #[test]
+    fn a_deleted_rank_loads_the_ranks_given_again() {
+        assert_eq!(effects(Notification::RankDeleted(1)), [Effect::ReloadMyRanks]);
+    }
+
+    #[test]
+    fn losing_the_channel_forgets_the_ranks_given() {
+        let mut caches = given(&[(1, 10)]);
+        caches.connected_before = true;
+        assert_eq!(changes(&mut caches, Notification::Connected), [Change::Resync]);
+        assert!(caches.my_ranks.value().is_none());
+    }
+
+    #[test]
+    fn signing_out_forgets_the_ranks_given() {
+        let store = super::Store {
+            caches: given(&[(1, 10)]).into(),
+            ..Default::default()
+        };
+        assert_eq!(store.my_rank(1), Some(10));
+        store.clear();
+        assert_eq!(store.my_rank(1), None);
+        assert_eq!(store.my_rank_stage(), Stage::Loading);
     }
 }
