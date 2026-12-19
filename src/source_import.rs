@@ -8,18 +8,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
-use manax_library::dto::person::{PersonCreateDto, PersonDto, PersonUpdateDto};
-use manax_library::dto::person_role::PersonRoleCreateDto;
+use manax_library::dto::person::{PersonDto, PersonUpdateDto};
 use manax_library::dto::serie::{
     AlternativeTitleDto, SerieDto, SeriePersonDto, SerieRelationDto, SerieUpdateDto, Status,
 };
 use manax_library::dto::source::{SerieSourceLinkDto, SourceDefinition};
-use manax_library::dto::tag::TagCreateDto;
 use manax_library::logging::LogName;
 
+use crate::creation;
 use crate::import_run::{Link, Runner};
-use crate::komga::name_parts;
-use crate::migrator::random_color;
 use crate::prepare::{self, Kind};
 use crate::source_engine::{Candidate, Engine, SourceSerie};
 
@@ -676,19 +673,12 @@ impl Importer {
         if !self.plan.create_missing {
             return Ok(None);
         }
-        let tag = TagCreateDto {
-            name: name.to_owned(),
-            color_argb: random_color(),
-        };
-        match self.api.create_tag(&tag).await {
-            Ok(id) => {
-                catalog.tags.push((id, name.to_owned()));
-                Ok(Some(id))
-            }
-            // Hidden from the caller.
-            Err(error) if error.code() == Some(ErrorCode::TagAlreadyExists) => Ok(None),
-            Err(error) => Err(error),
+        // `None`: the server has it, hidden from the caller.
+        let id = creation::create_tag(&self.api, name).await?;
+        if let Some(id) = id {
+            catalog.tags.push((id, name.to_owned()));
         }
+        Ok(id)
     }
 
     async fn person_id(&self, catalog: &mut Catalog, name: &str) -> Result<Option<i64>, ApiError> {
@@ -702,29 +692,10 @@ impl Importer {
         if !self.plan.create_missing {
             return Ok(None);
         }
-        let (first_name, last_name, pseudonym) = name_parts(name);
-        let person = PersonCreateDto {
-            first_name,
-            last_name,
-            pseudonym,
-            description: String::new(),
-        };
-        match self.api.create_person(&person).await {
-            Ok(id) => {
-                catalog.persons.push(PersonDto {
-                    id,
-                    first_name: person.first_name,
-                    last_name: person.last_name,
-                    pseudonym: person.pseudonym,
-                    description: String::new(),
-                    serie_ids: Vec::new(),
-                    series: Vec::new(),
-                });
-                Ok(Some(id))
-            }
-            Err(error) if error.code() == Some(ErrorCode::PersonAlreadyExists) => Ok(None),
-            Err(error) => Err(error),
-        }
+        let person = creation::create_person(&self.api, name).await?;
+        let id = person.as_ref().map(|person| person.id);
+        catalog.persons.extend(person);
+        Ok(id)
     }
 
     async fn role_id(&self, catalog: &mut Catalog, name: &str) -> Result<Option<i64>, ApiError> {
@@ -735,15 +706,11 @@ impl Importer {
         if !self.plan.create_missing {
             return Ok(None);
         }
-        let role = PersonRoleCreateDto { name: name.to_owned() };
-        match self.api.create_person_role(&role).await {
-            Ok(id) => {
-                catalog.roles.push((id, name.to_owned()));
-                Ok(Some(id))
-            }
-            Err(error) if error.code() == Some(ErrorCode::PersonRoleAlreadyExists) => Ok(None),
-            Err(error) => Err(error),
+        let id = creation::create_role(&self.api, name).await?;
+        if let Some(id) = id {
+            catalog.roles.push((id, name.to_owned()));
         }
+        Ok(id)
     }
 
     /// A poster or banner of the serie from `url`, unless it has one and the import does not replace.
