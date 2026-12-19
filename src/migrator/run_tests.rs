@@ -328,6 +328,43 @@ fn a_migration_brings_over_what_the_server_lacks() {
 }
 
 #[test]
+fn series_are_updated_as_they_are_created() {
+    const SERIES: usize = 30;
+    let komga = Stub::start(|request| match request.path.as_str() {
+        "/api/v2/users/me" => ok(json!({})),
+        "/api/v1/series/list?page=0&size=500" => {
+            let series =
+                (0..SERIES).map(|id| json!({"id": format!("s{id}"), "libraryId": "l1", "name": format!("{id}")}));
+            ok(json!({"content": series.collect::<Vec<_>>(), "last": true}))
+        }
+        "/api/v1/books/list?page=0&size=500" => ok(json!({"content": [], "last": true})),
+        _ => (404, Vec::new()),
+    });
+    // How many series are created but not updated yet, at most.
+    let ahead = Arc::new(std::sync::Mutex::new((0_usize, 0_usize)));
+    let counted = ahead.clone();
+    let manax = manax(move |request| {
+        let mut ahead = counted.lock().unwrap();
+        if request.method == "POST" && request.path == "/api/series" {
+            ahead.0 += 1;
+            ahead.1 = ahead.1.max(ahead.0);
+        } else if request.method == "PUT" && request.path.starts_with("/api/series/") {
+            ahead.0 -= 1;
+        }
+        None
+    });
+
+    let (outcome, events) = migrate(&komga, &manax, plan(), false);
+
+    outcome.unwrap();
+    assert!(completed(&events).contains(&(Step::Series, SERIES)));
+    assert_eq!(manax.requests("POST", "/api/series").len(), SERIES);
+    let (pending, most) = *ahead.lock().unwrap();
+    assert_eq!(pending, 0);
+    assert!(most <= MAX_CONCURRENT_SERIE_UPDATES, "{most} series created ahead");
+}
+
+#[test]
 fn chapters_already_there_are_replaced_on_demand() {
     let manax = manax(|_| None);
     let plan = Plan {
