@@ -25,6 +25,7 @@ mod issues;
 mod komga;
 mod language;
 mod limits;
+mod local_settings;
 mod login_store;
 mod logs;
 mod manga_updates;
@@ -86,8 +87,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     // Ties the window to `manax-client.desktop` on Linux, for its name and icon.
     slint::set_xdg_app_id("manax-client")?;
-    theme::attach(&window);
     let app = app::App::new(&window);
+    theme::attach(&window, &app.local.appearance);
     app::wire(&app, &window);
     app::start(&app);
     watch_input(&app, &window);

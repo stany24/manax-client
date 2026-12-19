@@ -9,11 +9,12 @@ use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, Shar
 
 use crate::app::{App, bind};
 use crate::editable::{Area, EditableImage, SaveError, Tip};
+use crate::local_settings::Stored;
 use crate::navigation::Page;
 use crate::runtime::compute;
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::upload::UploadPage;
-use crate::upload_settings::{self, BrushShape, Button, Pencil, Shortcut, key_name};
+use crate::upload_settings::{BrushShape, Button, Pencil, Shortcut, UploadSettings, key_name};
 use crate::{EditorData, EditorEntry, UploadTab, chapters, manual, notices};
 
 const MIN_ZOOM: f32 = 0.02;
@@ -547,12 +548,9 @@ impl Editor {
     }
 
     /// Writes the pencil to the settings when it changed.
-    fn save_pencil(&self) {
-        let file = upload_settings::file();
-        let mut settings = upload_settings::load(&file);
-        if settings.pencil != self.pencil {
-            settings.pencil = self.pencil.clone();
-            upload_settings::save(&file, &settings);
+    fn save_pencil(&self, upload: &Stored<UploadSettings>) {
+        if upload.read(|settings| settings.pencil != self.pencil) {
+            upload.change(|settings| settings.pencil = self.pencil.clone());
         }
     }
 
@@ -701,7 +699,7 @@ pub fn open(app: &Rc<App>, page: &Rc<UploadPage>, images: Vec<PathBuf>) {
         pointer: None,
         shift: false,
         last_pixel: None,
-        pencil: upload_settings::load(&upload_settings::file()).pencil,
+        pencil: app.local.upload.read(|settings| settings.pencil.clone()),
         saved: HashSet::new(),
         saving: false,
         confirm_back: false,
@@ -795,8 +793,8 @@ fn leave(app: &Rc<App>, page: &Rc<UploadPage>) {
 }
 
 /// The previous and next images are walked with the shortcuts that change chapter.
-fn walk(shortcut: &Shortcut) -> Option<bool> {
-    let shortcuts = upload_settings::load(&upload_settings::file()).shortcuts;
+fn walk(app: &App, shortcut: &Shortcut) -> Option<bool> {
+    let shortcuts = app.local.upload.read(|settings| settings.shortcuts.clone());
     if *shortcut == shortcuts.previous_chapter {
         Some(false)
     } else if *shortcut == shortcuts.next_chapter {
@@ -890,7 +888,7 @@ fn attach_pointer(app: &Rc<App>, data: &EditorData) {
         let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
             let walked = (!matches!(button, Button::Left | Button::Middle))
-                .then(|| walk(&Shortcut::Button(button)))
+                .then(|| walk(&app, &Shortcut::Button(button)))
                 .flatten();
             match walked {
                 Some(forward) => step(&app, &page, forward),
@@ -907,7 +905,7 @@ fn attach_pointer(app: &Rc<App>, data: &EditorData) {
         if let Some(button) = button_of(button) {
             with(&app, &page, |editor| {
                 editor.release(button);
-                editor.save_pencil();
+                editor.save_pencil(&app.local.upload);
             });
         }
     }));
@@ -952,7 +950,7 @@ fn attach_tools(app: &Rc<App>, data: &EditorData) {
             } else {
                 BrushShape::Circle
             };
-            editor.save_pencil();
+            editor.save_pencil(&app.local.upload);
         })
     }));
     data.on_set_pencil_size(bind!(app, |app, size, height| {
@@ -960,7 +958,7 @@ fn attach_tools(app: &Rc<App>, data: &EditorData) {
         with(&app, &page, |editor| {
             editor.pencil.size = from_ui::<u32>(size.max(1)).min(MAX_PENCIL);
             editor.pencil.height = from_ui::<u32>(height.max(1)).min(MAX_PENCIL);
-            editor.save_pencil();
+            editor.save_pencil(&app.local.upload);
         })
     }));
     data.on_set_color_hex(bind!(app, |app, hex| {
@@ -968,7 +966,7 @@ fn attach_tools(app: &Rc<App>, data: &EditorData) {
         with(&app, &page, |editor| {
             if let Some(color) = parse_color(&hex) {
                 editor.pencil.color = color;
-                editor.save_pencil();
+                editor.save_pencil(&app.local.upload);
             }
         })
     }));
@@ -1030,7 +1028,7 @@ fn attach_keys(app: &Rc<App>, data: &EditorData) {
             (true, "S") if shift => data.invoke_save_all(),
             (true, "S") => data.invoke_save(),
             (false, "Enter") if data.get_crop_tool() => with(&app, &page, Editor::commit_crop),
-            (false, _) => match walk(&Shortcut::Key(key)) {
+            (false, _) => match walk(&app, &Shortcut::Key(key)) {
                 Some(forward) => step(&app, &page, forward),
                 None => return false,
             },

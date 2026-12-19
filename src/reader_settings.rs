@@ -1,12 +1,9 @@
 //! How the reader lays the pages out, chosen in it and kept on this client only, in `reader.json` in the data folder.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use manax_library::dto::chapter::PageSizeDto;
 use serde::{Deserialize, Serialize};
-
-use crate::storage;
 
 /// Heights over widths of the pages of a printed book, which auto reads right to left.
 const BOOK_RATIOS: std::ops::RangeInclusive<f64> = 1.3..=1.7;
@@ -163,41 +160,6 @@ impl ReaderSettings {
     }
 }
 
-pub fn file() -> PathBuf {
-    storage::data_folder().join("reader.json")
-}
-
-/// The defaults when nothing was saved, or the file cannot be read.
-pub fn load(file: &Path) -> ReaderSettings {
-    let text = match std::fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(%error, "could not read the reader settings");
-            }
-            return ReaderSettings::default();
-        }
-    };
-    serde_json::from_str(&text)
-        .inspect_err(|error| tracing::warn!(%error, "could not read the reader settings"))
-        .unwrap_or_default()
-}
-
-/// Written then renamed, so a crash does not leave half a file.
-pub fn save(file: &Path, settings: &ReaderSettings) {
-    let write = || -> std::io::Result<()> {
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let partial = file.with_extension("json.part");
-        std::fs::write(&partial, serde_json::to_string_pretty(settings)?)?;
-        std::fs::rename(partial, file)
-    };
-    if let Err(error) = write() {
-        tracing::warn!(%error, "could not save the reader settings");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,17 +205,13 @@ mod tests {
 
     #[test]
     fn a_serie_overrides_the_default_on_its_server_alone() {
-        let folder = storage::TestFolder::new();
-        let file = folder.path().join("reader.json");
-        assert_eq!(load(&file).mode_of("a", 1), ReadingMode::Auto);
+        assert_eq!(ReaderSettings::default().mode_of("a", 1), ReadingMode::Auto);
 
         let mut settings = ReaderSettings {
             default_mode: ReadingMode::LongStrip,
             ..ReaderSettings::default()
         };
         settings.set_serie_mode("a", 1, Some(ReadingMode::PagedVertical));
-        save(&file, &settings);
-        let mut settings = load(&file);
         assert_eq!(settings.mode_of("a", 1), ReadingMode::PagedVertical);
         assert_eq!(settings.mode_of("b", 1), ReadingMode::LongStrip);
         assert_eq!(settings.mode_of("a", 2), ReadingMode::LongStrip);
@@ -264,17 +222,13 @@ mod tests {
 
     #[test]
     fn pages_fit_the_screen_until_chosen() {
-        let folder = storage::TestFolder::new();
-        let file = folder.path().join("reader.json");
-        assert_eq!(load(&file).fit_of("a", 1), PageFit::Screen);
+        assert_eq!(ReaderSettings::default().fit_of("a", 1), PageFit::Screen);
 
         let mut settings = ReaderSettings {
             default_fit: PageFit::Width,
             ..ReaderSettings::default()
         };
         settings.set_serie_fit("a", 1, Some(PageFit::Height));
-        save(&file, &settings);
-        let mut settings = load(&file);
         assert_eq!(settings.fit_of("a", 1), PageFit::Height);
         assert_eq!(settings.fit_of("b", 1), PageFit::Width);
 
@@ -284,17 +238,13 @@ mod tests {
 
     #[test]
     fn double_page_is_off_until_chosen() {
-        let folder = storage::TestFolder::new();
-        let file = folder.path().join("reader.json");
-        assert!(!load(&file).double_of("a", 1));
+        assert!(!ReaderSettings::default().double_of("a", 1));
 
         let mut settings = ReaderSettings {
             default_double: true,
             ..ReaderSettings::default()
         };
         settings.set_serie_double("a", 1, Some(false));
-        save(&file, &settings);
-        let mut settings = load(&file);
         assert!(!settings.double_of("a", 1));
         assert!(settings.double_of("b", 1));
 

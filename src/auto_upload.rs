@@ -22,7 +22,7 @@ use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
 use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
-use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split, upload_settings};
+use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split};
 
 /// One run at a time, whatever the page: two would upload the same chapters.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -166,7 +166,7 @@ fn unexpected(error: io::Error) -> UploadError {
 }
 
 async fn run(app: &Rc<App>, page: &Rc<UploadPage>, api: Arc<ManaxApi>) -> Result<(), UploadError> {
-    let processing = upload_settings::load(&upload_settings::file()).processing_folder;
+    let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
     // A relative path would be wherever the client was started from.
     if !processing.is_absolute() || !processing.is_dir() {
         return Err(error_of("ProcessingFolder", String::new(), String::new()));

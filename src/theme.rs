@@ -3,13 +3,12 @@
 //! accent, so that every text drawn with it stays readable (WCAG contrast of 4.5), and handed to the `Theme` global.
 //! The std widgets left (scroll views, lists) take their colours from `Palette`, whose scheme is kept in step.
 
-use std::path::{Path, PathBuf};
-
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::editor::parse_color;
-use crate::{AppWindow, CardMetrics, Theme, ThemeColors, ThemeMode, storage};
+use crate::local_settings::Stored;
+use crate::{AppWindow, CardMetrics, Theme, ThemeColors, ThemeMode};
 
 /// The least contrast between a text and what is behind it (WCAG AA, normal text).
 const READABLE: f64 = 4.5;
@@ -278,9 +277,8 @@ fn set_accent(theme: &Theme, accent: [u8; 3]) {
 
 /// Applies the saved appearance, and saves the mode, the accent and the serie preview choices each time the user makes
 /// one.
-pub fn attach(window: &AppWindow) {
-    let file = file();
-    apply(window, &load(&file));
+pub fn attach(window: &AppWindow, appearance: &Stored<Appearance>) {
+    apply(window, &appearance.get());
     let theme = window.global::<Theme>();
     let accents: Vec<slint::Color> = ACCENTS
         .iter()
@@ -288,131 +286,58 @@ pub fn attach(window: &AppWindow) {
         .collect();
     theme.set_accents(ModelRc::new(VecModel::from(accents)));
 
-    let (weak, accent_file) = (window.as_weak(), file.clone());
+    let (weak, stored) = (window.as_weak(), appearance.clone());
     theme.on_accent_chosen(move |color, keep| {
         let Some(window) = weak.upgrade() else { return };
         let accent = [color.red(), color.green(), color.blue()];
         set_accent(&window.global::<Theme>(), accent);
         if keep {
-            save_accent(&accent_file, accent);
+            stored.change(|appearance| appearance.accent = accent);
         }
     });
-    let (weak, accent_file) = (window.as_weak(), file.clone());
+    let (weak, stored) = (window.as_weak(), appearance.clone());
     theme.on_accent_typed(move |hex| {
         let Some(window) = weak.upgrade() else { return };
         // What is not a colour leaves the accent as it is.
         if let Some(accent) = parse_color(&hex) {
             set_accent(&window.global::<Theme>(), accent);
-            save_accent(&accent_file, accent);
+            stored.change(|appearance| appearance.accent = accent);
         }
     });
-    let (weak, width_file) = (window.as_weak(), file.clone());
+    let (weak, stored) = (window.as_weak(), appearance.clone());
     window.global::<CardMetrics>().on_width_chosen(move |width| {
         let Some(window) = weak.upgrade() else { return };
         let width =
             u16::try_from(width.clamp(PREVIEW_WIDTHS.0.into(), PREVIEW_WIDTHS.1.into())).unwrap_or(PREVIEW_WIDTHS.1);
         set_preview_width(&window, width);
-        save_preview_width(&width_file, width);
+        stored.change(|appearance| appearance.preview_width = width);
     });
-    let (weak, display_file) = (window.as_weak(), file.clone());
+    let (weak, stored) = (window.as_weak(), appearance.clone());
     window.global::<CardMetrics>().on_display_chosen(move || {
         let Some(window) = weak.upgrade() else { return };
         let cards = window.global::<CardMetrics>();
         let lines = clamp_title_lines(cards.get_title_lines());
         cards.set_title_lines(lines.into());
-        save_preview_display(
-            &display_file,
-            cards.get_show_chapter_count(),
-            cards.get_title_over_cover(),
-            lines,
-        );
+        stored.change(|appearance| {
+            appearance.preview_chapter_count = cards.get_show_chapter_count();
+            appearance.preview_title_over_cover = cards.get_title_over_cover();
+            appearance.preview_title_lines = lines;
+        });
     });
+    let stored = appearance.clone();
     theme.on_mode_chosen(move |mode| {
         let mode = match mode {
             ThemeMode::System => Mode::System,
             ThemeMode::Dark => Mode::Dark,
             ThemeMode::Light => Mode::Light,
         };
-        save_mode(&file, mode);
+        stored.change(|appearance| appearance.mode = mode);
     });
-}
-
-fn save_mode(file: &Path, mode: Mode) {
-    save(file, &Appearance { mode, ..load(file) });
-}
-
-fn save_accent(file: &Path, accent: [u8; 3]) {
-    save(file, &Appearance { accent, ..load(file) });
-}
-
-fn save_preview_width(file: &Path, preview_width: u16) {
-    save(
-        file,
-        &Appearance {
-            preview_width,
-            ..load(file)
-        },
-    );
-}
-
-fn save_preview_display(
-    file: &Path,
-    preview_chapter_count: bool,
-    preview_title_over_cover: bool,
-    preview_title_lines: u8,
-) {
-    save(
-        file,
-        &Appearance {
-            preview_chapter_count,
-            preview_title_over_cover,
-            preview_title_lines,
-            ..load(file)
-        },
-    );
-}
-
-pub fn file() -> PathBuf {
-    storage::data_folder().join("appearance.json")
-}
-
-/// The defaults when nothing was saved, or the file cannot be read.
-pub fn load(file: &Path) -> Appearance {
-    let text = match std::fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(%error, "could not read the appearance");
-            }
-            return Appearance::default();
-        }
-    };
-    serde_json::from_str(&text)
-        .inspect_err(|error| tracing::warn!(%error, "could not read the appearance"))
-        .unwrap_or_default()
-}
-
-/// Written then renamed, so a crash does not leave half a file.
-pub fn save(file: &Path, appearance: &Appearance) {
-    let write = || -> std::io::Result<()> {
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let partial = file.with_extension("json.part");
-        std::fs::write(&partial, serde_json::to_string_pretty(appearance)?)?;
-        std::fs::rename(partial, file)
-    };
-    if let Err(error) = write() {
-        tracing::warn!(%error, "could not save the appearance");
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ACCENTS, Appearance, Base, DARK, LIGHT, Mode, READABLE, Rgb, accent_colors, load, save, save_accent, save_mode,
-    };
-    use crate::storage::TestFolder;
+    use super::{ACCENTS, Appearance, Base, DARK, LIGHT, Mode, READABLE, Rgb, accent_colors};
 
     /// The presets, then hues all around at three lightnesses: pale, vivid and dark.
     fn accents() -> Vec<Rgb> {
@@ -499,10 +424,10 @@ mod tests {
     }
 
     #[test]
-    fn saved_appearance_loads_back_and_missing_fields_are_the_defaults() {
-        let folder = TestFolder::new();
-        let file = folder.path().join("data/appearance.json");
-        assert_eq!(load(&file), Appearance::default());
+    fn missing_fields_are_the_defaults() {
+        let appearance: Appearance = serde_json::from_str(r#"{"mode": "Dark"}"#).unwrap();
+        assert_eq!(appearance.mode, Mode::Dark);
+        assert_eq!(appearance.accent, ACCENTS[0]);
 
         let appearance = Appearance {
             mode: Mode::Light,
@@ -512,59 +437,7 @@ mod tests {
             preview_title_over_cover: true,
             preview_title_lines: 3,
         };
-        save(&file, &appearance);
-        assert_eq!(load(&file), appearance);
-
-        std::fs::write(&file, r#"{"mode": "Dark"}"#).unwrap();
-        assert_eq!(load(&file).mode, Mode::Dark);
-        assert_eq!(load(&file).accent, ACCENTS[0]);
-    }
-
-    #[test]
-    fn saving_the_accent_keeps_the_mode() {
-        let folder = TestFolder::new();
-        let file = folder.path().join("appearance.json");
-        let appearance = Appearance {
-            mode: Mode::Light,
-            accent: [1, 2, 3],
-            preview_width: 200,
-            preview_chapter_count: false,
-            preview_title_over_cover: true,
-            preview_title_lines: 3,
-        };
-        save(&file, &appearance);
-
-        save_accent(&file, [4, 5, 6]);
-        assert_eq!(
-            load(&file),
-            Appearance {
-                accent: [4, 5, 6],
-                ..appearance
-            }
-        );
-    }
-
-    #[test]
-    fn saving_the_mode_keeps_the_accent() {
-        let folder = TestFolder::new();
-        let file = folder.path().join("appearance.json");
-        let appearance = Appearance {
-            mode: Mode::System,
-            accent: [1, 2, 3],
-            preview_width: 200,
-            preview_chapter_count: false,
-            preview_title_over_cover: true,
-            preview_title_lines: 3,
-        };
-        save(&file, &appearance);
-
-        save_mode(&file, Mode::Light);
-        assert_eq!(
-            load(&file),
-            Appearance {
-                mode: Mode::Light,
-                ..appearance
-            }
-        );
+        let text = serde_json::to_string(&appearance).unwrap();
+        assert_eq!(serde_json::from_str::<Appearance>(&text).unwrap(), appearance);
     }
 }

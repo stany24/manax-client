@@ -1,10 +1,8 @@
 //! The settings of the upload pipeline, `upload.json` in the data folder.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-
-use crate::storage;
 
 /// How the manual cleanup page picks its starting zoom.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,45 +189,9 @@ impl Default for UploadSettings {
     }
 }
 
-pub fn file() -> PathBuf {
-    storage::data_folder().join("upload.json")
-}
-
-/// The defaults when nothing was saved, or the file cannot be read.
-pub fn load(file: &Path) -> UploadSettings {
-    let text = match std::fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(error) => {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(%error, "could not read the upload settings");
-            }
-            return UploadSettings::default();
-        }
-    };
-    serde_json::from_str(&text)
-        .inspect_err(|error| tracing::warn!(%error, "could not read the upload settings"))
-        .unwrap_or_default()
-}
-
-/// Written then renamed, so a crash does not leave half a file.
-pub fn save(file: &Path, settings: &UploadSettings) {
-    let write = || -> std::io::Result<()> {
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let partial = file.with_extension("json.part");
-        std::fs::write(&partial, serde_json::to_string_pretty(settings)?)?;
-        std::fs::rename(partial, file)
-    };
-    if let Err(error) = write() {
-        tracing::warn!(%error, "could not save the upload settings");
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{UploadSettings, ZoomMode, key_name, load, save};
-    use crate::storage::TestFolder;
+    use super::{UploadSettings, ZoomMode, key_name};
 
     #[test]
     fn keys_are_named_and_modifiers_are_not() {
@@ -241,10 +203,10 @@ mod tests {
     }
 
     #[test]
-    fn saved_settings_load_back_and_missing_ones_are_the_defaults() {
-        let folder = TestFolder::new();
-        let file = folder.path().join("data/upload.json");
-        assert_eq!(load(&file), UploadSettings::default());
+    fn missing_fields_are_the_defaults() {
+        let settings: UploadSettings = serde_json::from_str(r#"{"scrollStep": 10}"#).unwrap();
+        assert_eq!(settings.scroll_step, 10);
+        assert_eq!(settings.small_image_height, 150);
 
         let settings = UploadSettings {
             processing_folder: "/processing".into(),
@@ -252,11 +214,7 @@ mod tests {
             zoom_mode: ZoomMode::Width,
             ..Default::default()
         };
-        save(&file, &settings);
-        assert_eq!(load(&file), settings);
-
-        std::fs::write(&file, r#"{"scrollStep": 10}"#).unwrap();
-        assert_eq!(load(&file).scroll_step, 10);
-        assert_eq!(load(&file).small_image_height, 150);
+        let text = serde_json::to_string(&settings).unwrap();
+        assert_eq!(serde_json::from_str::<UploadSettings>(&text).unwrap(), settings);
     }
 }

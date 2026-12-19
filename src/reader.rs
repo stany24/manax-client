@@ -869,21 +869,19 @@ fn shift_pairing(app: &Rc<App>, page: &Rc<ReaderPage>) {
 /// The mode, double page and fit chosen for the serie on the server signed in to.
 fn chosen_layout(app: &App, serie_id: i64) -> (ReadingMode, bool, PageFit) {
     let server = app.api().map(|api| api.authority()).unwrap_or_default();
-    let settings = reader_settings::load(&reader_settings::file());
-    (
-        settings.mode_of(&server, serie_id),
-        settings.double_of(&server, serie_id),
-        settings.fit_of(&server, serie_id),
-    )
+    app.local.reader.read(|settings| {
+        (
+            settings.mode_of(&server, serie_id),
+            settings.double_of(&server, serie_id),
+            settings.fit_of(&server, serie_id),
+        )
+    })
 }
 
 /// Saves a choice of mode and shows the chapter in it.
 fn pick_mode(app: &Rc<App>, page: &Rc<ReaderPage>, pick: impl FnOnce(&mut reader_settings::ReaderSettings, &str)) {
     let Some(api) = app.api() else { return };
-    let file = reader_settings::file();
-    let mut settings = reader_settings::load(&file);
-    pick(&mut settings, &api.authority());
-    reader_settings::save(&file, &settings);
+    app.local.reader.change(|settings| pick(settings, &api.authority()));
     show_modes(app, page.serie_id);
     apply_mode(app, page);
 }
@@ -891,7 +889,7 @@ fn pick_mode(app: &Rc<App>, page: &Rc<ReaderPage>, pick: impl FnOnce(&mut reader
 /// Sets the pickers to what is saved.
 fn show_modes(app: &App, serie_id: i64) {
     let Some(api) = app.api() else { return };
-    let settings = reader_settings::load(&reader_settings::file());
+    let settings = app.local.reader.get();
     let serie = settings
         .serie_mode(&api.authority(), serie_id)
         .map_or(0, |mode| mode.index() + 1);

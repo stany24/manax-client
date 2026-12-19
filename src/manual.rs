@@ -16,7 +16,7 @@ use crate::navigation::Page;
 use crate::runtime::{compute, page_permits};
 use crate::ui_int::{to_ui, ui_index};
 use crate::upload::UploadPage;
-use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
+use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures, storage};
 
 const MAX_COLUMNS: u32 = 20;
@@ -93,13 +93,13 @@ pub struct ManualState {
 }
 
 impl ManualState {
-    pub fn new() -> Self {
+    /// With the number of columns the settings ask for.
+    pub fn new(zoom_columns: u32) -> Self {
         let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let trash =
             storage::data_folder()
                 .join("manual-trash")
                 .join(format!("{}-{}", std::process::id(), since.as_nanos()));
-        let settings = upload_settings::load(&upload_settings::file());
         Self {
             series: RefCell::default(),
             serie_rows: Rc::default(),
@@ -109,7 +109,7 @@ impl ManualState {
             to_edit: RefCell::default(),
             to_edit_rows: Rc::default(),
             edits: Arc::new(Mutex::new(chapters::Edits::new(trash))),
-            columns: Cell::new(settings.zoom_columns.clamp(1, MAX_COLUMNS)),
+            columns: Cell::new(zoom_columns.clamp(1, MAX_COLUMNS)),
             zoomed_by_user: Cell::new(false),
             view: Cell::default(),
             scroll: Cell::new(0.0),
@@ -149,7 +149,7 @@ pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     let state = &page.manual;
     let window = app.window();
     let data = window.global::<ManualData>();
-    let settings = upload_settings::load(&upload_settings::file());
+    let settings = app.local.upload.get();
     data.set_series(ModelRc::from(state.serie_rows.clone()));
     data.set_images(ModelRc::from(state.rows.clone()));
     data.set_to_edit(ModelRc::from(state.to_edit_rows.clone()));
@@ -179,7 +179,7 @@ pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
 /// Reads the processing folder again, keeping the chapter shown if it is still there.
 fn reload(app: &Rc<App>, page: &Rc<UploadPage>) {
     let state = &page.manual;
-    let processing = upload_settings::load(&upload_settings::file()).processing_folder;
+    let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
     let series = chapters::series(&processing).unwrap_or_else(|error| {
         tracing::warn!(%error, "could not read the processing folder");
         notices::show(app, "CleanupFolderMissing");
@@ -621,7 +621,7 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
         let widened = state.view.get().0 != width;
         state.view.set((width, height));
         if widened {
-            let settings = upload_settings::load(&upload_settings::file());
+            let settings = app.local.upload.get();
             if !state.zoomed_by_user.get() && settings.zoom_mode == ZoomMode::Width {
                 state.columns.set(columns_for(width, settings.zoom_image_width));
             }
@@ -658,7 +658,7 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
     data.on_pressed(bind!(app, |app, index, button| {
         let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
-            let settings = upload_settings::load(&upload_settings::file());
+            let settings = app.local.upload.get();
             let image = ui_index(index);
             if let Some(command) = command_of(&settings, &Shortcut::Button(button), image.is_some()) {
                 run(&app, &page, command, image);
@@ -714,7 +714,7 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
             }
             return undoing;
         }
-        let settings = upload_settings::load(&upload_settings::file());
+        let settings = app.local.upload.get();
         let image = page.manual.hovered.get();
         let command = command_of(&settings, &Shortcut::Key(key), image.is_some());
         if let Some(command) = command {

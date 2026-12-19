@@ -14,6 +14,7 @@ use crate::browse::BrowsePage;
 use crate::folders;
 use crate::history::History;
 use crate::limits;
+use crate::local_settings::LocalSettings;
 use crate::login_store::{self, LoginValues};
 use crate::migration;
 use crate::navigation::Page;
@@ -60,6 +61,8 @@ pub struct App {
     pub(crate) backup: backup::Watch,
     /// The server limits form, the owner's.
     pub(crate) limits: Rc<LoadedForm<ServerLimitsDto>>,
+    /// The settings files of the data folder, read once.
+    pub(crate) local: LocalSettings,
 }
 
 impl App {
@@ -78,6 +81,7 @@ impl App {
             sources: Default::default(),
             backup: Default::default(),
             limits: Default::default(),
+            local: LocalSettings::open(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -202,9 +206,10 @@ pub fn wire(app: &Rc<App>, window: &AppWindow) {
 
 /// Fills the sign-in screen with what was remembered, and resumes the remembered session.
 pub fn start(app: &Rc<App>) {
-    let Some(values) = login_store::load(&login_store::login_file()) else {
+    let values = app.local.login.get();
+    if values.is_empty() {
         return;
-    };
+    }
     let window = app.window();
     if !values.address.is_empty() {
         window.set_address(values.address.as_str().into());
@@ -243,7 +248,7 @@ pub fn start(app: &Rc<App>) {
             Err(error) => {
                 if error.is_authentication_lost() {
                     // Resuming it on the next start would fail too.
-                    login_store::forget_session(&login_store::login_file(), Some(&values.refresh_token));
+                    login_store::forget_session(&app.local.login, Some(&values.refresh_token));
                     connect(&app, SESSION_EXPIRED);
                 } else {
                     // Kept: the server may be back on the next start.
@@ -258,7 +263,7 @@ pub fn start(app: &Rc<App>) {
 fn sign_out(app: &Rc<App>, everywhere: bool) {
     let Some(api) = app.end_session("") else { return };
     tracing::info!(everywhere, "signing out");
-    login_store::forget_session(&login_store::login_file(), None);
+    login_store::forget_session(&app.local.login, None);
     App::spawn(async move {
         // A failure is logged by `ManaxApi`; the tokens are forgotten anyway.
         let _ = background(async move {
@@ -278,16 +283,15 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, re
         Some(token) if remember => token,
         _ => String::new(),
     };
-    login_store::save(
-        &login_store::login_file(),
-        &LoginValues {
+    app.local.login.change(|values| {
+        *values = LoginValues {
             address: address.to_owned(),
             username: user.username.clone(),
             refresh_token,
-        },
-    );
+        }
+    });
     if remember {
-        remember_session(&api);
+        remember_session(app, &api);
     }
     *app.api.borrow_mut() = Some(api.clone());
     *app.user.borrow_mut() = Some(user);
@@ -304,29 +308,21 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, re
 
 /// Saves each refresh token the server hands out, which replaces the remembered one, and forgets the remembered
 /// session once this one is over. Stops when the session is dropped.
-fn remember_session(api: &ManaxApi) {
+fn remember_session(app: &App, api: &ManaxApi) {
+    let login = app.local.login.clone();
     let mut changes = api.refresh_token_changes();
     let mut saved = changes.borrow_and_update().clone();
     App::spawn(async move {
         while changes.changed().await.is_ok() {
             let token = changes.borrow_and_update().clone();
-            let file = login_store::login_file();
             match token {
                 Some(token) => {
-                    if let Some(values) = login_store::load(&file) {
-                        login_store::save(
-                            &file,
-                            &LoginValues {
-                                refresh_token: token.clone(),
-                                ..values
-                            },
-                        );
-                    }
+                    login.change(|values| values.refresh_token.clone_from(&token));
                     saved = Some(token);
                 }
                 None => {
                     if let Some(saved) = &saved {
-                        login_store::forget_session(&file, Some(saved));
+                        login_store::forget_session(&login, Some(saved));
                     }
                     return;
                 }
