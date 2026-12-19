@@ -6,19 +6,18 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::source::{SourceDefinition, SourcePluginDto};
 use manax_library::dto::user::UserRole;
 use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use tokio::sync::{mpsc, oneshot};
 
 use crate::app::{App, bind};
-use crate::runtime::{background, detach};
+use crate::import_run::{ImportRun, Update};
+use crate::runtime::background;
 use crate::source_engine::Engine;
-use crate::source_import::{Answer, Event, Failure, Fields, Importer, Matching, Outcome, Overwrite, Plan, Question};
+use crate::source_import::{Answer, Event, Failure, Fields, Matching, Outcome, Overwrite, Plan, Question, SourceJob};
 use crate::store::Change;
 use crate::ui_int::to_ui;
 use crate::{
@@ -33,6 +32,7 @@ const MAX_FILE: usize = 1 << 20;
 
 #[derive(Default)]
 pub struct Sources {
+    run: ImportRun<SourceJob>,
     state: RefCell<State>,
 }
 
@@ -48,11 +48,6 @@ struct State {
     library_ids: Vec<i64>,
     categories: Vec<UserCategoryDto>,
     picked: HashSet<i64>,
-    running: bool,
-    /// Counts the runs: what comes back from an older one is dropped.
-    generation: u64,
-    cancelled: Arc<AtomicBool>,
-    reply: Option<oneshot::Sender<Answer>>,
     plugin_rows: Rc<VecModel<SourcePluginRow>>,
     serie_rows: Rc<VecModel<SourceSerieRow>>,
     candidate_rows: Rc<VecModel<SourceCandidateRow>>,
@@ -170,11 +165,9 @@ pub fn changed(app: &Rc<App>, change: &Change) {
 
 /// Stops a running import and forgets what was loaded: the session is over.
 pub fn reset(app: &Rc<App>) {
+    app.sources.run.reset();
     let mut state = app.sources.state.borrow_mut();
-    state.cancelled.store(true, Ordering::Relaxed);
-    state.generation += 1;
     *state = State {
-        generation: state.generation,
         plugin_rows: state.plugin_rows.clone(),
         serie_rows: state.serie_rows.clone(),
         candidate_rows: state.candidate_rows.clone(),
@@ -533,7 +526,7 @@ fn start(app: &Rc<App>) {
     let Some(api) = app.api() else { return };
     let window = app.window();
     let data = window.global::<SourcesData>();
-    if app.sources.state.borrow().running {
+    if app.sources.run.running() {
         return;
     }
     let Some(plugin) = selected_plugin(app, &data) else {
@@ -599,48 +592,29 @@ fn start(app: &Rc<App>) {
     data.set_not_found(0);
     data.set_skipped(0);
     data.set_failed(0);
-    let (events, mut received) = mpsc::unbounded_channel();
-    let generation = {
-        let mut state = app.sources.state.borrow_mut();
-        state.running = true;
-        state.cancelled = Arc::new(AtomicBool::new(false));
-        state.result_rows.set_vec(Vec::new());
-        state.generation += 1;
-        state.generation
-    };
-    let importer = Importer::new(api, plan, events.clone(), app.sources.state.borrow().cancelled.clone());
+    app.sources.state.borrow().result_rows.set_vec(Vec::new());
     tracing::info!("starting an import from source plugin {}", plugin.id);
-    detach(async move {
-        let result = importer.run().await;
-        let _ = events.send(Event::Finished(result));
-    });
-    let app = app.clone();
-    App::spawn(async move {
-        while let Some(event) = received.recv().await {
-            if app.sources.state.borrow().generation != generation {
-                return;
-            }
-            handle(&app, event);
-        }
-    });
+    let handler = app.clone();
+    let Ok(pump) = app
+        .sources
+        .run
+        .start(SourceJob { api, plan }, move |update| handle(&handler, update))
+    else {
+        return;
+    };
+    App::spawn(pump);
 }
 
 fn cancel(app: &Rc<App>) {
-    let mut state = app.sources.state.borrow_mut();
-    state.cancelled.store(true, Ordering::Relaxed);
     // A question waiting is dropped: the import stops.
-    state.reply = None;
-    drop(state);
+    app.sources.run.cancel();
     app.window().global::<SourcesData>().set_asking(false);
 }
 
 fn answer(app: &Rc<App>, answer: Answer) {
-    let Some(reply) = app.sources.state.borrow_mut().reply.take() else {
-        return;
-    };
-    app.window().global::<SourcesData>().set_asking(false);
-    // The import may have stopped meanwhile.
-    let _ = reply.send(answer);
+    if app.sources.run.answer(answer) {
+        app.window().global::<SourcesData>().set_asking(false);
+    }
 }
 
 fn ask(app: &Rc<App>, question: Question) {
@@ -668,20 +642,40 @@ fn ask(app: &Rc<App>, question: Question) {
     data.set_question_query(question.query.as_str().into());
     data.set_question_error(question.error.unwrap_or_default().into());
     data.set_asking(true);
-    let mut state = app.sources.state.borrow_mut();
-    state.candidate_rows.set_vec(rows);
-    state.reply = Some(question.reply);
+    app.sources.state.borrow().candidate_rows.set_vec(rows);
 }
 
-fn handle(app: &Rc<App>, event: Event) {
+fn handle(app: &Rc<App>, update: Update<SourceJob>) {
     let window = app.window();
     let data = window.global::<SourcesData>();
+    match update {
+        Update::Question(question) => ask(app, question),
+        Update::Event(event) => handle_event(app, &data, event),
+        Update::Finished(result) => {
+            data.set_running(false);
+            data.set_asking(false);
+            match result {
+                Ok(()) => {
+                    tracing::info!("the import finished");
+                    notices::show(app, "SourceImportFinished");
+                }
+                Err(Failure::Cancelled) => tracing::info!("the import was cancelled"),
+                Err(Failure::Load(key)) => {
+                    tracing::warn!("the import could not start: {key}");
+                    data.set_run_status(key.into());
+                    notices::show(app, "SourceImportFailed");
+                }
+            }
+        }
+    }
+}
+
+fn handle_event(app: &Rc<App>, data: &SourcesData, event: Event) {
     match event {
         Event::Progress { done, total } => {
             data.set_done(int(done));
             data.set_total(int(total));
         }
-        Event::Ask(question) => ask(app, question),
         Event::Serie { title, outcome } => {
             let row = |outcome: &str, error: &str| SourceResultRow {
                 title: title.as_str().into(),
@@ -713,27 +707,6 @@ fn handle(app: &Rc<App>, event: Event) {
             data.set_done(data.get_done() + 1);
             if let Some(row) = shown {
                 app.sources.state.borrow().result_rows.push(row);
-            }
-        }
-        Event::Finished(result) => {
-            {
-                let mut state = app.sources.state.borrow_mut();
-                state.running = false;
-                state.reply = None;
-            }
-            data.set_running(false);
-            data.set_asking(false);
-            match result {
-                Ok(()) => {
-                    tracing::info!("the import finished");
-                    notices::show(app, "SourceImportFinished");
-                }
-                Err(Failure::Cancelled) => tracing::info!("the import was cancelled"),
-                Err(Failure::Load(key)) => {
-                    tracing::warn!("the import could not start: {key}");
-                    data.set_run_status(key.into());
-                    notices::show(app, "SourceImportFailed");
-                }
             }
         }
     }
