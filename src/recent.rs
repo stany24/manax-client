@@ -19,8 +19,7 @@ use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
-use crate::navigation::Page;
-use crate::reader::ReaderPage;
+use crate::open_chapter::OpenChapter;
 use crate::runtime::background;
 use crate::serie_page::tag_chips;
 use crate::store::Change;
@@ -37,6 +36,7 @@ const POSTER_WIDTH: f32 = 200.0;
 #[derive(Default)]
 pub struct Recent {
     state: RefCell<RecentState>,
+    open: Rc<OpenChapter>,
 }
 
 #[derive(Default)]
@@ -54,14 +54,15 @@ struct RecentState {
     /// The width the posters are decoded at, in logical pixels.
     poster_width: f32,
     timer: Rc<Timer>,
-    /// The serie and chapter to open once the chapters of the serie are loaded.
-    opening: Option<(i64, i64)>,
 }
 
 impl Recent {
     /// Follows the store as long as it lives.
     pub fn new(app: &Rc<App>) -> Rc<Self> {
-        let recent = Rc::new(Self::default());
+        let recent = Rc::new(Self {
+            open: OpenChapter::new(app),
+            ..Self::default()
+        });
         app.store().subscribe(&recent, changed);
         recent
     }
@@ -87,10 +88,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option
                 .find(|item| item.chapter.id == i64::from(chapter_id))
                 .map(|item| (item.chapter.serie_id, item.chapter.id));
             if let Some((serie_id, chapter_id)) = item {
-                recent.state.borrow_mut().opening = Some((serie_id, chapter_id));
-                app.store().ensure_reads(&app, serie_id);
-                app.store().ensure_chapters(&app, serie_id);
-                open_pending(&app, &recent);
+                recent.open.ask(&app, serie_id, chapter_id);
             }
         }));
 }
@@ -110,33 +108,13 @@ pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {
 }
 
 pub fn closed(recent: &Rc<Recent>) {
+    recent.open.cancel();
     let mut state = recent.state.borrow_mut();
     state.shown = false;
     state.version += 1;
-    state.opening = None;
     state.timer.stop();
     // Loads in flight are dropped with their entry.
     state.pictures.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
-}
-
-/// Opens the reader on the chapter asked for, once the serie's chapters are there.
-fn open_pending(app: &Rc<App>, recent: &Rc<Recent>) {
-    let Some((serie_id, chapter_id)) = recent.state.borrow().opening else {
-        return;
-    };
-    let Some(chapters) = app.store().chapters(serie_id) else {
-        return;
-    };
-    recent.state.borrow_mut().opening = None;
-    let Some(index) = chapters.iter().position(|chapter| chapter.id == chapter_id) else {
-        return;
-    };
-    let title = app
-        .store()
-        .serie(serie_id)
-        .map(|serie| serie.title.clone())
-        .unwrap_or_default();
-    app.open_page(Page::Reader(ReaderPage::new(app, title, chapters, index)));
 }
 
 /// Asks for the series in progress again.
@@ -412,14 +390,7 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
         // A new chapter, or a new page count, can finish a serie or open it again.
         Change::Chapters(_) => {
             refresh_later(app, recent);
-            open_pending(app, recent);
             render(app, recent);
-        }
-        Change::ChaptersFailed(serie_id, _) => {
-            let mut state = recent.state.borrow_mut();
-            if state.opening.is_some_and(|(serie, _)| serie == *serie_id) {
-                state.opening = None;
-            }
         }
         Change::Resync => {
             if recent.state.borrow().shown {
