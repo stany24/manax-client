@@ -6,6 +6,7 @@ import { CardMetrics, Section, Sections } from "types.slint";
 import { Columns, InkButton, InkCard, InkCheckBox, InkError, InkField, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { SerieCardView } from "series.slint";
+import { LanguagePicker } from "widgets.slint";
 import { PasswordChecklist, PasswordChecks } from "password.slint";
 
 /// The password form of the signed-in user.
@@ -120,6 +121,11 @@ export component SettingsView inherits Rectangle {
                         height: self.preferred-height;
                         spacing: Theme.spacing-large;
                         alignment: start;
+
+                        if root.tab == SettingsTab.appearance: InkCard {
+                            title: @tr("Language");
+                            LanguagePicker { }
+                        }
 
                         if root.tab == SettingsTab.appearance: InkCard {
                             title: @tr("Accent color");

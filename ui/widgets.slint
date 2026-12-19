@@ -1,4 +1,6 @@
+import { InkComboBox } from "ink.slint";
 import { PersonData } from "person-data.slint";
+import { Languages } from "texts.slint";
 import { Theme } from "theme.slint";
 import { PersonChip } from "types.slint";
 
@@ -27,6 +29,21 @@ export component Poster inherits Rectangle {
         height: parent.height;
         source: root.source;
         image-fit: cover;
+    }
+}
+
+/// The language of the texts, on the sign-in screen and the UI settings page.
+export component LanguagePicker inherits InkComboBox {
+    // Picking breaks the binding of `current-index`: the language is followed by hand, as the other picker changes it.
+    property <int> source: Languages.current-index;
+    label: @tr("Language");
+    model: Languages.names;
+    current-index: Languages.current-index;
+    changed source => {
+        self.current-index = self.source;
+    }
+    selected => {
+        Languages.chosen(Languages.codes[self.current-index]);
     }
 }
 

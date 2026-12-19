@@ -162,4 +162,6 @@ export global Languages {
     // Translated like any text, so it follows the language Slint selected (the OS one at start, if bundled).
     out property <string> current: @tr("language code" => "en");
     out property <int> current-index: self.current == "fr" ? 1 : 0;
+    /// The user picked a language, one of `codes`: selects and saves it.
+    callback chosen(string);
 }

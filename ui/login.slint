@@ -1,7 +1,8 @@
-import { Languages, Texts } from "texts.slint";
-import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkText } from "ink.slint";
+import { Texts } from "texts.slint";
+import { InkButton, InkCheckBox, InkError, InkField, InkMuted, InkText } from "ink.slint";
 import { Theme } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
+import { LanguagePicker } from "widgets.slint";
 
 /// The card of the sign-in and onboarding screens, in the middle of the window, scrolled when it is taller.
 export component WelcomeCard inherits Rectangle {
@@ -62,8 +63,6 @@ export component LoginView inherits WelcomeCard {
             root.claim();
         }
     }
-    // A language code of `Languages`.
-    callback select-language(string);
 
     InkText {
         text: "Manax";
@@ -153,14 +152,7 @@ export component LoginView inherits WelcomeCard {
         }
     }
 
-    InkComboBox {
-        label: @tr("Language");
-        model: Languages.names;
-        current-index: Languages.current-index;
-        selected(name) => {
-            root.select-language(Languages.codes[self.current-index]);
-        }
-    }
+    LanguagePicker { }
 
     InkError {
         text: Texts.text(root.error);

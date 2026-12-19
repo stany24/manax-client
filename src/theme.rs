@@ -53,6 +53,8 @@ pub struct Appearance {
     pub preview_title_over_cover: bool,
     /// The most lines the title of a serie preview wraps to.
     pub preview_title_lines: u8,
+    /// The code of the language picked; none follows the one of the OS.
+    pub language: Option<String>,
 }
 
 impl Default for Appearance {
@@ -64,6 +66,7 @@ impl Default for Appearance {
             preview_chapter_count: true,
             preview_title_over_cover: false,
             preview_title_lines: 2,
+            language: None,
         }
     }
 }
@@ -428,6 +431,7 @@ mod tests {
         let appearance: Appearance = serde_json::from_str(r#"{"mode": "Dark"}"#).unwrap();
         assert_eq!(appearance.mode, Mode::Dark);
         assert_eq!(appearance.accent, ACCENTS[0]);
+        assert_eq!(appearance.language, None);
 
         let appearance = Appearance {
             mode: Mode::Light,
@@ -436,6 +440,7 @@ mod tests {
             preview_chapter_count: false,
             preview_title_over_cover: true,
             preview_title_lines: 3,
+            language: Some("fr".into()),
         };
         let text = serde_json::to_string(&appearance).unwrap();
         assert_eq!(serde_json::from_str::<Appearance>(&text).unwrap(), appearance);
