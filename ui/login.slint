@@ -1,27 +1,33 @@
 import { Languages, Texts } from "texts.slint";
 import { InkButton, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkText } from "ink.slint";
 import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
 
-/// The card of the sign-in and onboarding screens, in the middle of the window.
+/// The card of the sign-in and onboarding screens, in the middle of the window, scrolled when it is taller.
 export component WelcomeCard inherits Rectangle {
     in property <length> card-width: 360px;
 
-    VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: root.card-width + 48px;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: Theme.colors.border;
-                background: Theme.colors.surface;
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, card.height + 2 * Theme.page-padding);
 
-                content := VerticalLayout {
-                    padding: 24px;
-                    spacing: 12px;
-                    @children
-                }
+        card := Rectangle {
+            x: (scroll.visible-width - self.width) / 2;
+            y: max(Theme.page-padding, (scroll.visible-height - self.height) / 2);
+            width: min(root.card-width + 48px, scroll.visible-width);
+            height: content.preferred-height;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.colors.border;
+            background: Theme.colors.surface;
+
+            content := VerticalLayout {
+                width: parent.width;
+                padding: 24px;
+                spacing: 12px;
+                @children
             }
         }
     }
