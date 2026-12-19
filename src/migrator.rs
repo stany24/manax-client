@@ -19,9 +19,10 @@ use manax_library::dto::serie::{AlternativeTitleDto, SerieCreateDto, SeriePerson
 use manax_library::dto::tag::TagCreateDto;
 use manax_library::dto::user::{UserCreateDto, UserRole};
 use manax_library::logging::LogName;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use crate::import_run::{Link, Runner};
 use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
 use crate::prepare;
 
@@ -104,21 +105,9 @@ pub struct StepError {
 
 #[derive(Debug)]
 pub enum Event {
-    Progress {
-        step: Step,
-        current: usize,
-        total: usize,
-    },
-    Completed {
-        step: Step,
-        total: usize,
-    },
-    UserCreated {
-        username: String,
-        password: String,
-    },
-    /// Sent by the caller once `run` returns.
-    Finished(Result<(), Failure>),
+    Progress { step: Step, current: usize, total: usize },
+    Completed { step: Step, total: usize },
+    UserCreated { username: String, password: String },
 }
 
 #[derive(Debug)]
@@ -159,11 +148,31 @@ pub struct Plan {
     pub persons: bool,
 }
 
+/// The migration as a run of [`crate::import_run`].
+pub struct MigrationJob {
+    pub api: Arc<ManaxApi>,
+    pub komga: Komga,
+    pub plan: Plan,
+}
+
+impl Runner for MigrationJob {
+    type Event = Event;
+    type Question = std::convert::Infallible;
+    type Answer = std::convert::Infallible;
+    type Failure = Failure;
+
+    async fn run(self, events: Link<Self>, cancelled: Arc<AtomicBool>) -> Result<(), Failure> {
+        Migrator::new(self.api, self.komga, self.plan, events, cancelled)
+            .run()
+            .await
+    }
+}
+
 pub struct Migrator {
     api: Arc<ManaxApi>,
     komga: Komga,
     plan: Plan,
-    events: mpsc::UnboundedSender<Event>,
+    events: Link<MigrationJob>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -203,7 +212,7 @@ impl Migrator {
         api: Arc<ManaxApi>,
         komga: Komga,
         plan: Plan,
-        events: mpsc::UnboundedSender<Event>,
+        events: Link<MigrationJob>,
         cancelled: Arc<AtomicBool>,
     ) -> Self {
         Self {
@@ -216,12 +225,11 @@ impl Migrator {
     }
 
     fn report(&self, step: Step, current: usize, total: usize) {
-        // The page may be gone.
-        let _ = self.events.send(Event::Progress { step, current, total });
+        self.events.send(Event::Progress { step, current, total });
     }
 
     fn complete(&self, step: Step, total: usize) {
-        let _ = self.events.send(Event::Completed { step, total });
+        self.events.send(Event::Completed { step, total });
     }
 
     fn check(&self) -> Outcome<()> {
@@ -343,7 +351,7 @@ impl Migrator {
                 &username,
             )?;
             if created {
-                let _ = self.events.send(Event::UserCreated { username, password });
+                self.events.send(Event::UserCreated { username, password });
             }
         }
         self.complete(Step::Users, total);

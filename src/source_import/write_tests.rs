@@ -113,7 +113,7 @@ fn run(manax: &Stub, overwrite: Overwrite, create_missing: bool) -> Run {
         overwrite,
         create_missing,
     };
-    let (events, _) = mpsc::unbounded_channel();
+    let (events, _) = Link::collecting();
     let importer = Importer::new(api, plan, events, Arc::new(AtomicBool::new(false)));
     let catalog = runtime.block_on(importer.load()).unwrap();
     Run {

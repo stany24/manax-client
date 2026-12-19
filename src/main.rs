@@ -21,6 +21,7 @@ mod folders;
 mod form_bounds;
 mod history;
 mod images;
+mod import_run;
 mod issues;
 mod komga;
 mod language;

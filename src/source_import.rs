@@ -16,8 +16,8 @@ use manax_library::dto::serie::{
 use manax_library::dto::source::{SerieSourceLinkDto, SourceDefinition};
 use manax_library::dto::tag::TagCreateDto;
 use manax_library::logging::LogName;
-use tokio::sync::{mpsc, oneshot};
 
+use crate::import_run::{Link, Runner};
 use crate::komga::name_parts;
 use crate::migrator::random_color;
 use crate::prepare::{self, Kind};
@@ -116,7 +116,6 @@ pub struct Question {
     pub candidates: Vec<Candidate>,
     /// The key of the text of a failed search.
     pub error: Option<&'static str>,
-    pub reply: oneshot::Sender<Answer>,
 }
 
 pub enum Answer {
@@ -138,17 +137,8 @@ pub enum Outcome {
 }
 
 pub enum Event {
-    Progress {
-        done: usize,
-        total: usize,
-    },
-    Ask(Question),
-    Serie {
-        title: String,
-        outcome: Outcome,
-    },
-    /// Sent by the caller once `run` returns.
-    Finished(Result<(), Failure>),
+    Progress { done: usize, total: usize },
+    Serie { title: String, outcome: Outcome },
 }
 
 #[derive(Debug)]
@@ -158,10 +148,27 @@ pub enum Failure {
     Load(String),
 }
 
+/// The import as a run of [`crate::import_run`].
+pub struct SourceJob {
+    pub api: Arc<ManaxApi>,
+    pub plan: Plan,
+}
+
+impl Runner for SourceJob {
+    type Event = Event;
+    type Question = Question;
+    type Answer = Answer;
+    type Failure = Failure;
+
+    async fn run(self, events: Link<Self>, cancelled: Arc<AtomicBool>) -> Result<(), Failure> {
+        Importer::new(self.api, self.plan, events, cancelled).run().await
+    }
+}
+
 pub struct Importer {
     api: Arc<ManaxApi>,
     plan: Plan,
-    events: mpsc::UnboundedSender<Event>,
+    events: Link<SourceJob>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -305,12 +312,7 @@ impl Report {
 }
 
 impl Importer {
-    pub fn new(
-        api: Arc<ManaxApi>,
-        plan: Plan,
-        events: mpsc::UnboundedSender<Event>,
-        cancelled: Arc<AtomicBool>,
-    ) -> Self {
+    pub fn new(api: Arc<ManaxApi>, plan: Plan, events: Link<SourceJob>, cancelled: Arc<AtomicBool>) -> Self {
         Self {
             api,
             plan,
@@ -328,8 +330,7 @@ impl Importer {
     }
 
     fn send(&self, event: Event) {
-        // The tab may be gone: the run goes on.
-        let _ = self.events.send(event);
+        self.events.send(event);
     }
 
     pub async fn run(self) -> Result<(), Failure> {
@@ -463,20 +464,18 @@ impl Importer {
             });
         }
         loop {
-            let (reply, answer) = oneshot::channel();
             let (candidates, error) = match &found {
                 Ok(candidates) => (candidates.clone(), None),
                 Err(error) => (Vec::new(), Some(error.key())),
             };
-            self.send(Event::Ask(Question {
+            let question = Question {
                 serie_title: serie.title.clone(),
                 query: query.clone(),
                 candidates,
                 error,
-                reply,
-            }));
+            };
             // A cancel drops the question.
-            match answer.await.map_err(|_| Failure::Cancelled)? {
+            match self.events.ask(question).await.ok_or(Failure::Cancelled)? {
                 Answer::Use(id) => {
                     self.save_link(catalog, serie.id, &id).await;
                     return Ok(Match::Found(id));

@@ -210,11 +210,10 @@ fn migrate(komga: &Stub, manax: &Stub, plan: Plan, cancelled: bool) -> (Outcome<
         let api = Arc::new(ManaxApi::new(&manax.address).unwrap());
         api.login("owner", "password").await.unwrap();
         let komga = Komga::connect(&komga.address, "me", "secret").await.unwrap();
-        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let (link, mut collected) = Link::collecting();
         let cancelled = Arc::new(AtomicBool::new(cancelled));
-        let outcome = Migrator::new(api, komga, plan, sender, cancelled).run().await;
-        let events = std::iter::from_fn(|| receiver.try_recv().ok()).collect();
-        (outcome, events)
+        let outcome = Migrator::new(api, komga, plan, link, cancelled).run().await;
+        (outcome, collected.events())
     })
 }
 

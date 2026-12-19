@@ -5,18 +5,16 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ManaxApi;
 use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
+use crate::import_run::{ImportRun, Update};
 use crate::komga::{self, Komga, Library, User};
-use crate::migrator::{Event, Failure, Migrator, Plan, Step, UserMapping};
-use crate::runtime::{background, detach};
+use crate::migrator::{Event, Failure, MigrationJob, Plan, Step, UserMapping};
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AppWindow, CreatedUserRow, MigrationData, MigrationLibraryRow, MigrationStepRow, MigrationUserRow, Texts, notices,
@@ -25,6 +23,7 @@ use crate::{
 /// The state of the migration tab, on the UI thread.
 #[derive(Default)]
 pub struct Migration {
+    run: ImportRun<MigrationJob>,
     state: RefCell<State>,
 }
 
@@ -32,10 +31,6 @@ pub struct Migration {
 struct State {
     komga: Option<Komga>,
     connecting: bool,
-    running: bool,
-    /// Counts the sessions and connections: what comes back from an older one is dropped.
-    generation: u64,
-    cancelled: Arc<AtomicBool>,
     libraries: Vec<Library>,
     users: Vec<User>,
     /// The users of the Manax server a Komga user can be mapped to; the user rows count from 1 (0 creates).
@@ -71,9 +66,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_connect(on(connect));
     data.on_start(on(start));
-    data.on_cancel(on(|app| {
-        app.migration.state.borrow().cancelled.store(true, Ordering::Relaxed)
-    }));
+    data.on_cancel(on(|app| app.migration.run.cancel()));
     data.on_select_libraries(bind!(app, |app, selected| {
         let rows = app.migration.state.borrow().library_rows.clone();
         for index in 0..rows.row_count() {
@@ -125,11 +118,9 @@ fn toggle_user(rows: &VecModel<MigrationUserRow>, index: usize, selected: bool) 
 
 /// Stops a running migration and forgets the connection, the lists and the password: the session is over.
 pub fn reset(app: &Rc<App>) {
+    app.migration.run.reset();
     let mut state = app.migration.state.borrow_mut();
-    state.cancelled.store(true, Ordering::Relaxed);
-    state.generation += 1;
     *state = State {
-        generation: state.generation,
         library_rows: state.library_rows.clone(),
         user_rows: state.user_rows.clone(),
         step_rows: state.step_rows.clone(),
@@ -188,11 +179,8 @@ fn connect(app: &Rc<App>) {
     let Some(api) = app.api() else { return };
     let window = app.window();
     let data = window.global::<MigrationData>();
-    {
-        let state = app.migration.state.borrow();
-        if state.connecting || state.running {
-            return;
-        }
+    if app.migration.state.borrow().connecting || app.migration.run.running() {
+        return;
     }
     let host = data.get_host().to_string();
     if !komga::is_address(&host) {
@@ -202,20 +190,17 @@ fn connect(app: &Rc<App>) {
     data.set_status(Default::default());
     data.set_connected(false);
     data.set_connecting(true);
-    let generation = {
+    {
         let mut state = app.migration.state.borrow_mut();
         state.connecting = true;
-        state.generation += 1;
         state.komga = None;
-        state.generation
-    };
+    }
     let (username, password) = (data.get_username().to_string(), data.get_password().to_string());
+    let loading = app.migration.run.load(load(api, host, username, password));
     let app = app.clone();
     App::spawn(async move {
-        let result = background(load(api, host, username, password)).await;
-        if app.migration.state.borrow().generation != generation {
-            return;
-        }
+        // A reset or a newer connection made this one stale.
+        let Some(result) = loading.await else { return };
         let window = app.window();
         let data = window.global::<MigrationData>();
         data.set_connecting(false);
@@ -281,7 +266,7 @@ fn start(app: &Rc<App>) {
     let data = window.global::<MigrationData>();
     let mut state = app.migration.state.borrow_mut();
     let Some(komga) = state.komga.clone() else { return };
-    if state.running {
+    if app.migration.run.running() {
         return;
     }
     let libraries: Vec<Library> = state
@@ -316,8 +301,6 @@ fn start(app: &Rc<App>) {
     data.set_users_open(false);
     data.set_progress_open(true);
     data.set_created_open(true);
-    state.running = true;
-    state.cancelled = Arc::new(AtomicBool::new(false));
     state.step_rows.set_vec(
         steps
             .iter()
@@ -334,8 +317,6 @@ fn start(app: &Rc<App>) {
     );
     state.steps = steps;
     state.created_rows.set_vec(Vec::new());
-    state.generation += 1;
-    let generation = state.generation;
 
     let plan = Plan {
         libraries,
@@ -344,35 +325,44 @@ fn start(app: &Rc<App>) {
         override_existing_chapters: data.get_override_chapters(),
         persons,
     };
-    let (events, mut received) = mpsc::unbounded_channel();
-    let migrator = Migrator::new(api, komga, plan, events.clone(), state.cancelled.clone());
     drop(state);
     tracing::info!("starting the Komga migration");
-    detach(async move {
-        let result = migrator.run().await;
-        // The page may be gone.
-        let _ = events.send(Event::Finished(result));
-    });
-    let app = app.clone();
-    App::spawn(async move {
-        while let Some(event) = received.recv().await {
-            if app.migration.state.borrow().generation != generation {
-                return;
-            }
-            handle(&app, event);
-        }
-    });
+    let handler = app.clone();
+    let Ok(pump) = app
+        .migration
+        .run
+        .start(MigrationJob { api, komga, plan }, move |update| {
+            handle(&handler, update)
+        })
+    else {
+        return;
+    };
+    App::spawn(pump);
 }
 
-fn handle(app: &Rc<App>, event: Event) {
+fn handle(app: &Rc<App>, update: Update<MigrationJob>) {
     let mut state = app.migration.state.borrow_mut();
+    match update {
+        Update::Question(never) => match never {},
+        Update::Event(event) => handle_event(&mut state, event),
+        Update::Finished(result) => {
+            let rows = state.step_rows.clone();
+            drop(state);
+            let window = app.window();
+            window.global::<MigrationData>().set_running(false);
+            finished(app, &rows, result);
+        }
+    }
+}
+
+fn handle_event(state: &mut State, event: Event) {
     match event {
-        Event::Progress { step, current, total } => update(&state, step, |row| {
+        Event::Progress { step, current, total } => update(state, step, |row| {
             row.state = 1;
             row.current = count(current);
             row.total = count(total);
         }),
-        Event::Completed { step, total } => update(&state, step, |row| {
+        Event::Completed { step, total } => update(state, step, |row| {
             row.state = 2;
             row.current = count(total);
             row.total = count(total);
@@ -381,14 +371,6 @@ fn handle(app: &Rc<App>, event: Event) {
             username: username.as_str().into(),
             password: password.as_str().into(),
         }),
-        Event::Finished(result) => {
-            state.running = false;
-            let rows = state.step_rows.clone();
-            drop(state);
-            let window = app.window();
-            window.global::<MigrationData>().set_running(false);
-            finished(app, &rows, result);
-        }
     }
 }
 
