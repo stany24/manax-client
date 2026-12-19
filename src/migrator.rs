@@ -517,34 +517,14 @@ impl Migrator {
             HashMap::new()
         };
         let tags = self.tag_map().await?;
-        let mut existing = self.existing_series().await?;
+        let existing = self.existing_series().await?;
 
-        // Created one after the other, so that Komga series sharing a title become one; then updated a few at a time,
-        // the Komga series of one serie in order, as Komga is slow to send each poster.
-        let mut serie_map = HashMap::new();
-        let mut updates: Vec<(i64, Vec<SerieWork>)> = Vec::new();
+        // Komga series sharing a title become one. Each is created then updated before the next takes its place, a few
+        // at a time as Komga is slow to send each poster, so that the progress follows what is created.
+        let mut groups: Vec<Vec<SerieWork>> = Vec::new();
+        let mut group_of: HashMap<&str, usize> = HashMap::new();
         for serie in series {
-            self.check()?;
             let title = serie.title();
-            let id = if let Some(id) = existing.get(title) {
-                *id
-            } else {
-                let create = SerieCreateDto {
-                    title: title.to_owned(),
-                };
-                let id = self.api.create_serie(&create).await.map_err(|error| {
-                    if error.code() == Some(ErrorCode::NoSavePointAvailable) {
-                        fail("NoSavePoint", "", "")
-                    } else {
-                        api_fail("SerieFailed", title, &error)
-                    }
-                })?;
-                existing.insert(title.to_owned(), id);
-                tracing::info!("created {}", LogName::serie(id, title));
-                id
-            };
-            serie_map.insert(serie.id.clone(), id);
-
             let created = books
                 .get(&serie.id)
                 .map(|books| books.iter().filter_map(|book| book.created));
@@ -578,36 +558,44 @@ impl Migrator {
                 title: title.to_owned(),
                 update,
             };
-            match updates.iter_mut().find(|(serie_id, _)| *serie_id == id) {
-                Some((_, works)) => works.push(work),
-                None => updates.push((id, vec![work])),
-            }
+            let group = *group_of.entry(title).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[group].push(work);
         }
 
         let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_SERIE_UPDATES));
         let mut tasks = JoinSet::new();
-        for (id, works) in updates {
+        for works in groups {
+            let found = existing.get(&works[0].title).copied();
             let permits = permits.clone();
             let api = self.api.clone();
             let komga = self.komga.clone();
             let cancelled = self.cancelled.clone();
             tasks.spawn(async move {
                 let _permit = permits.acquire_owned().await.expect("the semaphore is never closed");
-                let mut done = 0;
-                for work in works {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Err(Failure::Cancelled);
+                }
+                let id = match found {
+                    Some(id) => id,
+                    None => create_serie(&api, &works[0].title).await?,
+                };
+                for work in &works {
                     if cancelled.load(Ordering::Relaxed) {
                         return Err(Failure::Cancelled);
                     }
-                    update_serie(&api, &komga, id, &work).await?;
-                    done += 1;
+                    update_serie(&api, &komga, id, work).await?;
                 }
-                Ok(done)
+                Ok((id, works))
             });
         }
-        let mut done = 0;
+        let mut serie_map = HashMap::new();
         while let Some(joined) = tasks.join_next().await {
-            done += joined.expect("a serie task panicked")?;
-            self.report(Step::Series, done, series.len());
+            let (id, works) = joined.expect("a serie task panicked")?;
+            serie_map.extend(works.into_iter().map(|work| (work.komga_id, id)));
+            self.report(Step::Series, serie_map.len(), series.len());
         }
         self.check()?;
         self.complete(Step::Series, series.len());
@@ -864,6 +852,21 @@ impl Migrator {
         }
         Ok(reads)
     }
+}
+
+async fn create_serie(api: &ManaxApi, title: &str) -> Outcome<i64> {
+    let create = SerieCreateDto {
+        title: title.to_owned(),
+    };
+    let id = api.create_serie(&create).await.map_err(|error| {
+        if error.code() == Some(ErrorCode::NoSavePointAvailable) {
+            fail("NoSavePoint", "", "")
+        } else {
+            api_fail("SerieFailed", title, &error)
+        }
+    })?;
+    tracing::info!("created {}", LogName::serie(id, title));
+    Ok(id)
 }
 
 async fn update_serie(api: &ManaxApi, komga: &Komga, id: i64, work: &SerieWork) -> Outcome<()> {
