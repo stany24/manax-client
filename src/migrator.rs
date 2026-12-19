@@ -19,6 +19,7 @@ use manax_library::dto::serie::{AlternativeTitleDto, SerieCreateDto, SeriePerson
 use manax_library::dto::user::{UserCreateDto, UserRole};
 use manax_library::logging::LogName;
 use manax_library::password;
+use reqwest::StatusCode;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -26,6 +27,7 @@ use crate::creation;
 use crate::import_run::{Link, Runner};
 use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
 use crate::prepare;
+use crate::upload_limit::{self, UploadLimit};
 
 const MAX_SERIE_UPDATE_ATTEMPTS: u32 = 4;
 const MAX_CONCURRENT_SERIE_UPDATES: usize = 8;
@@ -143,7 +145,8 @@ pub struct UserMapping {
 pub struct Plan {
     pub libraries: Vec<Library>,
     pub users: Vec<UserMapping>,
-    pub max_concurrent_uploads: usize,
+    /// The chapters sent at once, `None` to adjust it to the best throughput.
+    pub concurrent_uploads: Option<usize>,
     pub override_existing_chapters: bool,
     /// The `Persons` feature is on: the authors are migrated as persons and credited. Off, they are left out.
     pub persons: bool,
@@ -662,10 +665,11 @@ impl Migrator {
         let total = chapters.len();
         self.report(Step::Chapters, 0, total);
         let mut done = 0;
-        let mut failed = self.migrate_chapters(chapters, total, &mut done).await?;
+        let mut limit = UploadLimit::new(self.plan.concurrent_uploads, Instant::now());
+        let mut failed = self.migrate_chapters(chapters, total, &mut done, &mut limit).await?;
         if !failed.is_empty() {
             tracing::warn!("retrying {} failed chapters", failed.len());
-            failed = self.migrate_chapters(failed, total, &mut done).await?;
+            failed = self.migrate_chapters(failed, total, &mut done, &mut limit).await?;
         }
         if !failed.is_empty() {
             return Err(fail("ChaptersFailed", failed.len().to_string(), total.to_string()));
@@ -680,33 +684,34 @@ impl Migrator {
         chapters: Vec<ChapterUpload>,
         total: usize,
         done: &mut usize,
+        limit: &mut UploadLimit,
     ) -> Outcome<Vec<ChapterUpload>> {
-        let permits = Arc::new(Semaphore::new(self.plan.max_concurrent_uploads.max(1)));
+        let mut chapters = chapters.into_iter();
         let mut tasks = JoinSet::new();
-        for chapter in chapters {
-            let permits = permits.clone();
-            let api = self.api.clone();
-            let komga = self.komga.clone();
-            let cancelled = self.cancelled.clone();
-            tasks.spawn(async move {
-                let _permit = permits.acquire_owned().await.expect("the semaphore is never closed");
-                if cancelled.load(Ordering::Relaxed) {
-                    return (chapter, None);
-                }
-                let sent = migrate_chapter(&api, &komga, &chapter, &cancelled).await;
-                (chapter, Some(sent))
-            });
-        }
         let mut failed = Vec::new();
-        while let Some(joined) = tasks.join_next().await {
+        loop {
+            while tasks.len() < limit.get()
+                && !self.cancelled.load(Ordering::Relaxed)
+                && let Some(chapter) = chapters.next()
+            {
+                let api = self.api.clone();
+                let komga = self.komga.clone();
+                let cancelled = self.cancelled.clone();
+                tasks.spawn(async move {
+                    let sent = migrate_chapter(&api, &komga, &chapter, &cancelled).await;
+                    (chapter, sent)
+                });
+            }
+            let Some(joined) = tasks.join_next().await else {
+                break;
+            };
             let (chapter, sent) = joined.expect("a chapter task panicked");
-            match sent {
-                Some(true) => {
-                    *done += 1;
-                    self.report(Step::Chapters, *done, total);
-                }
-                Some(false) => failed.push(chapter),
-                None => {}
+            limit.record(sent, tasks.len(), Instant::now());
+            if let upload_limit::Outcome::Sent(_) = sent {
+                *done += 1;
+                self.report(Step::Chapters, *done, total);
+            } else {
+                failed.push(chapter);
             }
         }
         self.check()?;
@@ -914,13 +919,20 @@ async fn upload_poster(api: &ManaxApi, komga: &Komga, id: i64, work: &SerieWork)
     }
 }
 
-/// Downloads a chapter from Komga and sends it; whether the server has it or queued it.
-async fn migrate_chapter(api: &ManaxApi, komga: &Komga, chapter: &ChapterUpload, cancelled: &AtomicBool) -> bool {
-    let Some(data) = download_with_retry(komga, chapter, cancelled).await else {
-        return false;
+/// Downloads a chapter from Komga and sends it: sent once the server has it or queued it.
+async fn migrate_chapter(
+    api: &ManaxApi,
+    komga: &Komga,
+    chapter: &ChapterUpload,
+    cancelled: &AtomicBool,
+) -> upload_limit::Outcome {
+    let data = match download_with_retry(komga, chapter, cancelled).await {
+        Ok(data) => data,
+        Err(failure) => return failure,
     };
+    let size = data.len();
     let Ok(number) = u32::try_from(chapter.book.number) else {
-        return false;
+        return upload_limit::Outcome::Failed;
     };
     let dto = NewChapterDto {
         number,
@@ -935,7 +947,7 @@ async fn migrate_chapter(api: &ManaxApi, komga: &Komga, chapter: &ChapterUpload,
         Err(error) => Err(error),
     };
     match result {
-        Ok(()) => true,
+        Ok(()) => upload_limit::Outcome::Sent(size),
         // Queued already, by an earlier attempt the server answered too late: waited for like the others.
         Err(error)
             if matches!(
@@ -943,37 +955,58 @@ async fn migrate_chapter(api: &ManaxApi, komga: &Komga, chapter: &ChapterUpload,
                 Some(ErrorCode::ChapterAlreadyExists | ErrorCode::ChapterUploadAlreadyQueued)
             ) =>
         {
-            true
+            upload_limit::Outcome::Sent(size)
         }
         Err(error) => {
             tracing::warn!(
                 "failed to upload chapter {number} of {}: {error}",
                 LogName::serie(chapter.serie_id, "")
             );
-            false
+            let unanswered = matches!(error, ApiError::Timeout | ApiError::Unreachable);
+            failure(unanswered || error.status().is_some_and(is_overload))
         }
     }
 }
 
-async fn download_with_retry(komga: &Komga, chapter: &ChapterUpload, cancelled: &AtomicBool) -> Option<Vec<u8>> {
-    for attempt in 1..=MAX_DOWNLOAD_ATTEMPTS {
+async fn download_with_retry(
+    komga: &Komga,
+    chapter: &ChapterUpload,
+    cancelled: &AtomicBool,
+) -> Result<Vec<u8>, upload_limit::Outcome> {
+    let mut attempt = 1;
+    loop {
         if cancelled.load(Ordering::Relaxed) {
-            return None;
+            return Err(upload_limit::Outcome::Failed);
         }
         match komga.book_file(&chapter.book.id).await {
-            Ok(data) => return Some(data),
+            Ok(data) => return Ok(data),
             Err(error) if attempt < MAX_DOWNLOAD_ATTEMPTS => {
                 tracing::debug!("chapter download failed, retrying: {error}");
                 tokio::time::sleep(RETRY_DELAY * attempt).await;
+                attempt += 1;
             }
-            Err(error) => tracing::warn!(
-                "failed to download chapter {} of {}: {error}",
-                chapter.book.number,
-                LogName::serie(chapter.serie_id, &chapter.serie_title)
-            ),
+            Err(error) => {
+                tracing::warn!(
+                    "failed to download chapter {} of {}: {error}",
+                    chapter.book.number,
+                    LogName::serie(chapter.serie_id, &chapter.serie_title)
+                );
+                return Err(failure(error.status.is_none_or(is_overload)));
+            }
         }
     }
-    None
+}
+
+fn failure(overloaded: bool) -> upload_limit::Outcome {
+    if overloaded {
+        upload_limit::Outcome::Overloaded
+    } else {
+        upload_limit::Outcome::Failed
+    }
+}
+
+fn is_overload(status: StatusCode) -> bool {
+    status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS
 }
 
 /// The Komga failures only name the server: the text shows none of it, the log has it.

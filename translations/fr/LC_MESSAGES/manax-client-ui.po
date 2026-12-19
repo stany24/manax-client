@@ -1624,6 +1624,9 @@ msgstr "Migration"
 msgid "The migration keeps running when you leave this page."
 msgstr "La migration continue même si vous quittez cette page."
 
+msgid "Adjust concurrent uploads automatically"
+msgstr "Ajuster automatiquement les envois simultanés"
+
 msgid "Concurrent uploads"
 msgstr "Envois simultanés"
 

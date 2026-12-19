@@ -353,7 +353,7 @@ fn start(app: &Rc<App>) {
     let plan = Plan {
         libraries,
         users,
-        max_concurrent_uploads: usize::try_from(data.get_max_uploads()).unwrap_or(1).max(1),
+        concurrent_uploads: (!data.get_auto_uploads()).then(|| usize::try_from(data.get_max_uploads()).unwrap_or(1)),
         override_existing_chapters: data.get_override_chapters(),
         persons,
     };

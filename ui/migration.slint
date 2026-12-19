@@ -23,6 +23,8 @@ export global MigrationData {
     in property <[string]> user-targets;
     in property <[MigrationStepRow]> steps;
     in property <[CreatedUserRow]> created-users;
+    // The concurrent uploads follow the throughput, else they are `max-uploads`.
+    in-out property <bool> auto-uploads: true;
     in-out property <int> max-uploads: 6;
     in-out property <bool> override-chapters;
     // The `Persons` feature is off: the authors are not migrated.
@@ -321,6 +323,21 @@ export component MigrationTab inherits VerticalLayout {
         if MigrationData.migration-open: VerticalLayout {
             spacing: Theme.spacing;
             HorizontalLayout {
+                spacing: 12px;
+                InkText {
+                    text: @tr("Adjust concurrent uploads automatically");
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                InkSwitch {
+                    label: @tr("Adjust concurrent uploads automatically");
+                    checked <=> MigrationData.auto-uploads;
+                    enabled: !MigrationData.running;
+                }
+            }
+
+            if !MigrationData.auto-uploads: HorizontalLayout {
                 spacing: 12px;
                 InkText {
                     text: @tr("Concurrent uploads");
