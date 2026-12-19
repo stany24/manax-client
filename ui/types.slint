@@ -432,6 +432,8 @@ export struct MigrationStepRow {
     state: int,
     current: int,
     total: int,
+    // Estimated; 0 when not known.
+    minutes-left: int,
     // What failed, with the two values its text shows; empty when nothing did.
     error: string,
     error-first: string,

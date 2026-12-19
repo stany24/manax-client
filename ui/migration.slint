@@ -152,6 +152,11 @@ export component MigrationTab inherits VerticalLayout {
         return @tr("Migrating the reading progress");
     }
 
+    pure function time-left(minutes: int) -> string {
+        if minutes < 60 { return @tr("About {} min left", minutes); }
+        return @tr("About {} h {} min left", floor(minutes / 60), mod(minutes, 60));
+    }
+
     pure function error-text(row: MigrationStepRow) -> string {
         if row.error == "LibraryFailed" { return @tr("Failed to create library '{}': {}", row.error-first, Texts.text(row.error-second)); }
         if row.error == "UserFailed" { return @tr("Failed to create user '{}': {}", row.error-first, Texts.text(row.error-second)); }
@@ -392,6 +397,10 @@ export component MigrationTab inherits VerticalLayout {
                         text: step-name(step.key);
                         color: step.state == 0 ? Theme.colors.muted : Theme.colors.foreground;
                         horizontal-stretch: 1;
+                    }
+
+                    if step.state == 1 && step.minutes-left > 0: InkMuted {
+                        text: time-left(step.minutes-left);
                     }
 
                     InkText {
