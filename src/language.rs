@@ -1,14 +1,39 @@
 //! The language of the texts. They are written in English with `@tr` in `ui/`, translated in
 //! `translations/<lang>/LC_MESSAGES/manax-client-ui.po` and compiled in by `ui/build.rs`. Slint starts on the OS language
-//! when it has it, else English. Texts set from Rust are keys of `Texts` (`ui/texts.slint`), translated in the views.
+//! when it has it, else English; the language the user picked is saved in the appearance and selected at start. Texts
+//! set from Rust are keys of `Texts` (`ui/texts.slint`), translated in the views.
 
-use crate::AppWindow;
+use slint::ComponentHandle;
 
-pub fn attach(window: &AppWindow) {
-    window.on_select_language(|code| match slint::select_bundled_translation(&code) {
-        Ok(()) => tracing::info!(%code, "language selected"),
-        Err(error) => tracing::warn!(%code, %error, "language not selected"),
+use crate::local_settings::Stored;
+use crate::theme::Appearance;
+use crate::{AppWindow, Languages};
+
+/// Selects the saved language, if any, and saves it each time the user picks one.
+pub fn attach(window: &AppWindow, appearance: &Stored<Appearance>) {
+    if let Some(code) = appearance.read(|appearance| appearance.language.clone()) {
+        select(&code);
+    }
+    let stored = appearance.clone();
+    window.global::<Languages>().on_chosen(move |code| {
+        if select(&code) {
+            stored.change(|appearance| appearance.language = Some(code.into()));
+        }
     });
+}
+
+/// Whether the language is bundled; else the texts stay as they are.
+fn select(code: &str) -> bool {
+    match slint::select_bundled_translation(code) {
+        Ok(()) => {
+            tracing::info!(%code, "language selected");
+            true
+        }
+        Err(error) => {
+            tracing::warn!(%code, %error, "language not selected");
+            false
+        }
+    }
 }
 
 #[cfg(test)]

@@ -83,7 +83,7 @@ impl App {
             limits: Default::default(),
             local: LocalSettings::open(),
         });
-        language::attach(window);
+        language::attach(window, &app.local.appearance);
         sidebar::attach(&app, window);
         browse::attach(&app, window);
         series::attach(&app, window);
