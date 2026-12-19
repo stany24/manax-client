@@ -6,6 +6,7 @@ import { CardMetrics, Section, Sections } from "types.slint";
 import { Columns, InkButton, InkCard, InkCheckBox, InkError, InkField, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 import { SerieCardView } from "series.slint";
+import { PasswordChecklist, PasswordChecks } from "password.slint";
 
 /// The password form of the signed-in user.
 export global AccountData {
@@ -13,15 +14,23 @@ export global AccountData {
     in-out property <string> password;
     in-out property <string> confirmation;
     in property <bool> busy;
+    /// The fewest characters the server takes in a new password, 0 until it told.
+    in property <int> min-password-length;
+    /// The parts of the password rule the new password meets.
+    in property <PasswordChecks> checks;
+    /// Whether the new password meets all of them.
+    in property <bool> password-ok;
     // A key of `Texts`.
     in property <string> status;
     in property <bool> failed;
     callback change();
+    callback edited();
 }
 
 component PasswordField inherits VerticalLayout {
     in property <string> label;
     in-out property <string> text <=> edit.text;
+    callback edited();
 
     spacing: 4px;
     InkText {
@@ -31,6 +40,9 @@ component PasswordField inherits VerticalLayout {
     edit := InkField {
         label: root.label;
         input-type: InputType.password;
+        edited => {
+            root.edited();
+        }
         accepted => {
             AccountData.change();
         }
@@ -213,6 +225,14 @@ export component SettingsView inherits Rectangle {
                                 PasswordField {
                                     label: @tr("New password");
                                     text <=> AccountData.password;
+                                    edited => {
+                                        AccountData.edited();
+                                    }
+                                }
+
+                                PasswordChecklist {
+                                    checks: AccountData.checks;
+                                    min-length: AccountData.min-password-length;
                                 }
 
                                 PasswordField {
@@ -232,7 +252,7 @@ export component SettingsView inherits Rectangle {
                                 InkButton {
                                     text: @tr("Change password");
                                     primary: true;
-                                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password != "" && AccountData.password == AccountData.confirmation;
+                                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password-ok && AccountData.password == AccountData.confirmation;
                                     clicked => {
                                         AccountData.change();
                                     }

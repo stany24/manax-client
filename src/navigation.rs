@@ -108,6 +108,7 @@ impl Page {
             Page::Upload(page) => upload::opened(app, page),
             Page::Settings => {
                 account::clear(app);
+                account::load_rules(app);
                 upload::show_settings(app);
             }
         }
