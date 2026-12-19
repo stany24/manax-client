@@ -37,6 +37,7 @@ mod models;
 mod navigation;
 mod notices;
 mod onboarding;
+mod open_chapter;
 mod person;
 mod persons;
 mod pictures;

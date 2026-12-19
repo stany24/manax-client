@@ -16,9 +16,8 @@ use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::models::patch;
-use crate::navigation::Page;
+use crate::open_chapter::OpenChapter;
 use crate::popup::{self, Form, Popup};
-use crate::reader::ReaderPage;
 use crate::runtime::background;
 use crate::store::Change;
 use crate::ui_int::{to_ui, ui_index};
@@ -35,6 +34,7 @@ const POSTER: (f32, f32) = (40.0, 60.0);
 
 pub struct HistoryPage {
     state: RefCell<HistoryState>,
+    open: Rc<OpenChapter>,
 }
 
 #[derive(Default)]
@@ -56,8 +56,6 @@ struct HistoryState {
     rows: Rc<VecModel<HistoryRow>>,
     posters: Slots<slint::Image>,
     timer: Rc<Timer>,
-    /// The serie and chapter to open once the chapters of the serie are loaded.
-    opening: Option<(i64, i64)>,
 }
 
 impl HistoryPage {
@@ -65,6 +63,7 @@ impl HistoryPage {
     pub fn new(app: &Rc<App>) -> Rc<Self> {
         let page = Rc::new(Self {
             state: RefCell::default(),
+            open: OpenChapter::new(app),
         });
         view::subscribe(app, &page);
         page
@@ -87,10 +86,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             .find(|entry| entry.chapter.serie_id == serie_id)
             .map(|entry| entry.chapter.id);
         let Some(chapter_id) = chapter_id else { return };
-        page.state.borrow_mut().opening = Some((serie_id, chapter_id));
-        app.store().ensure_reads(&app, serie_id);
-        app.store().ensure_chapters(&app, serie_id);
-        open_pending(&app, &page);
+        page.open.ask(&app, serie_id, chapter_id);
     }));
 
     data.on_remove(bind!(app, |app, serie_id| {
@@ -138,34 +134,14 @@ pub fn opened(app: &Rc<App>, page: &Rc<HistoryPage>) {
 }
 
 pub fn closed(app: &Rc<App>, page: &Rc<HistoryPage>) {
+    page.open.cancel();
     let mut state = page.state.borrow_mut();
     state.shown = false;
     state.version += 1;
     state.loading_more = false;
-    state.opening = None;
     state.timer.stop();
     state.posters.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
     state.scroll = app.window().global::<HistoryData>().get_content_y();
-}
-
-/// Opens the reader on the chapter asked for, once the serie's chapters are there.
-fn open_pending(app: &Rc<App>, page: &Rc<HistoryPage>) {
-    let Some((serie_id, chapter_id)) = page.state.borrow().opening else {
-        return;
-    };
-    let Some(chapters) = app.store().chapters(serie_id) else {
-        return;
-    };
-    page.state.borrow_mut().opening = None;
-    let Some(index) = chapters.iter().position(|chapter| chapter.id == chapter_id) else {
-        return;
-    };
-    let title = app
-        .store()
-        .serie(serie_id)
-        .map(|serie| serie.title.clone())
-        .unwrap_or_default();
-    app.open_page(Page::Reader(ReaderPage::new(app, title, chapters, index)));
 }
 
 /// Asks for the newest entries again, as many as are shown when the server gives that many at once.
@@ -422,9 +398,6 @@ impl View for HistoryPage {
             match change {
                 Change::SeriesLoaded => state.series_error = None,
                 Change::SeriesFailed(key) => state.series_error = Some(key.clone()),
-                Change::ChaptersFailed(serie_id, _) if state.opening.is_some_and(|(serie, _)| serie == *serie_id) => {
-                    state.opening = None;
-                }
                 _ => {}
             }
         }
@@ -442,9 +415,7 @@ impl View for HistoryPage {
                     .entries
                     .iter()
                     .any(|entry| entry.chapter.serie_id == *serie_id);
-                if page.state.borrow().opening.is_some() {
-                    open_pending(app, page);
-                } else if listed {
+                if listed {
                     refresh_later(app, page);
                 }
             }
