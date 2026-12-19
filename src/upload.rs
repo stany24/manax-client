@@ -15,7 +15,7 @@ use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::store::Uploads;
 use crate::ui_int::{from_ui, to_ui, ui_index};
-use crate::upload_settings::{self, Button, Shortcut, UploadSettings, ZoomMode, key_name};
+use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
     AppWindow, AutoSerie, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData,
     UploadSource, UploadTab, auto_upload, fetch, serie_pick,
@@ -56,7 +56,7 @@ impl UploadPage {
         }
         // The titles of the series linked to the upload folders.
         app.store().ensure_series(app);
-        let settings = upload_settings::load(&upload_settings::file());
+        let settings = app.local.upload.get();
         let tab = if settings.source_folders.is_empty() {
             UploadTab::AutoCleanup
         } else {
@@ -72,7 +72,7 @@ impl UploadPage {
             archives: Cell::default(),
             images: Cell::default(),
             errors: Rc::default(),
-            manual: ManualState::new(),
+            manual: ManualState::new(settings.zoom_columns),
             editor: RefCell::default(),
         })
     }
@@ -86,8 +86,8 @@ impl UploadPage {
     }
 
     /// Follows the settings, which may have changed since the page was last shown.
-    fn load_sources(&self) {
-        let folders = upload_settings::load(&upload_settings::file()).source_folders;
+    fn load_sources(&self, app: &App) {
+        let folders = app.local.upload.read(|settings| settings.source_folders.clone());
         if *self.folders.borrow() == folders {
             return;
         }
@@ -219,7 +219,7 @@ fn attach_settings(app: &Rc<App>, settings: &UploadSettingsData) {
 
 pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {
     if !page.busy.get() {
-        page.load_sources();
+        page.load_sources(app);
     }
     let window = app.window();
     let data = window.global::<UploadData>();
@@ -304,7 +304,7 @@ fn clean(app: &Rc<App>, page: &Rc<UploadPage>) {
     page.images.set((0, 0));
     page.errors.set_vec(Vec::new());
     show(app, page);
-    let settings = upload_settings::load(&upload_settings::file());
+    let settings = app.local.upload.get();
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {
         match background(async move { api.server_settings().await }).await {
@@ -378,7 +378,7 @@ fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
     page.failed.set(false);
     show(app, page);
     let folders = page.folders.borrow().clone();
-    let processing = upload_settings::load(&upload_settings::file()).processing_folder;
+    let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
     // The source's row, then the series moved and their number.
     let (sender, mut progress) = mpsc::unbounded_channel();
     let (done, result) = tokio::sync::oneshot::channel();
@@ -417,7 +417,7 @@ fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
 /// Fills the upload section of the UI settings.
 pub fn show_settings(app: &Rc<App>) {
     serie_pick::load_links(app);
-    bind_settings(app, &upload_settings::load(&upload_settings::file()));
+    bind_settings(app, &app.local.upload.get());
 }
 
 fn bind_settings(app: &App, settings: &UploadSettings) {
@@ -457,11 +457,8 @@ fn bind_settings(app: &App, settings: &UploadSettings) {
 }
 
 fn change_settings(app: &App, change: impl FnOnce(&mut UploadSettings)) {
-    let file = upload_settings::file();
-    let mut settings = upload_settings::load(&file);
-    change(&mut settings);
-    upload_settings::save(&file, &settings);
-    bind_settings(app, &settings);
+    app.local.upload.change(change);
+    bind_settings(app, &app.local.upload.get());
 }
 
 fn add_sources(app: &Rc<App>) {
