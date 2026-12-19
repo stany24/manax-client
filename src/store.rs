@@ -48,9 +48,11 @@ use crate::runtime::{background, detach};
 use crate::upload;
 
 mod fetch;
+mod loaded_form;
 mod resource;
 
 use fetch::{Outcome, drive};
+pub use loaded_form::LoadedForm;
 use resource::Finish;
 pub use resource::{Load, Stage};
 

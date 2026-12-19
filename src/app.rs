@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
+use manax_library::dto::limits::ServerLimitsDto;
 use manax_library::dto::user::{UserDto, UserRole};
 use slint::ComponentHandle;
 
@@ -21,7 +22,7 @@ use crate::onboarding;
 use crate::popup::Popup;
 use crate::runtime::background;
 use crate::sources;
-use crate::store::{self, Store};
+use crate::store::{self, LoadedForm, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
     AppWindow, Screen, account, browse, categories, issues, language, person, persons, popup, ranks, reader,
@@ -57,6 +58,8 @@ pub struct App {
     pub(crate) migration: migration::Migration,
     pub(crate) sources: sources::Sources,
     pub(crate) backup: backup::Watch,
+    /// The server limits form, the owner's.
+    pub(crate) limits: Rc<LoadedForm<ServerLimitsDto>>,
 }
 
 impl App {
@@ -74,6 +77,7 @@ impl App {
             migration: Default::default(),
             sources: Default::default(),
             backup: Default::default(),
+            limits: Default::default(),
         });
         language::attach(window);
         sidebar::attach(&app, window);
@@ -164,7 +168,7 @@ impl App {
         migration::reset(self);
         sources::reset(self);
         backup::reset(self);
-        limits::reset(self);
+        self.limits.reset();
         onboarding::clear(self);
         let window = self.window();
         window.set_sidebar_access(Default::default());

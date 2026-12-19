@@ -7,13 +7,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
-use manax_library::dto::backup::{BackupError, BackupSettingsUpdateDto, BackupStatusDto, DEFAULT_RETENTION_DAYS};
+use manax_library::dto::backup::{
+    BackupError, BackupSettingsDto, BackupSettingsUpdateDto, BackupStatusDto, DEFAULT_RETENTION_DAYS,
+};
 use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::app::{App, bind};
 use crate::reading_history::day_and_time;
 use crate::runtime::background;
+use crate::store::{LoadedForm, Stage};
 use crate::ui_int::to_ui;
 use crate::{AppWindow, BackupData, ServerSettingsData, ServerSettingsTab, notices};
 
@@ -30,6 +33,8 @@ pub struct Watch {
     timer: Timer,
     /// When the status was last asked.
     asked: Cell<Option<Instant>>,
+    /// The backup server's settings; none until it is set up.
+    form: Rc<LoadedForm<Option<BackupSettingsDto>>>,
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -118,38 +123,29 @@ pub fn opened(app: &Rc<App>) {
         return;
     }
     check(app);
-    let Some(api) = app.api() else { return };
-    if app.window().global::<BackupData>().get_loaded() {
-        return;
-    }
-    app.window().global::<BackupData>().set_status("Loading".into());
-    let session = api.clone();
-    let app = app.clone();
-    App::spawn(async move {
-        let result = background(async move { api.backup_settings().await }).await;
-        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<BackupData>();
-        match result {
-            Ok(settings) => {
-                data.set_status("".into());
-                // Loaded by an earlier opening: what was typed since stays.
-                if data.get_loaded() {
-                    return;
-                }
-                data.set_configured(settings.is_some());
-                if let Some(settings) = settings {
-                    data.set_address(settings.address.into());
-                    data.set_fingerprint(settings.fingerprint.into());
-                    data.set_retention_days(to_ui(settings.retention_days));
-                }
-                data.set_loaded(true);
+    app.backup
+        .form
+        .open(app, |api| async move { api.backup_settings().await }, render);
+}
+
+fn render(app: &Rc<App>, stage: Stage<&Option<BackupSettingsDto>>) {
+    let window = app.window();
+    let data = window.global::<BackupData>();
+    data.set_loaded(false);
+    match stage {
+        Stage::Loading => data.set_status("Loading".into()),
+        Stage::Failed(key) => data.set_status(key.into()),
+        Stage::Ready(settings) => {
+            data.set_status("".into());
+            data.set_configured(settings.is_some());
+            if let Some(settings) = settings {
+                data.set_address(settings.address.as_str().into());
+                data.set_fingerprint(settings.fingerprint.as_str().into());
+                data.set_retention_days(to_ui(settings.retention_days));
             }
-            Err(error) => data.set_status(app.failed(&error).into()),
+            data.set_loaded(true);
         }
-    });
+    }
 }
 
 /// The page is left: a key typed and not applied is not kept.
@@ -195,6 +191,7 @@ fn apply(app: &Rc<App>) {
 /// Forgets everything, when the session ends.
 pub fn reset(app: &App) {
     app.backup.asked.set(None);
+    app.backup.form.reset();
     let window = app.window();
     let data = window.global::<BackupData>();
     data.set_address(Default::default());
