@@ -23,8 +23,7 @@ fn komga() -> Stub {
         let read = |page: i64| json!({"page": page, "completed": false, "readDate": DATE});
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/api/v2/users/me") => ok(json!({})),
-            // Two pages, to be read to the last.
-            ("POST", "/api/v1/series/list?page=0&size=500") => ok(json!({"last": false, "content": [
+            ("POST", "/api/v1/series/list?unpaged=true") => ok(json!({"content": [
                 serie(
                     "s1",
                     "One",
@@ -32,12 +31,10 @@ fn komga() -> Stub {
                            "alternateTitles": [{"label": "ja", "title": "Ichi"}]}),
                     json!([{"name": "Ann Writer", "role": "writer"}, {"name": "Old Hand", "role": "writer"}]),
                 ),
-            ]})),
-            ("POST", "/api/v1/series/list?page=1&size=500") => ok(json!({"last": true, "content": [
                 serie("s2", "One", json!({"summary": "Second"}), json!([])),
                 serie("s3", "Two", json!({"status": "HIATUS"}), json!([])),
             ]})),
-            ("POST", "/api/v1/books/list?page=0&size=500") => ok(json!({"last": true, "content": [
+            ("POST", "/api/v1/books/list?unpaged=true") => ok(json!({"content": [
                 book("b1", "s1", 1, "2020-01-02T00:00:00Z", read(3)),
                 book("b2", "s1", 2, "2021-03-04T00:00:00Z", read(5)),
                 book("b0", "s1", -1, "2019-01-01T00:00:00Z", Value::Null),
@@ -332,12 +329,12 @@ fn series_are_updated_as_they_are_created() {
     const SERIES: usize = 30;
     let komga = Stub::start(|request| match request.path.as_str() {
         "/api/v2/users/me" => ok(json!({})),
-        "/api/v1/series/list?page=0&size=500" => {
+        "/api/v1/series/list?unpaged=true" => {
             let series =
                 (0..SERIES).map(|id| json!({"id": format!("s{id}"), "libraryId": "l1", "name": format!("{id}")}));
-            ok(json!({"content": series.collect::<Vec<_>>(), "last": true}))
+            ok(json!({"content": series.collect::<Vec<_>>()}))
         }
-        "/api/v1/books/list?page=0&size=500" => ok(json!({"content": [], "last": true})),
+        "/api/v1/books/list?unpaged=true" => ok(json!({"content": []})),
         _ => (404, Vec::new()),
     });
     // How many series are created but not updated yet, at most.
@@ -415,12 +412,8 @@ fn a_chapter_already_queued_counts_as_sent() {
     // Nothing read, so no wait for a chapter the stand-in never creates.
     let komga = Stub::start(|request| match request.path.as_str() {
         "/api/v2/users/me" => ok(json!({})),
-        "/api/v1/series/list?page=0&size=500" => {
-            ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}], "last": true}))
-        }
-        "/api/v1/books/list?page=0&size=500" => {
-            ok(json!({"content": [{"id": "b1", "seriesId": "s1", "number": 1}], "last": true}))
-        }
+        "/api/v1/series/list?unpaged=true" => ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]})),
+        "/api/v1/books/list?unpaged=true" => ok(json!({"content": [{"id": "b1", "seriesId": "s1", "number": 1}]})),
         "/api/v1/series/s1/thumbnail" => (404, Vec::new()),
         _ => (200, b"archive".to_vec()),
     });
@@ -493,4 +486,68 @@ fn users_alone_ask_komga_for_nothing_else() {
     outcome.unwrap();
     assert_eq!(completed(&events), [(Step::Users, 1)]);
     assert_eq!(komga.count(), 1, "the sign-in");
+}
+
+#[test]
+fn each_library_is_listed_in_one_request_within_the_session() {
+    let komga = Stub::start_with_header("X-Auth-Token: opened\r\n", |request| {
+        let library = || {
+            request.json()["condition"]["libraryId"]["value"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        match request.path.as_str() {
+            "/api/v1/series/list?unpaged=true" => {
+                let library = library();
+                ok(json!({"content": [{"id": format!("s-{library}"), "libraryId": library, "name": library}]}))
+            }
+            "/api/v1/books/list?unpaged=true" => ok(json!({"content": [
+                {"id": "b", "seriesId": format!("s-{}", library()), "number": -1}
+            ]})),
+            path if path.ends_with("/thumbnail") => (404, Vec::new()),
+            _ => ok(json!({})),
+        }
+    });
+    let library = |id: &str| Library {
+        id: id.to_owned(),
+        name: id.to_owned(),
+    };
+    let plan = Plan {
+        libraries: vec![library("l1"), library("l2")],
+        ..plan()
+    };
+
+    let (outcome, events) = migrate(&komga, &manax(|_| None), plan, false);
+
+    outcome.unwrap();
+    for step in [Step::FetchingSeries, Step::FetchingChapters] {
+        assert!(completed(&events).contains(&(step, 2)));
+        let reported: Vec<(usize, usize)> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Progress {
+                    step: of,
+                    current,
+                    total,
+                } if *of == step => Some((*current, *total)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reported, [(0, 2), (1, 2)]);
+    }
+    let sign_in = &komga.requests("GET", "/api/v2/users/me")[0];
+    assert_eq!(sign_in.header("x-auth-token"), Some(""), "asks for a session");
+    let lists = komga.requests("POST", "/api/v1/books/list?unpaged=true");
+    assert_eq!(lists.len(), 2);
+    for request in lists
+        .iter()
+        .chain(&komga.requests("GET", "/api/v1/series/s-l2/thumbnail"))
+    {
+        assert_eq!(request.header("x-auth-token"), Some("opened"));
+        assert!(
+            request.header("authorization").is_some(),
+            "for when the session is gone"
+        );
+    }
 }

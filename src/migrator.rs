@@ -229,6 +229,12 @@ impl Migrator {
         self.events.send(Event::Progress { step, current, total });
     }
 
+    /// Each library is loaded in one go: how many are done, or of only one, that it is going on.
+    fn report_library(&self, step: Step, done: usize) {
+        let total = self.plan.libraries.len();
+        self.report(step, done, if total > 1 { total } else { 0 });
+    }
+
     fn complete(&self, step: Step, total: usize) {
         self.events.send(Event::Completed { step, total });
     }
@@ -248,12 +254,13 @@ impl Migrator {
             return Ok(());
         }
 
-        self.report(Step::FetchingSeries, 0, 0);
-        let series = self
-            .komga
-            .series(&self.plan.libraries)
-            .await
-            .map_err(|error| komga_fail("SeriesLoadFailed", &error))?;
+        let mut series = Vec::new();
+        for (done, library) in self.plan.libraries.iter().enumerate() {
+            self.check()?;
+            self.report_library(Step::FetchingSeries, done);
+            let found = self.komga.series(library).await;
+            series.extend(found.map_err(|error| komga_fail("SeriesLoadFailed", &error))?);
+        }
         self.complete(Step::FetchingSeries, series.len());
         let books = self.fetch_books().await?;
 
@@ -273,20 +280,18 @@ impl Migrator {
     }
 
     async fn fetch_books(&self) -> Outcome<HashMap<String, Vec<Book>>> {
-        self.report(Step::FetchingChapters, 0, 0);
-        let found = self
-            .komga
-            .books(&self.plan.libraries, |loaded, total| {
-                self.report(Step::FetchingChapters, loaded, total);
-            })
-            .await
-            .map_err(|error| komga_fail("ChaptersFetchFailed", &error))?;
-        self.check()?;
-        let total = found.len();
+        let mut total = 0;
         let mut books: HashMap<String, Vec<Book>> = HashMap::new();
-        for book in found {
-            books.entry(book.series_id.clone()).or_default().push(book);
+        for (done, library) in self.plan.libraries.iter().enumerate() {
+            self.check()?;
+            self.report_library(Step::FetchingChapters, done);
+            let found = self.komga.books(library).await;
+            for book in found.map_err(|error| komga_fail("ChaptersFetchFailed", &error))? {
+                total += 1;
+                books.entry(book.series_id.clone()).or_default().push(book);
+            }
         }
+        self.check()?;
         self.complete(Step::FetchingChapters, total);
         Ok(books)
     }

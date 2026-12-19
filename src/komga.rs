@@ -4,30 +4,20 @@ use std::time::Duration;
 
 use manax_library::chrono::{DateTime, Utc};
 use manax_library::dto::date;
-use reqwest::{Client, Url};
+use reqwest::header::HeaderValue;
+use reqwest::{Client, RequestBuilder, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-const PAGE_SIZE: u32 = 500;
 const TIMEOUT: Duration = Duration::from_secs(300);
+/// Sent empty, Komga answers with the id of the session it opened; sent with that id, it uses the session.
+const SESSION_HEADER: &str = "X-Auth-Token";
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
 struct Page<T> {
+    #[serde(default = "Vec::new")]
     content: Vec<T>,
-    last: bool,
-    total_elements: usize,
-}
-
-impl<T> Default for Page<T> {
-    fn default() -> Self {
-        Self {
-            content: Vec::new(),
-            last: true,
-            total_elements: 0,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -168,15 +158,6 @@ impl Book {
     }
 }
 
-/// The search body of what is in one of the libraries.
-fn in_libraries(libraries: &[Library]) -> serde_json::Value {
-    let conditions: Vec<_> = libraries
-        .iter()
-        .map(|library| json!({"libraryId": {"operator": "is", "value": library.id}}))
-        .collect();
-    json!({"condition": {"anyOf": conditions}})
-}
-
 /// Whether `host` is an http(s) address.
 pub fn is_address(host: &str) -> bool {
     Url::parse(host.trim()).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
@@ -200,12 +181,16 @@ impl std::fmt::Display for Error {
 }
 
 /// A Komga server, signed in with basic authentication. Cheap to clone.
+///
+/// Every request carries the session of the sign-in too: Komga then skips checking the password, which is slow on
+/// purpose. The credentials still go along, for when the session is gone.
 #[derive(Clone)]
 pub struct Komga {
     client: Client,
     host: Url,
     username: String,
     password: String,
+    session: Option<HeaderValue>,
 }
 
 impl Komga {
@@ -216,13 +201,18 @@ impl Komga {
         }
         let host = Url::parse(host.trim()).map_err(|_| Error("invalid address".into()))?;
         let client = Client::builder().timeout(TIMEOUT).build()?;
-        let komga = Self {
+        let mut komga = Self {
             client,
             host,
             username: username.to_owned(),
             password: password.to_owned(),
+            session: Some(HeaderValue::from_static("")),
         };
-        komga.get("api/v2/users/me").send().await?.error_for_status()?;
+        let response = komga.get("api/v2/users/me").send().await?.error_for_status()?;
+        komga.session = response.headers().get(SESSION_HEADER).cloned().map(|mut session| {
+            session.set_sensitive(true);
+            session
+        });
         Ok(komga)
     }
 
@@ -236,16 +226,20 @@ impl Komga {
         base.join(path).expect("a fixed path")
     }
 
-    fn get(&self, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .get(self.url(path))
-            .basic_auth(&self.username, Some(&self.password))
+    fn get(&self, path: &str) -> RequestBuilder {
+        self.signed(self.client.get(self.url(path)))
     }
 
-    fn post(&self, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .post(self.url(path))
-            .basic_auth(&self.username, Some(&self.password))
+    fn post(&self, path: &str) -> RequestBuilder {
+        self.signed(self.client.post(self.url(path)))
+    }
+
+    fn signed(&self, request: RequestBuilder) -> RequestBuilder {
+        let request = request.basic_auth(&self.username, Some(&self.password));
+        match &self.session {
+            Some(session) => request.header(SESSION_HEADER, session.clone()),
+            None => request,
+        }
     }
 
     async fn json<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
@@ -260,22 +254,12 @@ impl Komga {
         self.json("api/v2/users").await
     }
 
-    pub async fn series(&self, libraries: &[Library]) -> Result<Vec<Serie>, Error> {
-        if libraries.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.all_pages("api/v1/series/list", &in_libraries(libraries), |_, _| ())
-            .await
+    pub async fn series(&self, library: &Library) -> Result<Vec<Serie>, Error> {
+        self.all_of("api/v1/series/list", library).await
     }
 
-    /// The books of the libraries, in a few requests rather than one a serie: Komga takes long to answer each.
-    /// `progress` gets how many are loaded and how many there are after each page.
-    pub async fn books(&self, libraries: &[Library], progress: impl FnMut(usize, usize)) -> Result<Vec<Book>, Error> {
-        if libraries.is_empty() {
-            return Ok(Vec::new());
-        }
-        self.all_pages("api/v1/books/list", &in_libraries(libraries), progress)
-            .await
+    pub async fn books(&self, library: &Library) -> Result<Vec<Book>, Error> {
+        self.all_of("api/v1/books/list", library).await
     }
 
     pub async fn book_file(&self, book_id: &str) -> Result<Vec<u8>, Error> {
@@ -296,28 +280,17 @@ impl Komga {
         Ok(Some(response.error_for_status()?.bytes().await?.to_vec()))
     }
 
-    async fn all_pages<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        body: &serde_json::Value,
-        mut progress: impl FnMut(usize, usize),
-    ) -> Result<Vec<T>, Error> {
-        let mut items = Vec::new();
-        for page in 0.. {
-            let response = self
-                .post(&format!("{path}?page={page}&size={PAGE_SIZE}"))
-                .json(body)
-                .send()
-                .await?
-                .error_for_status()?;
-            let result: Page<T> = response.json().await?;
-            items.extend(result.content);
-            progress(items.len(), result.total_elements.max(items.len()));
-            if result.last {
-                break;
-            }
-        }
-        Ok(items)
+    /// What is in the library, in one request: for each page, Komga counts the whole library again and goes through
+    /// all that comes before the page.
+    async fn all_of<T: DeserializeOwned>(&self, path: &str, library: &Library) -> Result<Vec<T>, Error> {
+        let response = self
+            .post(&format!("{path}?unpaged=true"))
+            .json(&json!({"condition": {"libraryId": {"operator": "is", "value": library.id}}}))
+            .send()
+            .await?
+            .error_for_status()?;
+        let page: Page<T> = response.json().await?;
+        Ok(page.content)
     }
 }
 
@@ -375,9 +348,9 @@ mod tests {
     }
 
     #[test]
-    fn a_page_without_content_is_the_last() {
+    fn a_page_without_content_is_empty() {
         let page: Page<Book> = serde_json::from_value(json!({})).unwrap();
-        assert!(page.last && page.content.is_empty());
+        assert!(page.content.is_empty());
     }
 
     #[test]
@@ -387,6 +360,7 @@ mod tests {
             host: Url::parse(host).unwrap(),
             username: String::new(),
             password: String::new(),
+            session: None,
         };
         assert_eq!(
             komga("http://h:1/komga").url("api/v1/libraries").as_str(),

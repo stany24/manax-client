@@ -12,12 +12,19 @@ pub struct Request {
     pub method: String,
     /// With its query.
     pub path: String,
+    /// Names in lower case.
+    pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
 
 impl Request {
     pub fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap()
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let header = self.headers.iter().find(|(header, _)| header == name);
+        header.map(|(_, value)| value.as_str())
     }
 
     /// A text field of a multipart form.
@@ -49,7 +56,12 @@ pub struct Stub {
 }
 
 impl Stub {
-    pub fn start(mut answer: impl FnMut(&Request) -> Reply + Send + 'static) -> Self {
+    pub fn start(answer: impl FnMut(&Request) -> Reply + Send + 'static) -> Self {
+        Self::start_with_header("", answer)
+    }
+
+    /// `header` goes along with each reply: a whole line, its end included.
+    pub fn start_with_header(header: &'static str, mut answer: impl FnMut(&Request) -> Reply + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -70,7 +82,7 @@ impl Stub {
                 let (status, body) = answer(&request);
                 log.lock().unwrap().push(request);
                 let head = format!(
-                    "HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    "HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nConnection: close\r\n{header}\r\n",
                     body.len()
                 );
                 // The client may have given up.
@@ -113,19 +125,27 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     let mut words = line.split_whitespace();
     let (method, path) = (words.next()?.to_owned(), words.next()?.to_owned());
     let mut length = 0;
+    let mut headers = Vec::new();
     loop {
         line.clear();
         reader.read_line(&mut line).ok()?;
         if line.trim().is_empty() {
             break;
         }
-        if let Some((name, value)) = line.split_once(':')
-            && name.eq_ignore_ascii_case("content-length")
-        {
-            length = value.trim().parse().ok()?;
+        if let Some((name, value)) = line.split_once(':') {
+            let (name, value) = (name.to_ascii_lowercase(), value.trim().to_owned());
+            if name == "content-length" {
+                length = value.parse().ok()?;
+            }
+            headers.push((name, value));
         }
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
-    Some(Request { method, path, body })
+    Some(Request {
+        method,
+        path,
+        headers,
+        body,
+    })
 }
