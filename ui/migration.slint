@@ -3,9 +3,12 @@ import { Texts } from "texts.slint";
 import { InkButton, InkCard, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkSpinBox, InkSwitch, InkText } from "ink.slint";
 import { Theme } from "theme.slint";
 
-/// What the Komga migration tab shows, filled by `src/migration.rs`. Lives as long as the window: the migration keeps
+/// What the import tab shows, filled by `src/migration.rs`. Lives as long as the window: the migration keeps
 /// running when the tab is left.
 export global MigrationData {
+    // Where to import from; each source has its form in `MigrationTab`.
+    out property <[string]> source-names: ["Komga"];
+    in-out property <int> source-index;
     in-out property <string> host;
     in-out property <string> username;
     in-out property <string> password;
@@ -89,6 +92,43 @@ component SelectButtons inherits HorizontalLayout {
     }
 }
 
+/// How to reach a Komga server.
+component KomgaForm inherits VerticalLayout {
+    callback accepted();
+
+    spacing: Theme.spacing;
+    InkMuted {
+        text: @tr("Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own.");
+        wrap: word-wrap;
+    }
+
+    Field {
+        label: @tr("Komga URL");
+        placeholder: "http://localhost:25600";
+        value <=> MigrationData.host;
+        accepted => {
+            root.accepted();
+        }
+    }
+
+    Field {
+        label: @tr("Komga username");
+        value <=> MigrationData.username;
+        accepted => {
+            root.accepted();
+        }
+    }
+
+    Field {
+        label: @tr("Komga password");
+        secret: true;
+        value <=> MigrationData.password;
+        accepted => {
+            root.accepted();
+        }
+    }
+}
+
 export component MigrationTab inherits VerticalLayout {
     property <bool> can-connect: !MigrationData.connecting && !MigrationData.running;
 
@@ -138,8 +178,7 @@ export component MigrationTab inherits VerticalLayout {
     spacing: 12px;
 
     InkCard {
-        title: @tr("Komga server");
-        description: @tr("Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own.");
+        title: @tr("Import source");
         collapsible: true;
         open: MigrationData.server-open;
         toggle => {
@@ -147,27 +186,24 @@ export component MigrationTab inherits VerticalLayout {
         }
         if MigrationData.server-open: VerticalLayout {
             spacing: Theme.spacing;
-            Field {
-                label: @tr("Komga URL");
-                placeholder: "http://localhost:25600";
-                value <=> MigrationData.host;
-                accepted => {
-                    root.connect();
+            HorizontalLayout {
+                spacing: 12px;
+                InkText {
+                    text: @tr("Source");
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                InkComboBox {
+                    width: 320px;
+                    label: @tr("Source");
+                    model: MigrationData.source-names;
+                    current-index <=> MigrationData.source-index;
+                    enabled: root.can-connect;
                 }
             }
 
-            Field {
-                label: @tr("Komga username");
-                value <=> MigrationData.username;
-                accepted => {
-                    root.connect();
-                }
-            }
-
-            Field {
-                label: @tr("Komga password");
-                secret: true;
-                value <=> MigrationData.password;
+            if MigrationData.source-index == 0: KomgaForm {
                 accepted => {
                     root.connect();
                 }
