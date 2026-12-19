@@ -167,7 +167,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         if data.get_loaded() {
             show_bounds(&data);
         }
-        if data.get_limits_loaded() {
+        if app.limits.is_loaded() {
             limits::show_bounds(&data);
         }
     }));

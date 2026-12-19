@@ -10,6 +10,7 @@ use slint::ComponentHandle;
 use crate::app::{App, bind};
 use crate::form_bounds::{self, Slot};
 use crate::runtime::background;
+use crate::store::Stage;
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, ServerSettingsData, notices};
 
@@ -58,34 +59,23 @@ pub fn opened(app: &Rc<App>) {
     if app.role() != UserRole::Owner {
         return;
     }
-    let Some(api) = app.api() else { return };
+    app.limits
+        .open(app, |api| async move { api.server_limits().await }, render);
+}
+
+fn render(app: &Rc<App>, stage: Stage<&ServerLimitsDto>) {
     let window = app.window();
     let data = window.global::<ServerSettingsData>();
-    if data.get_limits_loaded() {
-        return;
+    data.set_limits_loaded(false);
+    match stage {
+        Stage::Loading => data.set_limits_status("Loading".into()),
+        Stage::Failed(key) => data.set_limits_status(key.into()),
+        Stage::Ready(limits) => {
+            data.set_limits_status("".into());
+            show_form(&data, limits);
+            data.set_limits_loaded(true);
+        }
     }
-    data.set_limits_status("Loading".into());
-    let session = api.clone();
-    let app = app.clone();
-    App::spawn(async move {
-        let result = background(async move { api.server_limits().await }).await;
-        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<ServerSettingsData>();
-        match result {
-            Ok(limits) => {
-                data.set_limits_status("".into());
-                // Loaded by an earlier opening: what was typed since stays.
-                if !data.get_limits_loaded() {
-                    show_form(&data, &limits);
-                    data.set_limits_loaded(true);
-                }
-            }
-            Err(error) => data.set_limits_status(app.failed(&error).into()),
-        }
-    });
 }
 
 fn show_form(data: &ServerSettingsData, limits: &ServerLimitsDto) {
@@ -146,14 +136,6 @@ fn apply(app: &Rc<App>) {
             }
         }
     });
-}
-
-/// Forgets the form, when the session ends.
-pub fn reset(app: &App) {
-    let window = app.window();
-    let data = window.global::<ServerSettingsData>();
-    data.set_limits_loaded(false);
-    data.set_limits_status(Default::default());
 }
 
 #[cfg(test)]
