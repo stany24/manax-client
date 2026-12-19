@@ -1977,6 +1977,12 @@ msgstr "Coller"
 msgid "Select All"
 msgstr "Tout sélectionner"
 
+msgid "Appearance"
+msgstr "Apparence"
+
+msgid "Account"
+msgstr "Compte"
+
 msgid "Accent color"
 msgstr "Couleur d’accent"
 

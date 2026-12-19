@@ -3,7 +3,7 @@ import { Texts } from "texts.slint";
 import { ColorPicker } from "color-picker.slint";
 import { AutoCleanupCard, ManualCleanupCard, SerieLinksCard, ShortcutsCard, UploadFoldersCard } from "upload.slint";
 import { CardMetrics, Section, Sections } from "types.slint";
-import { Columns, InkButton, InkCard, InkCheckBox, InkError, InkField, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
+import { Columns, InkButton, InkCard, InkCheckBox, InkError, InkField, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { SerieCardView } from "series.slint";
 import { PasswordChecklist, PasswordChecks } from "password.slint";
@@ -49,14 +49,53 @@ component PasswordField inherits VerticalLayout {
     }
 }
 
+enum SettingsTab { appearance, account, upload, manual-cleanup }
+
 export component SettingsView inherits Rectangle {
     // Whether the user may upload.
     in property <bool> upload;
+    property <SettingsTab> chosen: SettingsTab.appearance;
+    // A tab that is no longer shown leads back to the first one.
+    property <SettingsTab> tab: !root.upload && (root.chosen == SettingsTab.upload || root.chosen == SettingsTab.manual-cleanup) ? SettingsTab.appearance : root.chosen;
     property <bool> mismatch: AccountData.confirmation != "" && AccountData.password != AccountData.confirmation;
 
     VerticalLayout {
         PageHeader {
             title: Sections.label(Section.app-settings);
+        }
+
+        TabBar {
+            InkTab {
+                text: @tr("Appearance");
+                selected: root.tab == SettingsTab.appearance;
+                clicked => {
+                    root.chosen = SettingsTab.appearance;
+                }
+            }
+
+            InkTab {
+                text: @tr("Account");
+                selected: root.tab == SettingsTab.account;
+                clicked => {
+                    root.chosen = SettingsTab.account;
+                }
+            }
+
+            if root.upload: InkTab {
+                text: @tr("Upload");
+                selected: root.tab == SettingsTab.upload;
+                clicked => {
+                    root.chosen = SettingsTab.upload;
+                }
+            }
+
+            if root.upload: InkTab {
+                text: @tr("Manual cleanup");
+                selected: root.tab == SettingsTab.manual-cleanup;
+                clicked => {
+                    root.chosen = SettingsTab.manual-cleanup;
+                }
+            }
         }
 
         scroll := ScrollView {
@@ -70,7 +109,7 @@ export component SettingsView inherits Rectangle {
 
                 columns := Columns {
                     available: scroll.visible-width - 2 * Theme.page-padding;
-                    has-second: root.upload;
+                    has-second: root.tab != SettingsTab.account;
                     first-height: first.preferred-height;
                     second-height: second.preferred-height;
 
@@ -82,7 +121,7 @@ export component SettingsView inherits Rectangle {
                         spacing: Theme.spacing-large;
                         alignment: start;
 
-                        InkCard {
+                        if root.tab == SettingsTab.appearance: InkCard {
                             title: @tr("Accent color");
                             VerticalLayout {
                                 spacing: 8px;
@@ -136,7 +175,67 @@ export component SettingsView inherits Rectangle {
                             }
                         }
 
-                        InkCard {
+                        if root.tab == SettingsTab.account: InkCard {
+                            title: @tr("Change password");
+                            VerticalLayout {
+                                spacing: 8px;
+                                PasswordField {
+                                    label: @tr("Current password");
+                                    text <=> AccountData.current;
+                                }
+
+                                PasswordField {
+                                    label: @tr("New password");
+                                    text <=> AccountData.password;
+                                    edited => {
+                                        AccountData.edited();
+                                    }
+                                }
+
+                                PasswordChecklist {
+                                    checks: AccountData.checks;
+                                    min-length: AccountData.min-password-length;
+                                }
+
+                                PasswordField {
+                                    label: @tr("Confirm the new password");
+                                    text <=> AccountData.confirmation;
+                                }
+
+                                if root.mismatch: InkError {
+                                    text: @tr("The passwords do not match.");
+                                }
+                                if AccountData.status != "": InkText {
+                                    text: Texts.text(AccountData.status);
+                                    color: AccountData.failed ? Theme.colors.danger : Theme.colors.success;
+                                    wrap: word-wrap;
+                                }
+
+                                InkButton {
+                                    text: @tr("Change password");
+                                    primary: true;
+                                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password-ok && AccountData.password == AccountData.confirmation;
+                                    clicked => {
+                                        AccountData.change();
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.tab == SettingsTab.upload: UploadFoldersCard { }
+                        if root.tab == SettingsTab.upload: AutoCleanupCard { }
+                        if root.tab == SettingsTab.manual-cleanup: ManualCleanupCard { }
+                    }
+
+                    second := VerticalLayout {
+                        x: columns.second-x;
+                        y: columns.second-y;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
+                        alignment: start;
+
+                        if root.tab == SettingsTab.appearance: InkCard {
                             title: @tr("Series previews");
                             // The settings, and at their right a sample of what they give.
                             HorizontalLayout {
@@ -213,68 +312,8 @@ export component SettingsView inherits Rectangle {
                             }
                         }
 
-                        InkCard {
-                            title: @tr("Change password");
-                            VerticalLayout {
-                                spacing: 8px;
-                                PasswordField {
-                                    label: @tr("Current password");
-                                    text <=> AccountData.current;
-                                }
-
-                                PasswordField {
-                                    label: @tr("New password");
-                                    text <=> AccountData.password;
-                                    edited => {
-                                        AccountData.edited();
-                                    }
-                                }
-
-                                PasswordChecklist {
-                                    checks: AccountData.checks;
-                                    min-length: AccountData.min-password-length;
-                                }
-
-                                PasswordField {
-                                    label: @tr("Confirm the new password");
-                                    text <=> AccountData.confirmation;
-                                }
-
-                                if root.mismatch: InkError {
-                                    text: @tr("The passwords do not match.");
-                                }
-                                if AccountData.status != "": InkText {
-                                    text: Texts.text(AccountData.status);
-                                    color: AccountData.failed ? Theme.colors.danger : Theme.colors.success;
-                                    wrap: word-wrap;
-                                }
-
-                                InkButton {
-                                    text: @tr("Change password");
-                                    primary: true;
-                                    enabled: !AccountData.busy && AccountData.current != "" && AccountData.password-ok && AccountData.password == AccountData.confirmation;
-                                    clicked => {
-                                        AccountData.change();
-                                    }
-                                }
-                            }
-                        }
-
-                        if root.upload: UploadFoldersCard { }
-                        if root.upload: AutoCleanupCard { }
-                    }
-
-                    second := VerticalLayout {
-                        x: columns.second-x;
-                        y: columns.second-y;
-                        width: columns.column-width;
-                        height: self.preferred-height;
-                        spacing: Theme.spacing-large;
-                        alignment: start;
-
-                        if root.upload: ManualCleanupCard { }
-                        if root.upload: ShortcutsCard { }
-                        if root.upload: SerieLinksCard { }
+                        if root.tab == SettingsTab.manual-cleanup: ShortcutsCard { }
+                        if root.tab == SettingsTab.upload: SerieLinksCard { }
                     }
                 }
             }
