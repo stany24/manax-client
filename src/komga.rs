@@ -139,6 +139,7 @@ pub struct Book {
     pub number: i64,
     /// The file on disk.
     pub name: String,
+    pub size_bytes: u64,
     metadata: BookMetadata,
     #[serde(with = "date::option")]
     pub created: Option<DateTime<Utc>>,
@@ -350,13 +351,14 @@ mod tests {
     #[test]
     fn a_book_reads_its_dates_with_and_without_an_offset() {
         let book: Book = serde_json::from_value(json!({
-            "id": "b1", "seriesId": "s1", "number": 3, "name": "file", "metadata": {"title": "Title"},
+            "id": "b1", "seriesId": "s1", "number": 3, "name": "file", "sizeBytes": 5, "metadata": {"title": "Title"},
             "created": "2024-01-02T03:04:05", "lastModified": "2024-01-02T03:04:05Z",
             "readProgress": {"page": 4, "completed": false, "readDate": "2024-02-03T04:05:06.5Z"}
         }))
         .unwrap();
         assert_eq!(book.title(), "Title");
         assert_eq!(book.series_id, "s1");
+        assert_eq!(book.size_bytes, 5);
         assert_eq!(book.created, book.last_modified);
         assert_eq!(book.read_progress.unwrap().page, 4);
         let book: Book = serde_json::from_value(json!({"id": "b2", "created": null})).unwrap();

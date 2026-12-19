@@ -1681,6 +1681,9 @@ msgstr "Envoi des chapitres"
 msgid "About {} min left"
 msgstr "Encore {} min environ"
 
+msgid "About {} h left"
+msgstr "Encore {} h environ"
+
 msgid "About {} h {} min left"
 msgstr "Encore {} h {} min environ"
 

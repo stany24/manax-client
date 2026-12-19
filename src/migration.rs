@@ -3,7 +3,6 @@
 //! migration keeps running when the tab or the page is left; the window's `MigrationData` global keeps what is shown.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -17,15 +16,11 @@ use crate::app::{App, bind};
 use crate::import_run::{ImportRun, Update};
 use crate::komga::{self, Komga, Library, User};
 use crate::migrator::{Event, Failure, MigrationJob, Plan, Step, UserMapping};
+use crate::time_left::TimeLeft;
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AppWindow, CreatedUserRow, MigrationData, MigrationLibraryRow, MigrationStepRow, MigrationUserRow, Texts, notices,
 };
-
-/// How many of the last chapters tell the pace: enough to even out their sizes, few enough to follow a change.
-const PACE_CHAPTERS: usize = 100;
-/// Fewer chapters than this say too little of the pace.
-const MIN_PACE_CHAPTERS: usize = 10;
 
 /// The state of the migration tab, on the UI thread.
 #[derive(Default)]
@@ -47,30 +42,7 @@ struct State {
     user_rows: Rc<VecModel<MigrationUserRow>>,
     step_rows: Rc<VecModel<MigrationStepRow>>,
     created_rows: Rc<VecModel<CreatedUserRow>>,
-    pace: Pace,
-}
-
-/// When the upload of the chapters started, then when each of the last ones was done.
-#[derive(Default)]
-struct Pace(VecDeque<Instant>);
-
-impl Pace {
-    /// The minutes left, rounded up, once `current` of `total` chapters are done; 0 while the pace is not known.
-    fn minutes_left(&mut self, current: usize, total: usize, now: Instant) -> i32 {
-        if current == 0 {
-            self.0.clear();
-        }
-        self.0.push_back(now);
-        if self.0.len() > PACE_CHAPTERS + 1 {
-            self.0.pop_front();
-        }
-        let chapters = self.0.len() - 1;
-        if chapters < MIN_PACE_CHAPTERS || current >= total {
-            return 0;
-        }
-        let each = (now - self.0[0]).as_secs_f64() / chapters as f64;
-        ((each * (total - current) as f64 / 60.0).ceil() as i32).max(1)
-    }
+    time_left: TimeLeft,
 }
 
 /// Who may start a migration: it creates series and uploads chapters.
@@ -391,7 +363,7 @@ fn handle_event(state: &mut State, event: Event) {
     match event {
         Event::Progress { step, current, total } => {
             let minutes_left = match step {
-                Step::Chapters => state.pace.minutes_left(current, total, Instant::now()),
+                Step::Chapters => state.time_left.minutes(),
                 _ => 0,
             };
             update(state, step, |row| {
@@ -401,6 +373,8 @@ fn handle_event(state: &mut State, event: Event) {
                 row.minutes_left = minutes_left;
             });
         }
+        Event::Uploading { bytes } => state.time_left = TimeLeft::start(bytes, Instant::now()),
+        Event::Uploaded { bytes } => state.time_left.uploaded(bytes, Instant::now()),
         Event::Completed { step, total } => update(state, step, |row| {
             row.state = 2;
             row.current = count(total);
@@ -458,32 +432,4 @@ fn update(state: &State, step: Step, change: impl FnOnce(&mut MigrationStepRow))
 
 fn count(value: usize) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-
-    #[test]
-    fn the_time_left_follows_the_pace_of_the_last_chapters() {
-        let mut now = Instant::now();
-        let mut pace = Pace::default();
-        assert_eq!(pace.minutes_left(0, 1000, now), 0);
-        let mut advance = |pace: &mut Pace, chapters: std::ops::RangeInclusive<usize>, seconds: u64| {
-            let mut left = 0;
-            for done in chapters {
-                now += Duration::from_secs(seconds);
-                left = pace.minutes_left(done, 1000, now);
-            }
-            left
-        };
-        assert_eq!(advance(&mut pace, 1..=9, 6), 0, "too few to tell");
-        assert_eq!(advance(&mut pace, 10..=10, 6), 99, "990 chapters of 6 s");
-        assert_eq!(advance(&mut pace, 11..=400, 60), 600, "the first ones no longer count");
-        assert_eq!(advance(&mut pace, 401..=999, 1), 1, "never none while some are left");
-        assert_eq!(advance(&mut pace, 1000..=1000, 1), 0);
-        assert_eq!(advance(&mut pace, 0..=5, 1), 0, "another run starts over");
-    }
 }
