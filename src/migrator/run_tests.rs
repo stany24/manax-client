@@ -195,7 +195,7 @@ fn plan() -> Plan {
             name: "Manga".to_owned(),
         }],
         users: Vec::new(),
-        max_concurrent_uploads: 2,
+        concurrent_uploads: Some(2),
         override_existing_chapters: false,
         persons: true,
     }
@@ -399,6 +399,54 @@ fn a_chapter_refused_twice_fails_the_step_before_the_reads() {
 }
 
 #[test]
+fn no_more_chapters_than_asked_for_are_on_their_way() {
+    const CHAPTERS: usize = 12;
+    // Adjusted, it starts at 4 and this is too short to try another.
+    for (asked, allowed) in [(Some(2), 2), (None, 4)] {
+        // How many chapters are downloaded but not sent yet, now and at most.
+        let ahead = Arc::new(std::sync::Mutex::new((0_usize, 0_usize)));
+        let downloaded = ahead.clone();
+        let komga = Stub::start(move |request| match request.path.as_str() {
+            "/api/v2/users/me" => ok(json!({})),
+            "/api/v1/series/list?unpaged=true" => {
+                ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]}))
+            }
+            "/api/v1/books/list?unpaged=true" => {
+                let books = (1..=CHAPTERS).map(|n| json!({"id": format!("b{n}"), "seriesId": "s1", "number": n}));
+                ok(json!({"content": books.collect::<Vec<_>>()}))
+            }
+            "/api/v1/series/s1/thumbnail" => (404, Vec::new()),
+            _ => {
+                let mut ahead = downloaded.lock().unwrap();
+                ahead.0 += 1;
+                ahead.1 = ahead.1.max(ahead.0);
+                (200, b"archive".to_vec())
+            }
+        });
+        let sent = ahead.clone();
+        let manax = manax(move |request| {
+            if request.method == "POST" && request.path == "/api/chapters" {
+                sent.lock().unwrap().0 -= 1;
+            }
+            None
+        });
+        let plan = Plan {
+            concurrent_uploads: asked,
+            ..plan()
+        };
+
+        let (outcome, events) = migrate(&komga, &manax, plan, false);
+
+        outcome.unwrap();
+        assert!(completed(&events).contains(&(Step::Chapters, CHAPTERS)));
+        assert_eq!(manax.requests("POST", "/api/chapters").len(), CHAPTERS);
+        let (pending, most) = *ahead.lock().unwrap();
+        assert_eq!(pending, 0);
+        assert!(most <= allowed, "{most} chapters at once, {asked:?} asked for");
+    }
+}
+
+#[test]
 fn a_chapter_already_queued_counts_as_sent() {
     let manax = manax(|request| {
         let upload = request.method == "POST" && request.path == "/api/chapters";
@@ -406,7 +454,7 @@ fn a_chapter_already_queued_counts_as_sent() {
     });
     let plan = Plan {
         libraries: plan().libraries,
-        max_concurrent_uploads: 0,
+        concurrent_uploads: Some(0),
         ..plan()
     };
     // Nothing read, so no wait for a chapter the stand-in never creates.

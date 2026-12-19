@@ -72,6 +72,7 @@ mod test_server;
 mod theme;
 mod ui_int;
 mod upload;
+mod upload_limit;
 mod upload_settings;
 mod upload_trash;
 mod users;

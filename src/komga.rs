@@ -165,18 +165,34 @@ pub fn is_address(host: &str) -> bool {
 
 /// A failure talking to Komga. The text names the server, so it only goes to the log.
 #[derive(Debug)]
-pub struct Error(pub String);
+pub struct Error {
+    text: String,
+    /// What Komga answered, `None` when it did not.
+    pub status: Option<reqwest::StatusCode>,
+}
+
+impl Error {
+    fn invalid_address() -> Self {
+        Self {
+            text: "invalid address".into(),
+            status: None,
+        }
+    }
+}
 
 impl From<reqwest::Error> for Error {
     fn from(error: reqwest::Error) -> Self {
         // `without_url`: the address is the user's.
-        Self(error.without_url().to_string())
+        Self {
+            status: error.status(),
+            text: error.without_url().to_string(),
+        }
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.text)
     }
 }
 
@@ -197,9 +213,9 @@ impl Komga {
     /// Checks the credentials against the server.
     pub async fn connect(host: &str, username: &str, password: &str) -> Result<Self, Error> {
         if !is_address(host) {
-            return Err(Error("invalid address".into()));
+            return Err(Error::invalid_address());
         }
-        let host = Url::parse(host.trim()).map_err(|_| Error("invalid address".into()))?;
+        let host = Url::parse(host.trim()).map_err(|_| Error::invalid_address())?;
         let client = Client::builder().timeout(TIMEOUT).build()?;
         let mut komga = Self {
             client,
