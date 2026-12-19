@@ -1,5 +1,5 @@
-//! The Komga migration tab of the server settings: connect
-//! to a Komga server, pick libraries and users, run [the migrator](crate::migrator). The state lives in `App`, so the
+//! The import tab of the server settings: pick a source (only Komga for now), connect
+//! to its server, pick libraries and users, run [the migrator](crate::migrator). The state lives in `App`, so the
 //! migration keeps running when the tab or the page is left; the window's `MigrationData` global keeps what is shown.
 
 use std::cell::RefCell;

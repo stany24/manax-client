@@ -1591,11 +1591,8 @@ msgstr "Aucune bibliothèque trouvée sur le serveur Komga."
 msgid "No user found on the Komga server."
 msgstr "Aucun utilisateur trouvé sur le serveur Komga."
 
-msgid "Komga migration"
-msgstr "Migration depuis Komga"
-
-msgid "Komga server"
-msgstr "Serveur Komga"
+msgid "Import source"
+msgstr "Source de l'importation"
 
 msgid "Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own."
 msgstr "Connectez-vous à un serveur Komga pour importer ses bibliothèques, utilisateurs, séries et chapitres dans ce serveur Manax, et la progression de lecture du compte Komga utilisé dans la vôtre."

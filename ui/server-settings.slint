@@ -246,7 +246,7 @@ export component ServerSettingsView inherits Rectangle {
             }
 
             if ServerSettingsData.show-migration: InkTab {
-                text: @tr("Komga migration");
+                text: @tr("Import");
                 selected: ServerSettingsData.tab == ServerSettingsTab.migration;
                 clicked => {
                     ServerSettingsData.tab = ServerSettingsTab.migration;
