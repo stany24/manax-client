@@ -1,27 +1,195 @@
-import { ListView } from "std-widgets.slint";
-import { Section, Sections, TagRow } from "types.slint";
-import { InkButton, InkMuted, InkRow, InkRowButton, InkText, PageHeader } from "ink.slint";
+import { ScrollView } from "std-widgets.slint";
+import { TagRow } from "types.slint";
+import { InkButton, InkChoice, InkField, InkMuted, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
 /// What the tags page shows.
 export global TagsData {
+    /// The tags matching the search, in the order chosen.
     in property <[TagRow]> rows;
+    /// All the tags, matching or not.
+    in property <int> count;
     // A key of `Texts`.
     in property <string> status;
     in property <bool> can-write;
     in property <bool> can-delete;
+    in-out property <string> search;
+    /// 0 by name, 1 by series count.
+    in property <int> sort;
     in-out property <length> content-y;
+    callback search-edited(string);
+    callback sort-by(int);
     // With the name offered.
     callback create(string);
     callback edit(int);
     callback delete(int);
+    /// Shows the series of the tag.
+    callback show-series(int);
+}
+
+component TagCard inherits Rectangle {
+    in property <TagRow> tag;
+    property <bool> editable: TagsData.can-write || TagsData.can-delete;
+    property <bool> linked: self.tag.series-count > 0;
+
+    border-radius: Theme.radius-large;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.colors.accent : self.linked && touch.has-hover ? Theme.colors.field-border : Theme.colors.border;
+    background: Theme.colors.surface;
+    forward-focus: focus;
+
+    accessible-role: button;
+    accessible-enabled: root.linked;
+    accessible-label: root.tag.name;
+    accessible-action-default => {
+        if (root.linked) {
+            TagsData.show-series(root.tag.id);
+        }
+    }
+
+    menu := ContextMenuArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.editable;
+
+        Menu {
+            if TagsData.can-write: MenuItem {
+                title: @tr("Edit");
+                activated => {
+                    TagsData.edit(root.tag.id);
+                }
+            }
+            if TagsData.can-delete: MenuItem {
+                title: @tr("Delete");
+                activated => {
+                    TagsData.delete(root.tag.id);
+                }
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.linked;
+            mouse-cursor: pointer;
+            clicked => {
+                TagsData.show-series(root.tag.id);
+            }
+        }
+
+        HorizontalLayout {
+            padding: 12px;
+            spacing: Theme.spacing;
+
+            Rectangle {
+                width: 6px;
+                border-radius: 3px;
+                background: root.tag.color;
+                // Seen even when the tag is of the background's colour.
+                border-width: 1px;
+                border-color: Theme.colors.field-border;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                horizontal-stretch: 1;
+                InkText {
+                    text: root.tag.name;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+
+                InkMuted {
+                    // Not known until the series are there.
+                    text: root.tag.series-count < 0 ? " " : @tr("{n} series" | "{n} series" % root.tag.series-count);
+                    font-size: Theme.font-size-small;
+                    overflow: elide;
+                }
+            }
+
+            if root.tag.age-rating != "": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 20px;
+                    border-radius: 10px;
+                    background: Theme.colors.control;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        InkMuted {
+                            text: root.tag.age-rating;
+                            font-size: Theme.font-size-small;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            if root.editable: VerticalLayout {
+                alignment: center;
+                InkButton {
+                    icon: @image-url("icons/more.svg");
+                    label: @tr("More actions");
+                    clicked => {
+                        menu.show({ x: self.absolute-position.x - menu.absolute-position.x, y: self.absolute-position.y - menu.absolute-position.y + self.height + 4px });
+                    }
+                }
+            }
+        }
+    }
+
+    focus := FocusScope {
+        x: 0px;
+        width: 0px; // Takes no clicks.
+        enabled: root.linked;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                TagsData.show-series(root.tag.id);
+                return accept;
+            }
+            return reject;
+        }
+    }
 }
 
 export component TagsView inherits Rectangle {
+    property <length> card-min-width: 220px;
+    property <length> card-height: 66px;
+    property <length> gap: 12px;
+    // The list draws its scrollbar over its content.
+    property <length> inner-width: self.width - 2 * Theme.page-padding;
+    property <int> columns: max(1, floor((self.inner-width + self.gap) / (self.card-min-width + self.gap)));
+    property <length> card-width: (self.inner-width - (self.columns - 1) * self.gap) / self.columns;
+
     VerticalLayout {
         PageHeader {
-            title: Sections.label(Section.tags);
+            title: @tr("Tags ({})", TagsData.count);
+            InkField {
+                width: 200px;
+                icon: @image-url("icons/search.svg");
+                placeholder: @tr("Search a tag");
+                text <=> TagsData.search;
+                edited(text) => {
+                    TagsData.search-edited(text);
+                }
+            }
+
+            InkChoice {
+                text: @tr("Name");
+                selected: TagsData.sort == 0;
+                clicked => {
+                    TagsData.sort-by(0);
+                }
+            }
+
+            InkChoice {
+                text: @tr("Series");
+                selected: TagsData.sort == 1;
+                clicked => {
+                    TagsData.sort-by(1);
+                }
+            }
+
             if TagsData.can-write: InkButton {
                 text: @tr("New tag");
                 primary: true;
@@ -38,46 +206,18 @@ export component TagsView inherits Rectangle {
             height: 48px;
         }
 
-        ListView {
+        ScrollView {
+            property <int> lines: ceil(TagsData.rows.length / root.columns);
             content-y <=> TagsData.content-y;
-            for tag in TagsData.rows: HorizontalLayout {
-                padding-left: Theme.page-padding;
-                padding-right: Theme.page-padding;
-                InkRow {
-                    height: 52px;
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 16px;
-                            height: 16px;
-                            border-radius: 8px;
-                            background: tag.color;
-                            // Seen even when the tag is of the background's colour.
-                            border-width: 1px;
-                            border-color: Theme.colors.field-border;
-                        }
-                    }
+            content-width: self.visible-width;
+            content-height: self.lines * (root.card-height + root.gap) - root.gap + 2 * Theme.spacing-large;
 
-                    InkText {
-                        text: tag.name;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-
-                    if TagsData.can-write: InkRowButton {
-                        text: @tr("Edit");
-                        clicked => {
-                            TagsData.edit(tag.id);
-                        }
-                    }
-                    if TagsData.can-delete: InkRowButton {
-                        text: @tr("Delete");
-                        clicked => {
-                            TagsData.delete(tag.id);
-                        }
-                    }
-                }
+            for tag[index] in TagsData.rows: TagCard {
+                x: Theme.page-padding + mod(index, root.columns) * (root.card-width + root.gap);
+                y: Theme.spacing-large + floor(index / root.columns) * (root.card-height + root.gap);
+                width: root.card-width;
+                height: root.card-height;
+                tag: tag;
             }
         }
     }

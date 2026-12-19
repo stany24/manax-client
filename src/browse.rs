@@ -28,6 +28,8 @@ const SUGGESTIONS: usize = 8;
 
 pub struct BrowsePage {
     kind: Kind,
+    /// The tag the grid of each library starts filtered on.
+    tag: Option<i64>,
     state: RefCell<BrowseState>,
 }
 
@@ -63,18 +65,34 @@ struct BrowseState {
 impl BrowsePage {
     /// The home page. Follows the store as long as it lives.
     pub fn new(app: &Rc<App>) -> Rc<Self> {
-        Self::make(app, Kind::Home(Recent::new(app)))
+        Self::make(app, Kind::Home(Recent::new(app)), RECENT, None)
+    }
+
+    /// The home page on the library with the most series of this tag, each library filtered on it.
+    pub fn tagged(app: &Rc<App>, tag: i64) -> Rc<Self> {
+        let series = app.store().series().unwrap_or_default();
+        let library = busiest_library(
+            series
+                .iter()
+                .filter(|serie| serie.tag_ids.contains(&tag))
+                .filter_map(|serie| serie.library_id),
+        );
+        Self::make(app, Kind::Home(Recent::new(app)), library.unwrap_or(RECENT), Some(tag))
     }
 
     /// The categories page. Follows the store as long as it lives.
     pub fn categories(app: &Rc<App>) -> Rc<Self> {
-        Self::make(app, Kind::Categories(RefCell::default()))
+        Self::make(app, Kind::Categories(RefCell::default()), RECENT, None)
     }
 
-    fn make(app: &Rc<App>, kind: Kind) -> Rc<Self> {
+    fn make(app: &Rc<App>, kind: Kind, selected: i64, tag: Option<i64>) -> Rc<Self> {
         let page = Rc::new(Self {
             kind,
-            state: RefCell::default(),
+            tag,
+            state: RefCell::new(BrowseState {
+                selected,
+                ..BrowseState::default()
+            }),
         });
         app.store().subscribe(&page, changed);
         page
@@ -100,6 +118,18 @@ impl BrowsePage {
         let state = self.state.borrow();
         state.grids.get(&state.selected).cloned()
     }
+}
+
+/// The library found the most often, the lowest id among equals.
+fn busiest_library(libraries: impl Iterator<Item = i64>) -> Option<i64> {
+    let mut counts = HashMap::<i64, usize>::new();
+    for library in libraries {
+        *counts.entry(library).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|&(library, count)| (count, std::cmp::Reverse(library)))
+        .map(|(library, _)| library)
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -251,7 +281,13 @@ fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
         .borrow_mut()
         .grids
         .entry(selected)
-        .or_insert_with(|| SeriesPage::new(app, source))
+        .or_insert_with(|| {
+            let grid = SeriesPage::new(app, source);
+            if let Some(tag) = page.tag {
+                grid.with_filter(|filter| filter.cycle_tag(tag));
+            }
+            grid
+        })
         .clone();
     series::opened(app, &grid);
     show_filter(app, page);
@@ -487,5 +523,15 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
             show_filter(app, page);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_tag_opens_the_library_holding_most_of_its_series() {
+        assert_eq!(super::busiest_library([3, 2, 3, 1].into_iter()), Some(3));
+        assert_eq!(super::busiest_library([2, 1].into_iter()), Some(1));
+        assert_eq!(super::busiest_library([].into_iter()), None);
     }
 }
