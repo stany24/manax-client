@@ -70,6 +70,7 @@ mod tags;
 #[cfg(test)]
 mod test_server;
 mod theme;
+mod time_left;
 mod ui_int;
 mod upload;
 mod upload_limit;

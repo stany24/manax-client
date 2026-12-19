@@ -17,7 +17,7 @@ fn komga() -> Stub {
                    "booksMetadata": {"authors": authors}})
         };
         let book = |id: &str, serie: &str, number: i64, created: &str, progress: Value| {
-            json!({"id": id, "seriesId": serie, "number": number, "name": id, "created": created,
+            json!({"id": id, "seriesId": serie, "number": number, "name": id, "sizeBytes": 10, "created": created,
                    "lastModified": created, "readProgress": progress})
         };
         let read = |page: i64| json!({"page": page, "completed": false, "readDate": DATE});
@@ -306,6 +306,16 @@ fn a_migration_brings_over_what_the_server_lacks() {
     );
     assert_eq!(manax.requests("PUT", "/api/series/20").len(), 1);
     assert_eq!(manax.requests("PUT", "/api/series/31/poster").len(), 1);
+
+    let sizes: Vec<(&str, u64)> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Uploading { bytes } => Some(("all", *bytes)),
+            Event::Uploaded { bytes } => Some(("one", *bytes)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, [("all", 20), ("one", 10), ("one", 10)]);
 
     // Chapter 7 was there, -1 is no number, and the second book numbered 1 loses to the first.
     let mut uploads: Vec<(String, String)> = manax

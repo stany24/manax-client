@@ -108,9 +108,27 @@ pub struct StepError {
 
 #[derive(Debug)]
 pub enum Event {
-    Progress { step: Step, current: usize, total: usize },
-    Completed { step: Step, total: usize },
-    UserCreated { username: String, password: String },
+    Progress {
+        step: Step,
+        current: usize,
+        total: usize,
+    },
+    Completed {
+        step: Step,
+        total: usize,
+    },
+    /// The chapters are about to be uploaded, of this size in all.
+    Uploading {
+        bytes: u64,
+    },
+    /// A chapter was uploaded, before the progress it makes.
+    Uploaded {
+        bytes: u64,
+    },
+    UserCreated {
+        username: String,
+        password: String,
+    },
 }
 
 #[derive(Debug)]
@@ -663,6 +681,8 @@ impl Migrator {
         }
 
         let total = chapters.len();
+        let bytes = chapters.iter().map(|chapter| chapter.book.size_bytes).sum();
+        self.events.send(Event::Uploading { bytes });
         self.report(Step::Chapters, 0, total);
         let mut done = 0;
         let mut limit = UploadLimit::new(self.plan.concurrent_uploads, Instant::now());
@@ -709,6 +729,8 @@ impl Migrator {
             limit.record(sent, tasks.len(), Instant::now());
             if let upload_limit::Outcome::Sent(_) = sent {
                 *done += 1;
+                let bytes = chapter.book.size_bytes;
+                self.events.send(Event::Uploaded { bytes });
                 self.report(Step::Chapters, *done, total);
             } else {
                 failed.push(chapter);

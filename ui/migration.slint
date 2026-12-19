@@ -156,6 +156,7 @@ export component MigrationTab inherits VerticalLayout {
 
     pure function time-left(minutes: int) -> string {
         if minutes < 60 { return @tr("About {} min left", minutes); }
+        if mod(minutes, 60) == 0 { return @tr("About {} h left", minutes / 60); }
         return @tr("About {} h {} min left", floor(minutes / 60), mod(minutes, 60));
     }
 
