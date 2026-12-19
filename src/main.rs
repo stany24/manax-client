@@ -12,6 +12,7 @@ mod categories;
 mod chapters;
 mod cleanup;
 mod collate;
+mod creation;
 mod editable;
 mod editor;
 mod fetch;

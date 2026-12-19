@@ -13,17 +13,16 @@ use manax_library::chrono::{DateTime, Utc};
 use manax_library::dto::chapter::NewChapterDto;
 use manax_library::dto::library::LibraryCreateDto;
 use manax_library::dto::limits::PasswordRulesDto;
-use manax_library::dto::person::PersonCreateDto;
-use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto};
+use manax_library::dto::person_role::PersonRoleDto;
 use manax_library::dto::read::ReadCreateDto;
 use manax_library::dto::serie::{AlternativeTitleDto, SerieCreateDto, SeriePersonDto, SerieUpdateDto, Status};
-use manax_library::dto::tag::TagCreateDto;
 use manax_library::dto::user::{UserCreateDto, UserRole};
 use manax_library::logging::LogName;
 use manax_library::password;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use crate::creation;
 use crate::import_run::{Link, Runner};
 use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
 use crate::prepare;
@@ -388,16 +387,9 @@ impl Migrator {
         for (done, name) in names.iter().enumerate() {
             self.check()?;
             self.report(Step::PersonRoles, done, names.len());
-            ensure_created(
-                self.api
-                    .create_person_role(&PersonRoleCreateDto {
-                        name: (*name).to_owned(),
-                    })
-                    .await,
-                ErrorCode::PersonRoleAlreadyExists,
-                "PersonRoleFailed",
-                name,
-            )?;
+            creation::create_role(&self.api, name)
+                .await
+                .map_err(|error| api_fail("PersonRoleFailed", *name, &error))?;
         }
         let roles = self
             .api
@@ -439,18 +431,9 @@ impl Migrator {
             if !seen.insert(person_key(&first_name, &last_name, &pseudonym)) {
                 continue;
             }
-            let create = PersonCreateDto {
-                first_name,
-                last_name,
-                pseudonym,
-                description: String::new(),
-            };
-            ensure_created(
-                self.api.create_person(&create).await,
-                ErrorCode::PersonAlreadyExists,
-                "PersonFailed",
-                &author.name,
-            )?;
+            creation::create_person(&self.api, &author.name)
+                .await
+                .map_err(|error| api_fail("PersonFailed", author.name.as_str(), &error))?;
         }
         self.complete(Step::Persons, authors.len());
         Ok(())
@@ -483,12 +466,7 @@ impl Migrator {
             if existing.contains_key(&tag.to_lowercase()) {
                 continue;
             }
-            let create = TagCreateDto {
-                name: tag.clone(),
-                color_argb: random_color(),
-            };
-            self.api
-                .create_tag(&create)
+            creation::create_tag(&self.api, tag)
                 .await
                 .map_err(|error| api_fail("TagFailed", tag.as_str(), &error))?;
         }
