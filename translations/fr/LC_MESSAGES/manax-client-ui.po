@@ -777,8 +777,17 @@ msgstr "Permissions"
 msgid "Delete this user?"
 msgstr "Supprimer cet utilisateur ?"
 
-msgid "At least {} characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
-msgstr "Au moins {} caractères, dont une majuscule, une minuscule et un chiffre ou un symbole."
+msgid "At least {} characters"
+msgstr "Au moins {} caractères"
+
+msgid "A lowercase letter"
+msgstr "Une minuscule"
+
+msgid "An uppercase letter"
+msgstr "Une majuscule"
+
+msgid "A digit or a symbol"
+msgstr "Un chiffre ou un symbole"
 
 msgid "Role"
 msgstr "Rôle"

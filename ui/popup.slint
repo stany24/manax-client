@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { AgeOption, PermissionRow, PopupKind, SerieOption, SplitRow } from "types.slint";
 import { Permissions } from "permissions.slint";
+import { PasswordChecklist, PasswordChecks } from "password.slint";
 import { Texts } from "texts.slint";
 import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkText, InkTextEdit } from "ink.slint";
 import { Theme } from "theme.slint";
@@ -29,8 +30,10 @@ export global PopupData {
     in property <string> move-above;
     in property <string> move-below;
     in-out property <string> password;
-    /// The fewest characters the server takes in a new password.
-    in property <int> min-password-length: 14;
+    /// The fewest characters the server takes in a new password, 0 until it told.
+    in property <int> min-password-length;
+    /// The parts of the password rule the typed password meets.
+    in property <PasswordChecks> password-checks;
     // A `UserRole` number, chosen among `roles`.
     in-out property <int> role;
     in property <[int]> roles;
@@ -582,10 +585,9 @@ export component PopupLayer inherits Rectangle {
                 text <=> PopupData.password;
                 input-type: InputType.password;
             }
-            if PopupData.kind == PopupKind.new-user: InkText {
-                text: @tr("At least {} characters, with an uppercase letter, a lowercase letter and a digit or a symbol.", PopupData.min-password-length);
-                wrap: word-wrap;
-                color: Theme.colors.muted;
+            if PopupData.kind == PopupKind.new-user: PasswordChecklist {
+                checks: PopupData.password-checks;
+                min-length: PopupData.min-password-length;
             }
             if root.user-form: VerticalLayout {
                 spacing: 8px;

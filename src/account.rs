@@ -7,12 +7,18 @@ use slint::ComponentHandle;
 
 use crate::app::{App, bind};
 use crate::navigation::Page;
+use crate::password;
 use crate::runtime::background;
+use crate::ui_int::to_ui;
 use crate::{AccountData, AppWindow};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    window.global::<AccountData>().on_change(bind!(app, |app| {
+    let data = window.global::<AccountData>();
+    data.on_change(bind!(app, |app| {
         change(&app);
+    }));
+    data.on_edited(bind!(app, |app| {
+        edited(&app);
     }));
 }
 
@@ -24,6 +30,30 @@ pub fn clear(app: &App) {
     data.set_password(Default::default());
     data.set_confirmation(Default::default());
     data.set_status(Default::default());
+    edited(app);
+}
+
+/// Checks the new password again, for the checklist and the button.
+fn edited(app: &App) {
+    let window = app.window();
+    let data = window.global::<AccountData>();
+    let check = password::check(&data.get_password(), data.get_min_password_length());
+    data.set_checks(password::shown(check));
+    data.set_password_ok(check.passes());
+}
+
+/// Asks the server for the length of a new password. Kept when it does not answer: it checks the password anyway.
+pub fn load_rules(app: &Rc<App>) {
+    let Some(api) = app.api() else { return };
+    let app = app.clone();
+    App::spawn(async move {
+        if let Ok(rules) = background(async move { api.password_rules().await }).await {
+            app.window()
+                .global::<AccountData>()
+                .set_min_password_length(to_ui(rules.min_length));
+            edited(&app);
+        }
+    });
 }
 
 fn change(app: &Rc<App>) {
@@ -31,7 +61,11 @@ fn change(app: &Rc<App>) {
     let data = window.global::<AccountData>();
     let (current, password) = (data.get_current().to_string(), data.get_password().to_string());
     // Enter in a field asks too, whatever the button's state.
-    if data.get_busy() || current.is_empty() || password.is_empty() || data.get_confirmation() != password.as_str() {
+    if data.get_busy()
+        || current.is_empty()
+        || !password::check(&password, data.get_min_password_length()).passes()
+        || data.get_confirmation() != password.as_str()
+    {
         return;
     }
     let Some(api) = app.api() else { return };

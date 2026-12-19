@@ -38,6 +38,7 @@ mod navigation;
 mod notices;
 mod onboarding;
 mod open_chapter;
+mod password;
 mod person;
 mod persons;
 mod pictures;

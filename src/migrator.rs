@@ -12,6 +12,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use manax_library::chrono::{DateTime, Utc};
 use manax_library::dto::chapter::NewChapterDto;
 use manax_library::dto::library::LibraryCreateDto;
+use manax_library::dto::limits::PasswordRulesDto;
 use manax_library::dto::person::PersonCreateDto;
 use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto};
 use manax_library::dto::read::ReadCreateDto;
@@ -19,6 +20,7 @@ use manax_library::dto::serie::{AlternativeTitleDto, SerieCreateDto, SeriePerson
 use manax_library::dto::tag::TagCreateDto;
 use manax_library::dto::user::{UserCreateDto, UserRole};
 use manax_library::logging::LogName;
+use manax_library::password;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -323,8 +325,12 @@ impl Migrator {
         let total = users.len();
         self.report(Step::Users, 0, total);
         let age_rating_id = self.lowest_age_rating().await;
-        // A server which does not tell its rules has the default ones.
-        let min_length = self.api.password_rules().await.map_or(0, |rules| rules.min_length);
+        // A server which does not tell its rules checks the password itself.
+        let rules = self
+            .api
+            .password_rules()
+            .await
+            .unwrap_or(PasswordRulesDto { min_length: 0 });
         for (done, mapping) in users.iter().enumerate() {
             self.check()?;
             self.report(Step::Users, done, total);
@@ -333,7 +339,7 @@ impl Migrator {
                 continue;
             }
             let username = mapping.user.email.clone();
-            let password = generate_password(min_length);
+            let password = password::generate(&rules);
             let create = UserCreateDto {
                 role: if mapping.user.is_admin() {
                     UserRole::Admin
@@ -1068,37 +1074,9 @@ fn random() -> u64 {
     hasher.finish()
 }
 
-fn random_below(limit: usize) -> usize {
-    usize::try_from(random() % limit as u64).unwrap_or(0)
-}
-
 pub fn random_color() -> i32 {
     // 0xFF000000 | random RGB, as the signed integer the server reads.
     (0xFF00_0000_u32 | (random() as u32 & 0x00FF_FFFF)) as i32
-}
-
-/// 14 characters, or `min_length` when the server asks for more, with at least a lowercase letter, an uppercase
-/// letter, a digit and a symbol.
-pub fn generate_password(min_length: u32) -> String {
-    const LOWER: &str = "abcdefghijklmnopqrstuvwxyz";
-    const UPPER: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    const DIGITS: &str = "0123456789";
-    const SPECIAL: &str = "!@#$%^&*()_+-=[]{};:,.<>/?";
-    let pick = |set: &str| {
-        set.chars()
-            .nth(random_below(set.chars().count()))
-            .expect("a set is not empty")
-    };
-    let all = format!("{LOWER}{UPPER}{DIGITS}{SPECIAL}");
-    let mut chars = vec![pick(LOWER), pick(UPPER), pick(DIGITS), pick(SPECIAL)];
-    while chars.len() < 14.max(min_length as usize) {
-        chars.push(pick(&all));
-    }
-    // Fisher-Yates.
-    for index in (1..chars.len()).rev() {
-        chars.swap(index, random_below(index + 1));
-    }
-    chars.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -1119,20 +1097,6 @@ mod tests {
         let without_persons = Step::all(true, false, false);
         assert_eq!(without_persons.len(), 8);
         assert!(!without_persons.contains(&Step::Persons) && !without_persons.contains(&Step::PersonRoles));
-    }
-
-    #[test]
-    fn passwords_meet_the_servers_rules() {
-        for _ in 0..50 {
-            let password = generate_password(0);
-            assert_eq!(password.chars().count(), 14);
-            assert!(password.chars().any(|c| c.is_ascii_lowercase()));
-            assert!(password.chars().any(|c| c.is_ascii_uppercase()));
-            assert!(password.chars().any(|c| c.is_ascii_digit()));
-            assert!(password.chars().any(|c| !c.is_ascii_alphanumeric()));
-        }
-        assert_ne!(generate_password(0), generate_password(0));
-        assert_eq!(generate_password(20).chars().count(), 20);
     }
 
     #[test]

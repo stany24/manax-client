@@ -142,6 +142,7 @@ fn show_password_rules(app: &Rc<App>) {
             window
                 .global::<PopupData>()
                 .set_min_password_length(to_ui(rules.min_length));
+            popup::revalidate(&app);
         }
     });
 }

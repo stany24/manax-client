@@ -11,6 +11,7 @@ use manax_library::dto::permission::Permission;
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
+use crate::password;
 use crate::runtime::background;
 use crate::serie_edit;
 use crate::store::{Change, Stage};
@@ -247,7 +248,7 @@ fn read(app: &App) -> Form {
 fn is_valid(kind: PopupKind, form: &Form) -> bool {
     match kind {
         PopupKind::Library | PopupKind::SavePoint | PopupKind::User => !form.name.is_empty(),
-        PopupKind::NewUser => !form.name.is_empty() && !form.password.is_empty(),
+        PopupKind::NewUser => !form.name.is_empty(),
         PopupKind::ChooseRank | PopupKind::DeleteRank => form.problem.is_some(),
         PopupKind::PickAuthor => form.candidate.is_some(),
         PopupKind::MergeChapters => !form.splits.is_empty(),
@@ -268,7 +269,11 @@ fn validate(app: &Rc<App>) {
     let form = read(app);
     // A new user gets a rating when one can be chosen; permissions not loaded would all be removed.
     let ready = match kind {
-        PopupKind::NewUser => !data.get_show_age_rating() || form.age_rating_id.is_some(),
+        PopupKind::NewUser => {
+            let check = password::check(&form.password, data.get_min_password_length());
+            data.set_password_checks(password::shown(check));
+            check.passes() && (!data.get_show_age_rating() || form.age_rating_id.is_some())
+        }
         PopupKind::Serie => serie_edit::check(app),
         PopupKind::Permissions => data.get_permissions_loaded(),
         PopupKind::ReplaceChapter => data.get_preview() == 1,
