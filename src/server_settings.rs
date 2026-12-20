@@ -509,10 +509,10 @@ pub fn closed(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let window = app.window();
     let data = window.global::<ServerSettingsData>();
     state.tab = data.get_tab();
-    if let Some(settings) = state.settings.value_mut() {
-        // Both tabs.
-        *settings = issue_fields(&data, storage_fields(&data, *settings));
-    }
+    // Both tabs.
+    state
+        .settings
+        .draft(|settings| issue_fields(&data, storage_fields(&data, *settings)));
 }
 
 fn load(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {

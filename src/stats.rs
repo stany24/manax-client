@@ -347,15 +347,13 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
     }
     let store = app.store();
     let tiers = &page.tiers;
-    let (Some(ranks), Some(series), Stage::Ready(given)) = (store.ranks(), store.series(), store.my_rank_stage())
-    else {
-        // Only the failure of the ranks given shows; the others leave it loading.
-        let status = match store.my_rank_stage() {
-            Stage::Failed(key) => key,
-            _ => "Loading".to_owned(),
-        };
-        data.set_tiers_status(status.into());
-        return;
+    let stage = store.rank_stage().and(store.series_stage()).and(store.my_rank_stage());
+    let ((ranks, series), given) = match stage {
+        Stage::Ready(ready) => ready,
+        waiting => {
+            data.set_tiers_status(waiting.status(|_| "").into());
+            return;
+        }
     };
     data.set_tiers_status(if ranks.is_empty() { "NoRanks" } else { "" }.into());
     let (grouped, unranked) = group(&ranks, &series, &given);

@@ -140,8 +140,6 @@ struct IssuesState {
     shown: bool,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
-    /// The key of the error when the issues could not be loaded.
-    error: Option<String>,
     filters: Filters,
     rows: Rc<VecModel<IssueRow>>,
     types: Rc<VecModel<TypeChip>>,
@@ -278,8 +276,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<IssuesPage>) {
     state.scroll = app.window().global::<IssuesData>().get_content_y();
 }
 
-fn load(app: &Rc<App>, page: &Rc<IssuesPage>) {
-    page.state.borrow_mut().error = None;
+fn load(app: &Rc<App>) {
     let store = app.store();
     store.ensure_features(app);
     store.ensure_issues(app);
@@ -344,28 +341,9 @@ fn render(app: &Rc<App>, page: &Rc<IssuesPage>) {
         .collect();
     patch(&state.libraries, libraries, |row| row.id);
 
-    let status = match (&state.error, loaded(store)) {
-        (Some(key), _) => key.as_str(),
-        (None, false) => "Loading",
-        (None, true) if state.rows.row_count() == 0 => "NoIssues",
-        (None, true) => "",
-    };
+    let empty = state.rows.row_count() == 0;
+    let status = store.issues_stage().status(|()| if empty { "NoIssues" } else { "" });
     data.set_status(status.into());
-}
-
-/// Whether the lists the features turn on are there.
-fn loaded(store: &Store) -> bool {
-    if !store.features_loaded() {
-        return false;
-    }
-    let automatic = !store.feature(FeatureType::AutomaticIssues)
-        || (store.automatic_chapter_issues().is_some() && store.automatic_serie_issues().is_some());
-    let reported = !store.feature(FeatureType::ReportedIssues)
-        || (store.reported_chapter_issues().is_some()
-            && store.reported_serie_issues().is_some()
-            && store.chapter_problems().is_some()
-            && store.serie_problems().is_some());
-    automatic && reported
 }
 
 /// One issue, for the filters and for the row.
@@ -637,8 +615,8 @@ impl View for IssuesPage {
         self.state.borrow().shown
     }
 
-    fn load(app: &Rc<App>, page: &Rc<Self>) {
-        load(app, page);
+    fn load(app: &Rc<App>, _page: &Rc<Self>) {
+        load(app);
     }
 
     fn shows(&self, change: &Change) -> bool {
@@ -646,6 +624,7 @@ impl View for IssuesPage {
             change,
             Change::Issues
                 | Change::IssuesFailed(_)
+                | Change::FeaturesFailed(_)
                 | Change::SeriesLoaded
                 | Change::Serie(_)
                 | Change::SerieRemoved(_)
@@ -657,12 +636,6 @@ impl View for IssuesPage {
 
     fn render(app: &Rc<App>, page: &Rc<Self>) {
         render(app, page);
-    }
-
-    fn react(_app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        if let Change::IssuesFailed(key) = change {
-            page.state.borrow_mut().error = Some(key.clone());
-        }
     }
 }
 
