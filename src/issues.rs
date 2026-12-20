@@ -21,7 +21,7 @@ use crate::app::{App, bind};
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::serie_page::SeriePage;
-use crate::store::{Change, Domain, Store};
+use crate::store::{Change, Domain, Stage, Store};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
 use crate::{AppWindow, IssueRow, IssuesData, NamedRow, TypeChip, collate, replace};
@@ -113,6 +113,19 @@ impl Filters {
         } else {
             checks.any(|matched| matched)
         }
+    }
+
+    /// How many issues of each type the other filters let through: what a type holds, chosen or not.
+    pub fn type_counts<'a>(&self, items: impl Iterator<Item = &'a Item>) -> HashMap<String, usize> {
+        let others = Self {
+            types: HashMap::new(),
+            ..self.clone()
+        };
+        let mut counts = HashMap::new();
+        for item in items.filter(|item| others.accepts(item)) {
+            *counts.entry(item.type_id.clone()).or_default() += 1;
+        }
+        counts
     }
 
     /// Sorts by date, ties by key so the order does not move.
@@ -306,6 +319,9 @@ fn render(app: &Rc<App>, page: &Rc<IssuesPage>) {
     }
 
     let issues = collect(app);
+    // Not counted while an issue may be missing.
+    let counts = matches!(store.issues_stage(), Stage::Ready(()))
+        .then(|| state.filters.type_counts(issues.iter().map(|issue| &issue.item)));
     let mut items: Vec<Item> = issues
         .iter()
         .map(|issue| issue.item.clone())
@@ -327,7 +343,7 @@ fn render(app: &Rc<App>, page: &Rc<IssuesPage>) {
     state.targets = targets;
     patch(&state.rows, rows, |row| row.key.clone());
 
-    let chips = type_chips(store, &state.filters);
+    let chips = type_chips(store, &state.filters, counts.as_ref());
     patch(&state.types, chips, |chip| chip.id.clone());
 
     let mut libraries = store.libraries().unwrap_or_default();
@@ -571,14 +587,17 @@ fn serie_problem_key(problem: IssueSerieAutomaticType) -> &'static str {
 }
 
 /// The problems to filter on: those the server finds, if turned on, then the ones users can report by name.
-fn type_chips(store: &Store, filters: &Filters) -> Vec<TypeChip> {
+/// `counts` is none while the issues are not there.
+fn type_chips(store: &Store, filters: &Filters, counts: Option<&HashMap<String, usize>>) -> Vec<TypeChip> {
     let state = |id: &str| filters.types.get(id).copied().unwrap_or_default().number();
+    let count = |id: &str| counts.map_or(-1, |counts| to_ui(counts.get(id).copied().unwrap_or_default()));
     let mut chips = Vec::new();
     if store.feature(FeatureType::AutomaticIssues) {
         for problem in (0..).map(IssueChapterAutomaticType::try_from).map_while(Result::ok) {
             let id = format!("ac:{}", problem as i32);
             chips.push(TypeChip {
                 state: state(&id),
+                count: count(&id),
                 key: chapter_problem_key(problem).into(),
                 id: id.into(),
                 ..TypeChip::default()
@@ -588,6 +607,7 @@ fn type_chips(store: &Store, filters: &Filters) -> Vec<TypeChip> {
             let id = format!("as:{}", problem as i32);
             chips.push(TypeChip {
                 state: state(&id),
+                count: count(&id),
                 key: serie_problem_key(problem).into(),
                 id: id.into(),
                 ..TypeChip::default()
@@ -601,6 +621,7 @@ fn type_chips(store: &Store, filters: &Filters) -> Vec<TypeChip> {
             let id = format!("{prefix}:{}", problem.id);
             chips.push(TypeChip {
                 state: state(&id),
+                count: count(&id),
                 name: problem.name.as_str().into(),
                 id: id.into(),
                 ..TypeChip::default()
@@ -725,6 +746,22 @@ mod tests {
         filters.match_all = false;
         filters.automatic = true;
         assert_eq!(accepted(&filters, &items()), ["ac:1", "as:2"]);
+    }
+
+    #[test]
+    fn types_are_counted_under_the_other_filters() {
+        let mut list = items();
+        list.push(item("ac:5", "ac:0", true, true, Some(2)));
+        let mut filters = Filters::default();
+        assert_eq!(filters.type_counts(list.iter()).get("ac:0"), Some(&2));
+        filters.library = Some(1);
+        // The types chosen do not change the counts.
+        filters.types.insert("rc:7".into(), TypeState::Included);
+        filters.types.insert("ac:0".into(), TypeState::Excluded);
+        let counts = filters.type_counts(list.iter());
+        assert_eq!(counts.get("ac:0"), Some(&1));
+        assert_eq!(counts.get("rc:7"), Some(&1));
+        assert_eq!(counts.get("as:3"), None);
     }
 
     #[test]

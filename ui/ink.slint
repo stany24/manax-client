@@ -1300,6 +1300,8 @@ export component InkDialog inherits Rectangle {
 export component Pill inherits Rectangle {
     in property <string> text;
     in property <int> state;
+    /// Shown after the text; none when negative.
+    in property <int> count: -1;
     callback clicked();
 
     height: Theme.control-height;
@@ -1310,7 +1312,7 @@ export component Pill inherits Rectangle {
     background: self.state == 1 ? Theme.colors.accent-soft : touch.has-hover ? Theme.colors.control : transparent;
     forward-focus: focus;
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.text + (root.count >= 0 ? " " + root.count : "");
     accessible-checkable: true;
     accessible-checked: root.state != 0;
     accessible-action-default => {
@@ -1320,11 +1322,21 @@ export component Pill inherits Rectangle {
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
+        spacing: 6px;
         Text {
             text: (root.state == 2 ? "− " : "") + root.text;
             color: root.state == 1 ? Theme.colors.accent-soft-text : root.state == 2 ? Theme.colors.muted : Theme.colors.secondary;
             font-size: Theme.font-size;
             font-weight: root.state == 1 ? 500 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+
+        if root.count >= 0: Text {
+            text: root.count;
+            color: root.state == 1 ? Theme.colors.accent-soft-text : Theme.colors.muted;
+            font-size: Theme.font-size-caption;
+            font-weight: 600;
             vertical-alignment: center;
             accessible-role: none;
         }
