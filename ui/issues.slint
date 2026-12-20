@@ -241,6 +241,7 @@ export component IssuesView inherits Rectangle {
                         text: type.key != "" ? Texts.text(type.key) : type.name;
                         // Included, or excluded.
                         state: type.state;
+                        count: type.count;
                         clicked => {
                             IssuesData.cycle-type(type.id);
                         }

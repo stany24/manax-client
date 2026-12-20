@@ -84,6 +84,8 @@ export struct TypeChip {
     key: string,
     name: string,
     state: int,
+    // The issues of this type the other filters let through; negative while they are not there.
+    count: int,
 }
 
 export struct TagRow {
