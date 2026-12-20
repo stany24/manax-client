@@ -1,5 +1,6 @@
 //! The popup editing a serie: the form, kept here for what it holds several of, saved as
-//! the serie, then its relations on the series at the other end, then its volumes.
+//! the serie, then its volumes. The server gives the related series the inverse relations; one with several possible
+//! inverses is asked afterwards.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -586,94 +587,45 @@ fn volumes_edit(original: &[VolumeDto], rows: &[VolumeEditRow]) -> SerieVolumesE
     edit
 }
 
-/// The relations `serie_id` of another serie may get back from a relation of `serie_id` to it.
-fn inverses(relation_type: SerieRelationType) -> &'static [SerieRelationType] {
-    use SerieRelationType::{MainStory, Prequel, Sequel, SideStory, SpinOff};
-    match relation_type {
-        Prequel => &[Sequel],
-        Sequel => &[Prequel],
-        SideStory | SpinOff => &[MainStory],
-        MainStory => &[SideStory, SpinOff],
-    }
-}
-
-/// The change of the relations of one serie, towards the edited one.
-#[derive(Debug, PartialEq)]
-struct Mirror {
-    target: i64,
-    add: Option<SerieRelationType>,
-    remove: Vec<SerieRelationType>,
-}
-
-/// What the other series are to get, and those whose inverse is to be asked.
-fn mirror_plan(before: &[SerieRelationDto], after: &[SerieRelationDto]) -> (Vec<Mirror>, Vec<i64>) {
-    let has = |relations: &[SerieRelationDto], wanted: &SerieRelationDto| {
-        relations.iter().any(|relation| {
-            relation.related_serie_id == wanted.related_serie_id && relation.relation_type == wanted.relation_type
+/// The series whose inverse is to be asked: newly related with a type that has several. The server gives the others
+/// their inverse as it saves the serie.
+fn to_ask(before: &[SerieRelationDto], after: &[SerieRelationDto]) -> Vec<i64> {
+    after
+        .iter()
+        .filter(|relation| relation.relation_type.inverses().len() > 1)
+        .filter(|relation| {
+            !before.iter().any(|known| {
+                known.related_serie_id == relation.related_serie_id && known.relation_type == relation.relation_type
+            })
         })
-    };
-    let mut plan: Vec<Mirror> = Vec::new();
-    let mut ambiguous = Vec::new();
-    fn mirror(plan: &mut Vec<Mirror>, target: i64) -> &mut Mirror {
-        let position = plan.iter().position(|mirror| mirror.target == target);
-        let position = position.unwrap_or_else(|| {
-            plan.push(Mirror {
-                target,
-                add: None,
-                remove: Vec::new(),
-            });
-            plan.len() - 1
-        });
-        &mut plan[position]
-    }
-    for relation in after.iter().filter(|relation| !has(before, relation)) {
-        match inverses(relation.relation_type) {
-            [inverse] => mirror(&mut plan, relation.related_serie_id).add = Some(*inverse),
-            _ => ambiguous.push(relation.related_serie_id),
-        }
-    }
-    for relation in before.iter().filter(|relation| !has(after, relation)) {
-        for &candidate in inverses(relation.relation_type) {
-            // A relation still there can be the reason this inverse exists.
-            let justified = after.iter().any(|kept| {
-                kept.related_serie_id == relation.related_serie_id && inverses(kept.relation_type).contains(&candidate)
-            });
-            if !justified {
-                mirror(&mut plan, relation.related_serie_id).remove.push(candidate);
-            }
-        }
-    }
-    (plan, ambiguous)
+        .map(|relation| relation.related_serie_id)
+        .collect()
 }
 
-/// The relations of the target once mirrored; `None` when they do not change.
-fn mirrored(relations: &[SerieRelationDto], serie_id: i64, mirror: &Mirror) -> Option<Vec<SerieRelationDto>> {
-    let mut result = relations.to_vec();
-    result.retain(|relation| relation.related_serie_id != serie_id || !mirror.remove.contains(&relation.relation_type));
-    let mut changed = result.len() != relations.len();
-    if let Some(relation_type) = mirror.add
-        && !result
-            .iter()
-            .any(|relation| relation.related_serie_id == serie_id && relation.relation_type == relation_type)
-    {
-        // The inverse replaces what was there.
-        result.retain(|relation| relation.related_serie_id != serie_id);
-        result.push(SerieRelationDto {
-            related_serie_id: serie_id,
-            relation_type,
-        });
-        changed = true;
-    }
-    changed.then_some(result)
+/// `relations` with this one in place of any other to the same serie.
+fn with_relation(relations: &[SerieRelationDto], relation: SerieRelationDto) -> Vec<SerieRelationDto> {
+    relations
+        .iter()
+        .filter(|known| known.related_serie_id != relation.related_serie_id)
+        .chain([&relation])
+        .cloned()
+        .collect()
 }
 
 /// Only the relations are sent back, so a concurrent edit of the rest of the target survives.
-async fn apply_mirrors(api: &Arc<ManaxApi>, serie_id: i64, mirrors: &[Mirror]) -> Result<(), ApiError> {
-    for mirror in mirrors {
-        let target = api.serie(mirror.target).await?;
-        if let Some(relations) = mirrored(&target.relations, serie_id, mirror) {
-            api.set_serie_relations(mirror.target, &relations).await?;
-        }
+async fn answer_inverses(
+    api: &Arc<ManaxApi>,
+    serie_id: i64,
+    answers: &[(i64, SerieRelationType)],
+) -> Result<(), ApiError> {
+    for &(target, relation_type) in answers {
+        let relations = api.serie(target).await?.relations;
+        let inverse = SerieRelationDto {
+            related_serie_id: serie_id,
+            relation_type,
+        };
+        api.set_serie_relations(target, &with_relation(&relations, inverse))
+            .await?;
     }
     Ok(())
 }
@@ -681,7 +633,6 @@ async fn apply_mirrors(api: &Arc<ManaxApi>, serie_id: i64, mirrors: &[Mirror]) -
 struct Work {
     serie_id: i64,
     serie: SerieUpdateDto,
-    mirrors: Vec<Mirror>,
     volumes: Option<SerieVolumesEditDto>,
 }
 
@@ -689,7 +640,6 @@ impl Work {
     /// Can be tried again after a failure: only the volumes, last, cannot be sent twice, and they are all or nothing.
     async fn save(self, api: &Arc<ManaxApi>) -> Result<(), ApiError> {
         api.update_serie(self.serie_id, &self.serie).await?;
-        apply_mirrors(api, self.serie_id, &self.mirrors).await?;
         if let Some(volumes) = &self.volumes
             && *volumes != SerieVolumesEditDto::default()
         {
@@ -737,11 +687,10 @@ fn prepare(app: &Rc<App>, edit: &Edit) -> Work {
         creation: None,
         last_modification: None,
     };
-    let (mirrors, ambiguous) = match data.get_show_related() {
-        true => mirror_plan(&edit.relations_before, &serie.relations),
-        false => Default::default(),
+    *edit.ambiguous.borrow_mut() = match data.get_show_related() {
+        true => to_ask(&edit.relations_before, &serie.relations),
+        false => Vec::new(),
     };
-    *edit.ambiguous.borrow_mut() = ambiguous;
     let volumes = edit
         .volumes
         .as_ref()
@@ -749,7 +698,6 @@ fn prepare(app: &Rc<App>, edit: &Edit) -> Work {
     Work {
         serie_id: edit.serie_id,
         serie,
-        mirrors,
         volumes,
     }
 }
@@ -779,7 +727,7 @@ fn ask_inverses(app: &Rc<App>, edit: &Rc<Edit>) {
     let serie_id = edit.serie_id;
     let weak = Rc::downgrade(app);
     let popup = Popup::new(PopupKind::Inverse, move |api, _| {
-        let mirrors: Vec<Mirror> = weak
+        let answers: Vec<(i64, SerieRelationType)> = weak
             .upgrade()
             .map(|app| {
                 let window = app.window();
@@ -788,16 +736,12 @@ fn ask_inverses(app: &Rc<App>, edit: &Rc<Edit>) {
                     .iter()
                     .zip(rows.iter())
                     .filter_map(|(&target, row)| {
-                        Some(Mirror {
-                            target,
-                            add: Some(*RELATION_TYPES.get(usize::try_from(row.choice).ok()?)?),
-                            remove: Vec::new(),
-                        })
+                        Some((target, *RELATION_TYPES.get(usize::try_from(row.choice).ok()?)?))
                     })
                     .collect()
             })
             .unwrap_or_default();
-        async move { apply_mirrors(&api, serie_id, &mirrors).await }
+        async move { answer_inverses(&api, serie_id, &answers).await }
     });
     popup::open(app, popup, Form::default());
 }
@@ -990,39 +934,22 @@ mod tests {
     }
 
     #[test]
-    fn a_relation_is_given_back_to_the_other_serie() {
-        let before = [relation(2, Sequel), relation(3, SideStory), relation(5, Prequel)];
-        let after = [relation(3, SpinOff), relation(4, MainStory), relation(5, Prequel)];
-        let (plan, ambiguous) = mirror_plan(&before, &after);
-        // 3 goes from side story to spin-off: both are given back as main story, which stays.
-        assert_eq!(
-            plan,
-            [
-                Mirror {
-                    target: 3,
-                    add: Some(MainStory),
-                    remove: Vec::new()
-                },
-                Mirror {
-                    target: 2,
-                    add: None,
-                    remove: vec![Prequel]
-                },
-            ]
-        );
-        assert_eq!(ambiguous, [4]);
+    fn only_a_new_main_story_has_its_inverse_asked() {
+        let before = [relation(2, Sequel), relation(3, MainStory), relation(5, Prequel)];
+        let after = [
+            relation(2, MainStory),
+            relation(3, MainStory),
+            relation(4, SideStory),
+            relation(6, MainStory),
+        ];
+        assert_eq!(to_ask(&before, &after), [2, 6]);
     }
 
     #[test]
     fn the_other_serie_keeps_its_other_relations() {
         let target = [relation(1, Prequel), relation(9, Sequel)];
-        let add = |add, remove| Mirror { target: 2, add, remove };
-        let result = mirrored(&target, 1, &add(Some(SideStory), Vec::new())).unwrap();
-        assert_eq!(pairs(&result), [(9, Sequel), (1, SideStory)]);
-        let result = mirrored(&target, 1, &add(None, vec![Prequel])).unwrap();
-        assert_eq!(pairs(&result), [(9, Sequel)]);
-        assert!(mirrored(&target, 1, &add(Some(Prequel), Vec::new())).is_none());
-        assert!(mirrored(&target, 1, &add(None, vec![Sequel])).is_none());
+        let result = with_relation(&target, relation(1, SpinOff));
+        assert_eq!(pairs(&result), [(9, Sequel), (1, SpinOff)]);
     }
 
     #[test]
