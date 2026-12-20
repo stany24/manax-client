@@ -20,7 +20,6 @@ use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
-use crate::runtime::background;
 use crate::serie_page::tag_chips;
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
@@ -125,7 +124,7 @@ fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
         state.version
     };
     let allowed = app.store().allows_action(Action::ReadProgress);
-    let Some(api) = app.api().filter(|_| allowed) else {
+    let Some(session) = app.session().filter(|_| allowed) else {
         recent.state.borrow_mut().items.clear();
         render(app, recent);
         return;
@@ -133,7 +132,12 @@ fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
     let app = app.clone();
     let recent = Rc::downgrade(recent);
     App::spawn(async move {
-        let result = background(async move { api.continue_reading(CONTINUE_COUNT).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.continue_reading(CONTINUE_COUNT).await })
+            .await
+        else {
+            return;
+        };
         let Some(recent) = recent.upgrade() else { return };
         if recent.state.borrow().version != version {
             return;
@@ -144,7 +148,7 @@ fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
                 render(&app, &recent);
             }
             Err(error) => {
-                app.failed(&error);
+                session.failed(&error);
             }
         }
     });

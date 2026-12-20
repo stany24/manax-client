@@ -1,7 +1,6 @@
 //! The server's limits, the owner's alone: their tab of the server settings.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use manax_library::dto::limits::ServerLimitsDto;
 use manax_library::dto::user::UserRole;
@@ -9,7 +8,6 @@ use slint::ComponentHandle;
 
 use crate::app::{App, bind};
 use crate::form_bounds::{self, Slot};
-use crate::runtime::background;
 use crate::store::Stage;
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, ServerSettingsData, notices};
@@ -116,22 +114,23 @@ fn read_form(data: &ServerSettingsData) -> ServerLimitsDto {
 }
 
 fn apply(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let window = app.window();
     let data = window.global::<ServerSettingsData>();
     let limits = read_form(&data);
     show_form(&data, &limits);
-    let session = api.clone();
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.set_server_limits(&limits).await }).await;
-        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
+        let Some(result) = session
+            .ask(|api| async move { api.set_server_limits(&limits).await })
+            .await
+        else {
             return;
-        }
+        };
         match result {
             Ok(()) => notices::show(&app, "SettingsUpdated"),
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 notices::show(&app, &key);
             }
         }

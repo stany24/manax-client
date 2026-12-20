@@ -1,7 +1,6 @@
 //! The sidebar: history arrows and the page entries, each shown when the user's permissions open its page.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
@@ -14,7 +13,6 @@ use crate::navigation::Page;
 use crate::persons::PersonsPage;
 use crate::ranks::RanksPage;
 use crate::reading_history::HistoryPage;
-use crate::runtime::background;
 use crate::server_settings::ServerSettingsPage;
 use crate::stats::{ServerStatsPage, UserStatsPage};
 use crate::tags::TagsPage;
@@ -57,18 +55,16 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 /// Loads the permissions of the signed-in user. Until they come, or when they cannot be read, only the entries that
 /// need none are shown.
 pub fn load_permissions(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
-    let session = api.clone();
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.my_permissions().await }).await;
-        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
+        let Some(result) = session.ask(|api| async move { api.my_permissions().await }).await else {
             return;
-        }
+        };
         match result {
             Ok(permissions) => permissions_changed(&app, &permissions),
             Err(error) => {
-                app.failed(&error);
+                session.failed(&error);
             }
         }
     });

@@ -13,7 +13,6 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
-use crate::runtime::background;
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
@@ -134,10 +133,10 @@ fn create(app: &Rc<App>) {
 
 /// Keeps the last length told when the server does not answer: it checks the password anyway.
 fn show_password_rules(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        if let Ok(rules) = background(async move { api.password_rules().await }).await {
+        if let Some(Ok(rules)) = session.ask(|api| async move { api.password_rules().await }).await {
             let window = app.window();
             window
                 .global::<PopupData>()
@@ -190,7 +189,7 @@ fn reset_password(app: &Rc<App>) {
     let Some(popup) = app.popup.borrow().clone() else {
         return;
     };
-    let (Some(id), Some(api)) = (popup.user(), app.api()) else {
+    let (Some(id), Some(session)) = (popup.user(), app.session()) else {
         return;
     };
     let window = app.window();
@@ -202,8 +201,10 @@ fn reset_password(app: &Rc<App>) {
     data.set_error(Default::default());
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.reset_password(id).await }).await;
-        let result = result.map_err(|error| app.failed(&error));
+        let Some(result) = session.ask(|api| async move { api.reset_password(id).await }).await else {
+            return;
+        };
+        let result = result.map_err(|error| session.failed(&error));
         if !popup::is_open(&app, &popup) {
             return;
         }
@@ -251,11 +252,13 @@ fn edit_permissions(app: &Rc<App>, id: i64) {
         async move { api.set_user_permissions(id, &permissions).await }
     });
     let popup = popup::open(app, popup, Form::default());
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.user_permissions(id).await }).await;
-        let result = result.map_err(|error| app.failed(&error));
+        let Some(result) = session.ask(|api| async move { api.user_permissions(id).await }).await else {
+            return;
+        };
+        let result = result.map_err(|error| session.failed(&error));
         if !popup::is_open(&app, &popup) {
             return;
         }

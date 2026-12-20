@@ -3,8 +3,9 @@
 
 use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use manax_library::api::ApiError;
+use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::age_rating::{AgeRatingCreateDto, AgeRatingDto, AgeRatingUpdateDto};
 use manax_library::dto::feature::{Feature, FeatureType};
 use manax_library::dto::library::{LibraryCreateDto, LibraryDto, LibraryUpdateDto};
@@ -18,7 +19,7 @@ use crate::app::{App, bind};
 use crate::form_bounds::{self, Slot};
 use crate::models::patch;
 use crate::popup::{self, Form, Popup};
-use crate::runtime::background;
+use crate::session::Session;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
@@ -194,7 +195,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
 /// Sends the settings of one tab over the ones stored now: what is edited in the other is left out.
 fn apply(app: &Rc<App>, tab: Tab) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     // Read now: the page may be left before the stored ones arrive.
     let window = app.window();
     let data = window.global::<ServerSettingsData>();
@@ -202,12 +203,12 @@ fn apply(app: &Rc<App>, tab: Tab) {
     let edited = issue_fields(&data, storage_fields(&data, SettingsDataDto::default()));
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move {
+        let call = |api: Arc<ManaxApi>| async move {
             let stored = api.server_settings().await?;
             api.set_server_settings(&merge(tab, stored, edited)).await
-        })
-        .await;
-        outcome(&app, result, "SettingsUpdated");
+        };
+        let Some(result) = session.ask(call).await else { return };
+        outcome(&app, &session, result, "SettingsUpdated");
     });
 }
 
@@ -238,11 +239,11 @@ fn merge(tab: Tab, stored: SettingsDataDto, edited: SettingsDataDto) -> Settings
     }
 }
 
-fn outcome(app: &Rc<App>, result: Result<(), ApiError>, success: &str) {
+fn outcome(app: &Rc<App>, session: &Session, result: Result<(), ApiError>, success: &str) {
     match result {
         Ok(()) => notices::show(app, success),
         Err(error) => {
-            let key = app.failed(&error);
+            let key = session.failed(&error);
             notices::show(app, &key);
         }
     }
@@ -250,7 +251,7 @@ fn outcome(app: &Rc<App>, result: Result<(), ApiError>, success: &str) {
 
 /// Sends only the features switched here, so that the ones switched elsewhere meanwhile are kept.
 fn apply_features(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let switched: Vec<Feature> = {
         let state = page.state.borrow();
         state
@@ -268,8 +269,13 @@ fn apply_features(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.set_features(&switched).await }).await;
-        outcome(&app, result, "FeaturesUpdated");
+        let Some(result) = session
+            .ask(|api| async move { api.set_features(&switched).await })
+            .await
+        else {
+            return;
+        };
+        outcome(&app, &session, result, "FeaturesUpdated");
     });
 }
 
@@ -409,10 +415,15 @@ fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
         ..Form::default()
     };
     let popup = popup::open(app, popup, form);
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.save_point_deletion_preview(id).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.save_point_deletion_preview(id).await })
+            .await
+        else {
+            return;
+        };
         if !popup::is_open(&app, &popup) {
             return;
         }
@@ -430,7 +441,7 @@ fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
             }
             // The deletion is checked again when asked for, so failing to look ahead does not stop it.
             Err(error) => {
-                app.failed(&error);
+                session.failed(&error);
                 data.set_preview(2);
             }
         }

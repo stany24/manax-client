@@ -15,7 +15,6 @@ use tokio::sync::mpsc;
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched, Picture};
 use crate::popup::{self, Form, Popup};
-use crate::runtime::background;
 use crate::ui_int::to_ui;
 use crate::{PopupData, PopupKind, SerieLinkRow, SerieOption, UploadSettingsData, cleanup, collate, notices};
 
@@ -161,12 +160,18 @@ pub fn attach_links(app: &Rc<App>, data: UploadSettingsData) {
         change_link(&app, directory.into(), i64::from(serie_id));
     }));
     data.on_remove_link(bind!(app, |app, directory| {
-        let Some(api) = app.api() else { return };
+        let Some(session) = app.session() else { return };
         let directory = String::from(directory);
         App::spawn(async move {
-            match background(async move { api.delete_serie_link(&directory).await }).await {
+            let Some(result) = session
+                .ask(|api| async move { api.delete_serie_link(&directory).await })
+                .await
+            else {
+                return;
+            };
+            match result {
                 Ok(()) => load_links(&app),
-                Err(error) => notices::show(&app, &app.failed(&error)),
+                Err(error) => notices::show(&app, &session.failed(&error)),
             }
         });
     }));
@@ -179,11 +184,14 @@ pub fn load_links(app: &Rc<App>) {
     if !app.store().can(Permission::UploadChapter) {
         return;
     }
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     app.store().ensure_series(app);
     let app = app.clone();
     App::spawn(async move {
-        match background(async move { api.serie_links().await }).await {
+        let Some(result) = session.ask(|api| async move { api.serie_links().await }).await else {
+            return;
+        };
+        match result {
             Ok(mut links) => {
                 links.sort_by(|a, b| cleanup::natural_compare(a.directory.as_ref(), b.directory.as_ref()));
                 let rows: Vec<SerieLinkRow> = links
@@ -199,22 +207,22 @@ pub fn load_links(app: &Rc<App>) {
                     .global::<UploadSettingsData>()
                     .set_links(ModelRc::from(Rc::new(VecModel::from(rows))));
             }
-            Err(error) => notices::show(&app, &app.failed(&error)),
+            Err(error) => notices::show(&app, &session.failed(&error)),
         }
     });
 }
 
 fn change_link(app: &Rc<App>, directory: String, current: i64) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
         let asked = directory.clone();
-        let candidates = background(async move { api.serie_link_candidates(&asked, None).await })
-            .await
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "could not load the serie candidates");
-                Vec::new()
-            });
+        let answer = session.ask(|api| async move { api.serie_link_candidates(&asked, None).await });
+        let Some(result) = answer.await else { return };
+        let candidates = result.unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not load the serie candidates");
+            Vec::new()
+        });
         let about = About::Link(title_of(&app, current));
         if pick(&app, &directory, about, candidates).await.is_some() {
             load_links(&app);

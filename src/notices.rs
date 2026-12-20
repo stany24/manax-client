@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use manax_library::dto::save_point::SavePointDeletionDto;
@@ -11,7 +10,6 @@ use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
 use crate::models::patch;
-use crate::runtime::background;
 use crate::{AppWindow, Notice, NoticesData};
 
 /// How long a notice stays when it closes by itself.
@@ -199,18 +197,15 @@ pub fn stand(app: &App, key: &'static str, holds: bool) {
 
 /// Asks for the deletions running, on each connection of the push channel.
 pub fn catch_up(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
-    let session = api.clone();
+    let Some(session) = app.session() else { return };
     let asked = app.notices.borrow().news_count;
     let app = app.clone();
     App::spawn(async move {
         // Refused without the permission to read the save points, whose deletions are not notified either.
-        let Ok(running) = background(async move { api.save_point_deletions().await }).await else {
+        let Some(Ok(running)) = session.ask(|api| async move { api.save_point_deletions().await }).await else {
             return;
         };
-        if app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
-            change(&app, |notices| notices.caught_up(asked, &running));
-        }
+        change(&app, |notices| notices.caught_up(asked, &running));
     });
 }
 

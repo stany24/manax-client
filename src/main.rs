@@ -58,6 +58,7 @@ mod serie_page;
 mod serie_pick;
 mod series;
 mod server_settings;
+mod session;
 mod sidebar;
 mod source_engine;
 mod source_import;

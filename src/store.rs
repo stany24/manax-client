@@ -848,7 +848,7 @@ impl Store {
     /// Gives the serie the rank, or none, at once, and asks the server; put back as it was, with a notice, when the
     /// server refuses.
     pub fn give_rank(&self, app: &Rc<App>, serie_id: i64, rank: Option<i64>) {
-        let Some(api) = app.api() else { return };
+        let Some(session) = app.session() else { return };
         let (before, generation) = {
             let mut caches = self.caches.borrow_mut();
             let Some(before) = caches.give_rank(serie_id, rank) else {
@@ -859,15 +859,16 @@ impl Store {
         self.dispatch(app, &[Change::MyRanks]);
         let app = app.clone();
         App::spawn(async move {
-            let result = background(async move {
+            let call = |api: Arc<ManaxApi>| async move {
                 match rank {
                     Some(rank_id) => api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await,
                     None => api.remove_my_rank(serie_id).await,
                 }
-            })
-            .await;
-            let Err(error) = result else { return };
-            let key = app.failed(&error);
+            };
+            let Some(Err(error)) = session.ask(call).await else {
+                return;
+            };
+            let key = session.failed(&error);
             notices::show(&app, &key);
             let store = app.store();
             let restored = {
@@ -986,7 +987,7 @@ impl Store {
         V: Send + 'static,
         F: Future<Output = Result<V, ApiError>> + Send + 'static,
     {
-        let Some(api) = app.api() else { return };
+        let Some(session) = app.session() else { return };
         let generation = {
             let mut caches = self.caches.borrow_mut();
             if !start(&mut caches) {
@@ -997,7 +998,7 @@ impl Store {
         let app = app.clone();
         App::spawn(async move {
             let outcome = drive(
-                || background(fetch(api.clone())),
+                || background(fetch(session.api())),
                 |result| {
                     let mut caches = app.store().caches.borrow_mut();
                     (caches.generation == generation).then(|| finish(&mut caches, result))
@@ -1007,7 +1008,7 @@ impl Store {
             match outcome {
                 Outcome::Done => done(&app, None),
                 Outcome::Failed(error) => {
-                    let key = app.failed(&error);
+                    let key = session.failed(&error);
                     done(&app, Some(key));
                 }
                 Outcome::Dropped => {}
@@ -1489,7 +1490,7 @@ pub fn load_own<P, T, F>(
     T: Send + 'static,
     F: Future<Output = Result<T, ApiError>> + Send + 'static,
 {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     if !start(&mut slot(page)) {
         return;
     }
@@ -1497,14 +1498,15 @@ pub fn load_own<P, T, F>(
     App::spawn(async move {
         // Released before `failed`: a lost session closes the page.
         let outcome = drive(
-            || background(fetch(api.clone())),
-            |result| Some(slot(&page).finish(result)),
+            || background(fetch(session.api())),
+            // The page of a session that ended is closed, and its answer dropped.
+            |result| session.is_current().then(|| slot(&page).finish(result)),
         )
         .await;
         match outcome {
             Outcome::Done => {}
             Outcome::Failed(error) => {
-                app.failed(&error);
+                session.failed(&error);
             }
             Outcome::Dropped => return,
         }
@@ -1547,7 +1549,7 @@ pub fn listen(app: &Rc<App>, api: &Arc<ManaxApi>) {
     App::spawn(async move {
         while let Some(event) = events.recv().await {
             let Some(app) = app.upgrade() else { return };
-            if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
+            if !app.current.is(&session) {
                 return;
             }
             app.store().apply(&app, event);

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use manax_library::api::ApiError;
+use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
 use manax_library::dto::read::{ReadCreateDto, is_finished};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -21,7 +21,8 @@ use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use crate::app::{App, bind};
 use crate::images::{DecodeError, Pixels, decode_to_width};
 use crate::reader_settings::{self, PageFit, ReadingMode};
-use crate::runtime::{background, compute, page_permits};
+use crate::runtime::{compute, page_permits};
+use crate::session::Session;
 use crate::store::Change;
 use crate::ui_int::{to_ui, ui_index};
 use crate::{AppWindow, PageSlot};
@@ -1035,7 +1036,7 @@ fn set_status(app: &Rc<App>, page: &Rc<ReaderPage>, status: String) {
 
 /// Opens the chapter at `index` of the serie's chapters, at its last page if `at_end`.
 fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize, at_end: bool) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let Some(chapter_id) = page.chapters.get(index).map(|chapter| chapter.id) else {
         return;
     };
@@ -1061,7 +1062,12 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize, at_end: bool
     let app = app.clone();
     let weak = Rc::downgrade(page);
     App::spawn(async move {
-        let result = background(async move { api.chapter_page_sizes(chapter_id).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.chapter_page_sizes(chapter_id).await })
+            .await
+        else {
+            return;
+        };
         let Some(page) = weak.upgrade() else { return };
         {
             let mut state = page.state.borrow_mut();
@@ -1075,7 +1081,7 @@ fn load_chapter(app: &Rc<App>, page: &Rc<ReaderPage>, index: usize, at_end: bool
                 }
                 Err(error) => {
                     drop(state);
-                    let key = app.failed(&error);
+                    let key = session.failed(&error);
                     set_status(&app, &page, key);
                     return;
                 }
@@ -1163,13 +1169,16 @@ fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>, leaving: bool) {
             mark: false,
         }
     };
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        match background(async move { api.mark_as_read(&read).await }).await {
+        let Some(result) = session.ask(|api| async move { api.mark_as_read(&read).await }).await else {
+            return;
+        };
+        match result {
             Ok(()) => app.store().history_reported(&app),
             Err(error) => {
-                app.failed(&error);
+                session.failed(&error);
             }
         }
     });
@@ -1223,7 +1232,7 @@ fn viewport_changed(app: &Rc<App>, page: &Rc<ReaderPage>, offset: f32, width: f3
 
 /// Requests the pages around the screen that are not shown at their width yet, and releases the far ones.
 fn schedule(app: &Rc<App>, page: &Rc<ReaderPage>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let scale = app.window().window().scale_factor();
     let mut state = page.state.borrow_mut();
     if state.suspended || state.slots.is_empty() {
@@ -1261,25 +1270,18 @@ fn schedule(app: &Rc<App>, page: &Rc<ReaderPage>) {
             continue;
         }
         state.in_flight.insert(index);
-        request(app, page, &state, api.clone(), index, target);
+        request(app, page, &state, &session, index, target);
     }
 }
 
-fn request(
-    app: &Rc<App>,
-    page: &Rc<ReaderPage>,
-    state: &ReaderState,
-    api: Arc<manax_library::api::ManaxApi>,
-    index: usize,
-    target: u32,
-) {
+fn request(app: &Rc<App>, page: &Rc<ReaderPage>, state: &ReaderState, session: &Session, index: usize, target: u32) {
     let shared = state.shared.clone();
     let generation = state.generation;
     let chapter_id = state.chapter_id;
-    let app = app.clone();
+    let (app, session) = (app.clone(), session.clone());
     let page = Rc::downgrade(page);
     App::spawn(async move {
-        let result = background(async move {
+        let call = |api: Arc<ManaxApi>| async move {
             let Ok(_permit) = page_permits().acquire_owned().await else {
                 return PageResult::Skipped;
             };
@@ -1305,13 +1307,21 @@ fn request(
                 Ok(pixels) => PageResult::Loaded(pixels),
                 Err(error) => PageResult::Undecodable(error),
             }
-        })
-        .await;
-        page_loaded(&app, &page, generation, index, target, result);
+        };
+        let Some(result) = session.ask(call).await else { return };
+        page_loaded(&app, &session, &page, generation, index, target, result);
     });
 }
 
-fn page_loaded(app: &Rc<App>, page: &Weak<ReaderPage>, generation: u64, index: usize, target: u32, result: PageResult) {
+fn page_loaded(
+    app: &Rc<App>,
+    session: &Session,
+    page: &Weak<ReaderPage>,
+    generation: u64,
+    index: usize,
+    target: u32,
+    result: PageResult,
+) {
     let Some(page) = page.upgrade() else { return };
     {
         let mut state = page.state.borrow_mut();
@@ -1345,7 +1355,7 @@ fn page_loaded(app: &Rc<App>, page: &Weak<ReaderPage>, generation: u64, index: u
             PageResult::Failed(error) => {
                 state.failed.insert(index);
                 drop(state);
-                app.failed(&error);
+                session.failed(&error);
                 return;
             }
         }

@@ -6,11 +6,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use manax_library::api::ManaxApi;
 use slint::ComponentHandle;
 
 use crate::app::App;
 use crate::images::{Pixels, decode_to_cover, decode_to_width};
-use crate::runtime::{background, compute, poster_permits};
+use crate::runtime::{compute, poster_permits};
 use crate::store::Change;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,10 +66,9 @@ pub fn fetch(
     canceled: Arc<AtomicBool>,
     done: impl FnOnce(Fetched<slint::Image>) + 'static,
 ) {
-    let Some(api) = app.api() else { return };
-    let app = app.clone();
+    let Some(session) = app.session() else { return };
     App::spawn(async move {
-        let result = background(async move {
+        let call = |api: Arc<ManaxApi>| async move {
             let _permit = poster_permits().acquire_owned().await;
             if canceled.load(Ordering::Relaxed) {
                 return Ok(Fetched::Canceled);
@@ -92,12 +92,12 @@ pub fn fetch(
                     Fetched::Failed
                 }
             })
-        })
-        .await;
-        done(match result {
-            Ok(fetched) => fetched.map(Pixels::into_image),
-            Err(error) => {
-                app.failed(&error);
+        };
+        done(match session.ask(call).await {
+            None => Fetched::Canceled,
+            Some(Ok(fetched)) => fetched.map(Pixels::into_image),
+            Some(Err(error)) => {
+                session.failed(&error);
                 Fetched::Failed
             }
         });

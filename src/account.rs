@@ -1,14 +1,12 @@
 //! The account of the signed-in user on the UI settings page: changing the password.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use slint::ComponentHandle;
 
 use crate::app::{App, bind};
 use crate::navigation::Page;
 use crate::password;
-use crate::runtime::background;
 use crate::ui_int::to_ui;
 use crate::{AccountData, AppWindow};
 
@@ -44,10 +42,10 @@ fn edited(app: &App) {
 
 /// Asks the server for the length of a new password. Kept when it does not answer: it checks the password anyway.
 pub fn load_rules(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        if let Ok(rules) = background(async move { api.password_rules().await }).await {
+        if let Some(Ok(rules)) = session.ask(|api| async move { api.password_rules().await }).await {
             app.window()
                 .global::<AccountData>()
                 .set_min_password_length(to_ui(rules.min_length));
@@ -68,27 +66,27 @@ fn change(app: &Rc<App>) {
     {
         return;
     }
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     data.set_busy(true);
     data.set_status(Default::default());
-    let session = api.clone();
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.change_password(&current, &password).await }).await;
+        let answer = session
+            .ask(|api| async move { api.change_password(&current, &password).await })
+            .await;
         let window = app.window();
         let data = window.global::<AccountData>();
         data.set_busy(false);
+        let Some(result) = answer else { return };
         let status = match result {
             Ok(_) => {
                 tracing::info!("password changed");
                 None
             }
-            Err(error) => Some(app.failed(&error)),
+            Err(error) => Some(session.failed(&error)),
         };
-        // The page may be left, or the session over.
-        if !matches!(app.current_page(), Some(Page::Settings))
-            || !app.api().is_some_and(|api| Arc::ptr_eq(&api, &session))
-        {
+        // The page may be left, as it is when the session was refused.
+        if !matches!(app.current_page(), Some(Page::Settings)) {
             return;
         }
         if status.is_none() {

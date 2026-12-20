@@ -18,7 +18,6 @@ use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::popup::{self, Form, Popup};
-use crate::runtime::background;
 use crate::store::Change;
 use crate::ui_int::{to_ui, ui_index};
 use crate::view::{self, View};
@@ -153,7 +152,7 @@ fn refresh(app: &Rc<App>, page: &Rc<HistoryPage>) {
         (state.version, state.entries.len().clamp(PAGE_SIZE, MAX_COUNT))
     };
     let allowed = app.store().allows_action(Action::ReadProgress);
-    let Some(api) = app.api().filter(|_| allowed) else {
+    let Some(session) = app.session().filter(|_| allowed) else {
         page.state.borrow_mut().entries.clear();
         render(app, page);
         return;
@@ -161,7 +160,12 @@ fn refresh(app: &Rc<App>, page: &Rc<HistoryPage>) {
     let app = app.clone();
     let page = Rc::downgrade(page);
     App::spawn(async move {
-        let result = background(async move { api.history(count as u32, None).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.history(count as u32, None).await })
+            .await
+        else {
+            return;
+        };
         let Some(page) = page.upgrade() else { return };
         if page.state.borrow().version != version {
             return;
@@ -184,7 +188,7 @@ fn refresh(app: &Rc<App>, page: &Rc<HistoryPage>) {
                 state.error = None;
             }
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 page.state.borrow_mut().error = Some(key);
             }
         }
@@ -205,12 +209,17 @@ fn load_more(app: &Rc<App>, page: &Rc<HistoryPage>) {
         state.loading_more = true;
         (state.version, before)
     };
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     render(app, page);
     let app = app.clone();
     let page = Rc::downgrade(page);
     App::spawn(async move {
-        let result = background(async move { api.history(PAGE_SIZE as u32, Some(before)).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.history(PAGE_SIZE as u32, Some(before)).await })
+            .await
+        else {
+            return;
+        };
         let Some(page) = page.upgrade() else { return };
         if page.state.borrow().version != version {
             return;
@@ -225,7 +234,7 @@ fn load_more(app: &Rc<App>, page: &Rc<HistoryPage>) {
                 state.error = None;
             }
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 let mut state = page.state.borrow_mut();
                 state.loading_more = false;
                 state.error = Some(key);
@@ -236,11 +245,16 @@ fn load_more(app: &Rc<App>, page: &Rc<HistoryPage>) {
 }
 
 fn remove(app: &Rc<App>, page: &Rc<HistoryPage>, serie_id: i64) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     let page = Rc::downgrade(page);
     App::spawn(async move {
-        let result = background(async move { api.remove_from_history(serie_id).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.remove_from_history(serie_id).await })
+            .await
+        else {
+            return;
+        };
         let Some(page) = page.upgrade() else { return };
         match result {
             Ok(()) => {
@@ -252,7 +266,7 @@ fn remove(app: &Rc<App>, page: &Rc<HistoryPage>, serie_id: i64) {
                 refresh(&app, &page);
             }
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 page.state.borrow_mut().error = Some(key);
             }
         }
