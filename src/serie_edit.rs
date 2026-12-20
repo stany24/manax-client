@@ -19,7 +19,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched};
 use crate::browse::full_name;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, OldForm, Popup};
 use crate::prepare;
 use crate::store::{Change, Stage};
 use crate::ui_int::{to_ui, ui_index};
@@ -278,7 +278,7 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     let state = edit.clone();
     let weak = Rc::downgrade(app);
     // The call reads the form as it is when confirmed.
-    let popup = Popup::new(PopupKind::Serie, move |api, _| {
+    let popup = Popup::old(PopupKind::Serie, move |api, _| {
         let work = weak.upgrade().map(|app| prepare(&app, &state));
         async move {
             match work {
@@ -346,7 +346,7 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     for field in [TAGS, PERSONS, RELATIONS, SIMILAR] {
         set_field(app, &edit, field);
     }
-    let popup = popup::open(app, popup, Form::default());
+    let popup = popup::open_old(app, popup, OldForm::default());
     if store.allows(Permission::ReadAgeRatings) {
         store.subscribe(&popup, |app, popup, change| {
             if *change == Change::AgeRatings {
@@ -726,7 +726,7 @@ fn ask_inverses(app: &Rc<App>, edit: &Rc<Edit>) {
 
     let serie_id = edit.serie_id;
     let weak = Rc::downgrade(app);
-    let popup = Popup::new(PopupKind::Inverse, move |api, _| {
+    let popup = Popup::old(PopupKind::Inverse, move |api, _| {
         let answers: Vec<(i64, SerieRelationType)> = weak
             .upgrade()
             .map(|app| {
@@ -743,7 +743,7 @@ fn ask_inverses(app: &Rc<App>, edit: &Rc<Edit>) {
             .unwrap_or_default();
         async move { answer_inverses(&api, serie_id, &answers).await }
     });
-    popup::open(app, popup, Form::default());
+    popup::open_old(app, popup, OldForm::default());
 }
 
 #[derive(Clone, Copy, PartialEq)]

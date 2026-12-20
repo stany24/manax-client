@@ -12,7 +12,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::{App, bind};
 use crate::browse::{self, BrowsePage};
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Form, NameForm, Popup};
 use crate::store::{self, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::{AppWindow, CategoriesData, PopupData, PopupKind, SplitRow};
@@ -28,15 +28,12 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_create(bind!(app, |app, name| {
         let popup = Popup::checked(
             PopupKind::Category,
-            |form| category_of(form).is_valid(),
-            |api, form| async move { api.create_category(&category_of(&form)).await.map(drop) },
+            NameForm(name.into()),
+            category_of,
+            |api, category| async move { api.create_category(&category).await.map(drop) },
         )
         .then(reload);
-        let form = Form {
-            name: name.into(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 
     data.on_rename(bind!(app, |app, id| {
@@ -44,29 +41,22 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(category) = category(&app, id) else { return };
         let popup = Popup::checked(
             PopupKind::Category,
-            |form| rename_of(form).is_valid(),
-            move |api, form| async move { api.update_category(id, &rename_of(&form)).await },
+            NameForm(category.name),
+            rename_of,
+            move |api, category| async move { api.update_category(id, &category).await },
         )
         .then(reload);
-        let form = Form {
-            name: category.name,
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(category) = category(&app, id) else { return };
-        let popup = Popup::new(PopupKind::DeleteCategory, move |api, _| async move {
+        let popup = Popup::confirmation(PopupKind::DeleteCategory, category.name, move |api| async move {
             api.delete_category(id).await
         })
         .then(reload);
-        let form = Form {
-            name: category.name,
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 
     data.on_move(bind!(app, |app, id, step| {
@@ -140,87 +130,114 @@ fn status(categories: Stage<&Vec<UserCategoryDto>>) -> String {
     categories.status(|list| if list.is_empty() { "NoCategories" } else { "" })
 }
 
-fn category_of(form: &Form) -> UserCategoryCreateDto {
-    UserCategoryCreateDto {
-        name: form.name.clone(),
+fn category_of(name: String) -> Option<UserCategoryCreateDto> {
+    Some(UserCategoryCreateDto { name }).filter(UserCategoryCreateDto::is_valid)
+}
+
+fn rename_of(name: String) -> Option<UserCategoryUpdateDto> {
+    Some(UserCategoryUpdateDto { name }).filter(UserCategoryUpdateDto::is_valid)
+}
+
+/// The category the popup of a serie makes: `Some(None)` with the field left empty, as it is optional.
+fn new_category_of(name: String) -> Option<Option<UserCategoryCreateDto>> {
+    match name.is_empty() {
+        true => Some(None),
+        false => category_of(name).map(Some),
     }
 }
 
-fn rename_of(form: &Form) -> UserCategoryUpdateDto {
-    UserCategoryUpdateDto {
-        name: form.name.clone(),
-    }
+/// The categories of a serie.
+struct SerieForm {
+    /// Those offered, in the order shown, with whether the serie was in each. Empty until they are loaded.
+    offered: Rc<RefCell<Vec<(i64, bool)>>>,
 }
 
-/// The category the popup of a serie makes, none with the field left empty.
-fn new_category_of(form: &Form) -> Option<UserCategoryCreateDto> {
-    (!form.name.is_empty()).then(|| category_of(form))
+struct SerieCategories {
+    /// Each category the serie goes in (or out of).
+    changes: Vec<(i64, bool)>,
+    new: Option<UserCategoryCreateDto>,
+}
+
+impl Form for SerieForm {
+    type Value = SerieCategories;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_name(Default::default());
+        data.set_splits(ModelRc::default());
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<SerieCategories> {
+        let checked = popup::checked_rows(app);
+        let offered = self.offered.borrow();
+        let changes = offered.iter().enumerate().filter_map(|(index, (id, was))| {
+            let is = checked.contains(&index);
+            (is != *was).then_some((*id, is))
+        });
+        Some(SerieCategories {
+            changes: changes.collect(),
+            new: new_category_of(popup::trimmed(app.window().global::<PopupData>().get_name()))?,
+        })
+    }
 }
 
 /// The popup of the serie page: a checkbox for each category, and a field to make a new one that gets the serie.
 pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
     let Some(session) = app.session() else { return };
-    // The categories offered, by position, with whether the serie was in each.
     let offered: Rc<RefCell<Vec<(i64, bool)>>> = Rc::default();
-    let shared = offered.clone();
-    // The new category is optional.
-    let valid = |form: &Form| new_category_of(form).is_none_or(|category| category.is_valid());
-    let popup = Popup::checked(PopupKind::SerieCategories, valid, move |api, form| {
-        let offered = shared.borrow().clone();
-        async move {
-            for (index, (id, was)) in offered.iter().enumerate() {
-                let is = form.splits.contains(&index);
-                match (*was, is) {
-                    (false, true) => api.add_serie_to_category(*id, serie_id).await?,
-                    (true, false) => api.remove_serie_from_category(*id, serie_id).await?,
-                    _ => {}
-                }
+    let form = SerieForm {
+        offered: offered.clone(),
+    };
+    let popup = Popup::new(PopupKind::SerieCategories, form, move |api, chosen| async move {
+        for (id, is) in chosen.changes {
+            match is {
+                true => api.add_serie_to_category(id, serie_id).await?,
+                false => api.remove_serie_from_category(id, serie_id).await?,
             }
-            // A new category has the serie at once: that is why it was made from here.
-            if let Some(category) = new_category_of(&form) {
-                let id = api.create_category(&category).await?;
-                api.add_serie_to_category(id, serie_id).await?;
-            }
-            Ok(())
         }
+        // A new category has the serie at once: that is why it was made from here.
+        if let Some(category) = &chosen.new {
+            let id = api.create_category(category).await?;
+            api.add_serie_to_category(id, serie_id).await?;
+        }
+        Ok(())
     });
-    let popup = popup::open(app, popup, Form::default());
+    let popup = popup::open(app, popup);
     let app = app.clone();
     App::spawn(async move {
         let Some(result) = session.ask(|api| async move { api.my_categories().await }).await else {
             return;
         };
-        if !popup::is_open(&app, &popup) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        match result {
-            Ok(categories) => {
-                *offered.borrow_mut() = categories
-                    .iter()
-                    .map(|category| (category.id, category.serie_ids.contains(&serie_id)))
-                    .collect();
-                let rows: Vec<SplitRow> = categories
-                    .iter()
-                    .map(|category| SplitRow {
-                        serie: category.name.as_str().into(),
-                        number: to_ui(category.serie_ids.len()),
-                        parts: Default::default(),
-                        checked: category.serie_ids.contains(&serie_id),
-                    })
-                    .collect();
-                data.set_splits(ModelRc::from(Rc::new(VecModel::from(rows))));
+        let result = result.map_err(|error| session.failed(&error));
+        popup.update(&app, |window| {
+            let data = window.global::<PopupData>();
+            match result {
+                Ok(categories) => {
+                    *offered.borrow_mut() = categories
+                        .iter()
+                        .map(|category| (category.id, category.serie_ids.contains(&serie_id)))
+                        .collect();
+                    let rows: Vec<SplitRow> = categories
+                        .iter()
+                        .map(|category| SplitRow {
+                            serie: category.name.as_str().into(),
+                            number: to_ui(category.serie_ids.len()),
+                            parts: Default::default(),
+                            checked: category.serie_ids.contains(&serie_id),
+                        })
+                        .collect();
+                    data.set_splits(ModelRc::from(Rc::new(VecModel::from(rows))));
+                }
+                Err(key) => data.set_error(key.into()),
             }
-            Err(error) => data.set_error(session.failed(&error).into()),
-        }
-        popup::revalidate(&app);
+        });
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, category_of, moved, new_category_of, rename_of};
+    use super::{category_of, moved, new_category_of, rename_of};
 
     #[test]
     fn a_category_moves_one_place_and_not_out_of_the_list() {
@@ -233,16 +250,13 @@ mod tests {
 
     #[test]
     fn a_category_needs_a_short_name_and_a_new_one_is_optional() {
-        let form = |name: &str| Form {
-            name: name.into(),
-            ..Form::default()
-        };
-        assert!(category_of(&form("Later")).is_valid());
-        assert!(!category_of(&form("  ")).is_valid());
-        assert!(!category_of(&form(&"a".repeat(51))).is_valid());
-        assert!(rename_of(&form("Later")).is_valid());
-        assert!(!rename_of(&form("  ")).is_valid());
-        assert!(new_category_of(&form("")).is_none());
-        assert!(new_category_of(&form("Later")).is_some_and(|category| category.is_valid()));
+        assert!(category_of("Later".into()).is_some());
+        assert!(category_of("  ".into()).is_none());
+        assert!(category_of("a".repeat(51)).is_none());
+        assert!(rename_of("Later".into()).is_some());
+        assert!(rename_of("  ".into()).is_none());
+        assert_eq!(new_category_of(String::new()), Some(None));
+        assert!(new_category_of("a".repeat(51)).is_none());
+        assert!(new_category_of("Later".into()).is_some_and(|category| category.is_some()));
     }
 }

@@ -19,7 +19,7 @@ use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Popup};
 use crate::store::{self, Change, Load, Stage};
 use crate::ui_int::{to_ui, ui_index};
 use crate::view::{self, View};
@@ -123,9 +123,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_clear(bind!(app, |app| {
-        let popup = Popup::new(
+        let popup = Popup::confirmation(
             PopupKind::ClearHistory,
-            |api, _| async move { api.clear_history().await },
+            "",
+            |api| async move { api.clear_history().await },
         )
         .then(|app| {
             let Some(page) = app.current_history() else { return };
@@ -140,7 +141,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             refresh(app, &page);
             render(app, &page);
         });
-        popup::open(&app, popup, Form::default());
+        popup::open(&app, popup);
     }));
 }
 

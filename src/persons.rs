@@ -13,7 +13,8 @@ use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
-use crate::popup::{self, Form, Popup};
+use crate::person::PersonForm;
+use crate::popup::{self, NameForm, Popup};
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::{from_ui, to_ui};
 use crate::view::{self, View};
@@ -107,30 +108,25 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_create_person(bind!(app, |app, first_name, last_name| {
-        let popup = Popup::checked(
-            PopupKind::Person,
-            |form| person_of(form).is_valid(),
-            |api, form| async move { api.create_person(&person_of(&form)).await.map(drop) },
-        );
-        let form = Form {
+        let form = PersonForm {
             first_name: first_name.into(),
             last_name: last_name.into(),
-            ..Form::default()
+            ..PersonForm::default()
         };
-        popup::open(&app, popup, form);
+        let popup = Popup::checked(PopupKind::Person, form, person_of, |api, person| async move {
+            api.create_person(&person).await.map(drop)
+        });
+        popup::open(&app, popup);
     }));
 
     data.on_create_role(bind!(app, |app, name| {
         let popup = Popup::checked(
             PopupKind::Role,
-            |form| role_of(form).is_valid(),
-            |api, form| async move { api.create_person_role(&role_of(&form)).await.map(drop) },
+            NameForm(name.into()),
+            role_of,
+            |api, role| async move { api.create_person_role(&role).await.map(drop) },
         );
-        let form = Form {
-            name: name.into(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 
     data.on_edit_role(bind!(app, |app, id| {
@@ -138,49 +134,45 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(role) = role(&app, id) else { return };
         let popup = Popup::checked(
             PopupKind::Role,
-            |form| role_update_of(form).is_valid(),
-            move |api, form| async move { api.update_person_role(id, &role_update_of(&form)).await },
+            NameForm(role.name.clone()),
+            role_update_of,
+            move |api, role| async move { api.update_person_role(id, &role).await },
         );
-        let form = Form {
-            name: role.name.clone(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 
     data.on_delete_role(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(role) = role(&app, id) else { return };
-        let popup = Popup::new(PopupKind::DeleteRole, move |api, _| async move {
+        let popup = Popup::confirmation(PopupKind::DeleteRole, &role.name, move |api| async move {
             api.delete_person_role(id).await
         });
-        let form = Form {
-            name: role.name.clone(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 }
 
-fn person_of(form: &Form) -> PersonCreateDto {
-    PersonCreateDto {
-        first_name: form.first_name.clone(),
-        last_name: form.last_name.clone(),
-        pseudonym: form.pseudonym.clone(),
-        description: form.description.clone(),
-    }
+fn person_of(form: PersonForm) -> Option<PersonCreateDto> {
+    let PersonForm {
+        first_name,
+        last_name,
+        pseudonym,
+        description,
+    } = form;
+    let person = PersonCreateDto {
+        first_name,
+        last_name,
+        pseudonym,
+        description,
+    };
+    Some(person).filter(PersonCreateDto::is_valid)
 }
 
-fn role_of(form: &Form) -> PersonRoleCreateDto {
-    PersonRoleCreateDto {
-        name: form.name.clone(),
-    }
+fn role_of(name: String) -> Option<PersonRoleCreateDto> {
+    Some(PersonRoleCreateDto { name }).filter(PersonRoleCreateDto::is_valid)
 }
 
-fn role_update_of(form: &Form) -> PersonRoleUpdateDto {
-    PersonRoleUpdateDto {
-        name: form.name.clone(),
-    }
+fn role_update_of(name: String) -> Option<PersonRoleUpdateDto> {
+    Some(PersonRoleUpdateDto { name }).filter(PersonRoleUpdateDto::is_valid)
 }
 
 fn role(app: &App, id: i64) -> Option<Rc<PersonRoleDto>> {
@@ -329,7 +321,7 @@ mod tests {
     use crate::view::View;
     use slint::Model;
 
-    use super::{Form, PersonsState, person_of, role_of, role_update_of};
+    use super::{PersonForm, PersonsState, person_of, role_of, role_update_of};
     use crate::PersonCard;
 
     fn cards(ids: &[i32]) -> Vec<PersonCard> {
@@ -359,20 +351,16 @@ mod tests {
 
     #[test]
     fn a_person_needs_one_name_and_a_role_its_name() {
-        let pseudonym = Form {
+        let pseudonym = PersonForm {
             pseudonym: "ONE".into(),
-            ..Form::default()
+            ..PersonForm::default()
         };
-        assert!(person_of(&pseudonym).is_valid());
-        assert!(!person_of(&Form::default()).is_valid());
-        let role = |name: &str| Form {
-            name: name.into(),
-            ..Form::default()
-        };
-        assert!(role_of(&role("Author")).is_valid());
-        assert!(!role_of(&role("  ")).is_valid());
-        assert!(role_update_of(&role("Author")).is_valid());
-        assert!(!role_update_of(&role("  ")).is_valid());
+        assert!(person_of(pseudonym).is_some());
+        assert!(person_of(PersonForm::default()).is_none());
+        assert!(role_of("Author".into()).is_some());
+        assert!(role_of("  ".into()).is_none());
+        assert!(role_update_of("Author".into()).is_some());
+        assert!(role_update_of("  ".into()).is_none());
     }
 
     #[test]

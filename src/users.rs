@@ -12,7 +12,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::{App, bind};
 use crate::models::patch;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, OldForm, Popup};
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
@@ -57,15 +57,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(user) = user(&app, id) else { return };
-        let popup = Popup::new(
-            PopupKind::DeleteUser,
-            move |api, _| async move { api.delete_user(id).await },
-        );
-        let form = Form {
-            name: user.username.clone(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        let popup = Popup::confirmation(PopupKind::DeleteUser, &user.username, move |api| async move {
+            api.delete_user(id).await
+        });
+        popup::open(&app, popup);
     }));
 
     let popup_data = window.global::<PopupData>();
@@ -108,7 +103,7 @@ fn set_roles(app: &App, roles: Vec<i32>) {
 }
 
 fn create(app: &Rc<App>) {
-    let popup = Popup::new(PopupKind::NewUser, |api, form| async move {
+    let popup = Popup::old(PopupKind::NewUser, |api, form| async move {
         let user = UserCreateDto {
             role: role_of(form.role),
             username: form.name,
@@ -118,11 +113,11 @@ fn create(app: &Rc<App>) {
         };
         api.create_user(&user).await.map(drop)
     });
-    let form = Form {
+    let form = OldForm {
         role: UserRole::User as i32,
-        ..Form::default()
+        ..OldForm::default()
     };
-    let popup = popup::open(app, popup, form);
+    let popup = popup::open_old(app, popup, form);
     set_roles(app, roles_below(app.role()));
     show_password_rules(app);
     if popup::offer_age_ratings(app, &popup, true) {
@@ -150,7 +145,7 @@ fn edit(app: &Rc<App>, user: &UserDto) {
     let id = user.id;
     let (name, role, rating) = (user.username.clone(), user.role, user.age_rating_id);
     let can_rate = app.store().can(Permission::WriteUsers);
-    let popup = Popup::new(PopupKind::User, move |api, form| {
+    let popup = Popup::old(PopupKind::User, move |api, form| {
         let rating_chosen = form.age_rating_id.filter(|chosen| can_rate && *chosen != rating);
         let changed = form.name != name || role_of(form.role) != role || rating_chosen.is_some();
         let update = UserUpdateDto {
@@ -167,13 +162,13 @@ fn edit(app: &Rc<App>, user: &UserDto) {
         }
     })
     .for_user(id);
-    let form = Form {
+    let form = OldForm {
         name: user.username.clone(),
         role: user.role as i32,
         age_rating_id: Some(rating),
-        ..Form::default()
+        ..OldForm::default()
     };
-    let popup = popup::open(app, popup, form);
+    let popup = popup::open_old(app, popup, form);
     set_roles(app, vec![1, 2, 3]);
     let window = app.window();
     let data = window.global::<PopupData>();
@@ -242,7 +237,7 @@ fn edit_permissions(app: &Rc<App>, id: i64) {
     // The permissions hidden with their feature, kept as they are.
     let hidden: Rc<RefCell<Vec<Permission>>> = Rc::default();
     let kept = hidden.clone();
-    let popup = Popup::new(PopupKind::Permissions, move |api, form| {
+    let popup = Popup::old(PopupKind::Permissions, move |api, form| {
         let mut permissions: Vec<Permission> = form
             .permissions
             .iter()
@@ -251,7 +246,7 @@ fn edit_permissions(app: &Rc<App>, id: i64) {
         permissions.extend(kept.borrow().iter().copied());
         async move { api.set_user_permissions(id, &permissions).await }
     });
-    let popup = popup::open(app, popup, Form::default());
+    let popup = popup::open_old(app, popup, OldForm::default());
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {

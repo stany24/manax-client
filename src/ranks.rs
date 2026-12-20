@@ -11,9 +11,9 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::{App, bind};
 use crate::models::patch;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Form, LevelForm, Popup};
 use crate::store::{Change, Domain};
-use crate::ui_int::to_ui;
+use crate::ui_int::{to_ui, ui_index};
 use crate::view::{self, View};
 use crate::{AppWindow, PopupData, PopupKind, RankRow, RanksData, notices};
 
@@ -47,34 +47,27 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<RanksData>();
 
     data.on_create(bind!(app, |app, name| {
-        let popup = Popup::checked(
-            PopupKind::Rank,
-            |form| rank_of(form).is_some_and(|rank| rank.is_valid()),
-            // Only confirmed with a rank.
-            |api, form| async move { api.create_rank(&rank_of(&form).unwrap_or_default()).await.map(drop) },
-        );
-        let form = Form {
+        let form = LevelForm {
             name: name.into(),
             value: NEW_LEVEL.to_string(),
-            ..Form::default()
         };
-        popup::open(&app, popup, form);
+        let popup = Popup::checked(PopupKind::Rank, form, rank_of, |api, rank| async move {
+            api.create_rank(&rank).await.map(drop)
+        });
+        popup::open(&app, popup);
     }));
 
     data.on_edit(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(rank) = rank(&app, id) else { return };
-        let popup = Popup::checked(
-            PopupKind::Rank,
-            |form| update_of(form).is_some_and(|rank| rank.is_valid()),
-            move |api, form| async move { api.update_rank(id, &update_of(&form).unwrap_or_default()).await },
-        );
-        let form = Form {
+        let form = LevelForm {
             name: rank.name.clone(),
             value: rank.value.to_string(),
-            ..Form::default()
         };
-        popup::open(&app, popup, form);
+        let popup = Popup::checked(PopupKind::Rank, form, update_of, move |api, rank| async move {
+            api.update_rank(id, &rank).await
+        });
+        popup::open(&app, popup);
     }));
 
     data.on_delete(bind!(app, |app, id| {
@@ -82,40 +75,78 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(rank) = rank(&app, id) else { return };
         let ranks = app.store().ranks().unwrap_or_default();
         let (above, below) = neighbours(&ranks, &rank);
-        let popup = Popup::new(PopupKind::DeleteRank, move |api, form| async move {
-            let action = match form.problem {
-                Some(0) => RankDeletionAction::MoveAbove,
-                Some(1) => RankDeletionAction::MoveBelow,
-                _ => RankDeletionAction::Remove,
-            };
+        let name = |rank: Option<&RankDto>| rank.map(|rank| rank.name.clone()).unwrap_or_default();
+        let form = DeletionForm {
+            name: rank.name.clone(),
+            above: name(above),
+            below: name(below),
+        };
+        let popup = Popup::new(PopupKind::DeleteRank, form, move |api, action| async move {
             api.delete_rank(id, action).await
         });
-        let form = Form {
-            name: rank.name.clone(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        data.set_move_above(above.map(|rank| rank.name.as_str()).unwrap_or_default().into());
-        data.set_move_below(below.map(|rank| rank.name.as_str()).unwrap_or_default().into());
+        popup::open(&app, popup);
     }));
 }
 
-/// None without a number for the level.
-fn rank_of(form: &Form) -> Option<RankCreateDto> {
-    Some(RankCreateDto {
-        value: form.value.parse().ok()?,
-        name: form.name.clone(),
-    })
+/// What becomes of the series given the rank: the ranks they can move to by name, empty when there is none.
+struct DeletionForm {
+    name: String,
+    above: String,
+    below: String,
 }
 
-/// None without a number for the level.
-fn update_of(form: &Form) -> Option<RankUpdateDto> {
-    Some(RankUpdateDto {
-        value: form.value.parse().ok()?,
-        name: form.name.clone(),
-    })
+impl Form for DeletionForm {
+    type Value = RankDeletionAction;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_name(self.name.as_str().into());
+        data.set_move_above(self.above.as_str().into());
+        data.set_move_below(self.below.as_str().into());
+        data.set_problem(-1);
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<RankDeletionAction> {
+        match app.window().global::<PopupData>().get_problem() {
+            0 => Some(RankDeletionAction::MoveAbove),
+            1 => Some(RankDeletionAction::MoveBelow),
+            2 => Some(RankDeletionAction::Remove),
+            _ => None,
+        }
+    }
+}
+
+/// The rank of a serie, picked among these.
+struct ChoiceForm {
+    ranks: Vec<Rc<RankDto>>,
+    current: Option<i64>,
+}
+
+impl Form for ChoiceForm {
+    type Value = i64;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        let names: Vec<slint::SharedString> = self.ranks.iter().map(|rank| rank.name.as_str().into()).collect();
+        let current = self.ranks.iter().position(|rank| Some(rank.id) == self.current);
+        data.set_problems(ModelRc::from(Rc::new(VecModel::from(names))));
+        data.set_problem(current.map_or(-1, to_ui));
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<i64> {
+        let picked = ui_index(app.window().global::<PopupData>().get_problem())?;
+        self.ranks.get(picked).map(|rank| rank.id)
+    }
+}
+
+fn rank_of((name, value): (String, i32)) -> Option<RankCreateDto> {
+    Some(RankCreateDto { value, name }).filter(RankCreateDto::is_valid)
+}
+
+fn update_of((name, value): (String, i32)) -> Option<RankUpdateDto> {
+    Some(RankUpdateDto { value, name }).filter(RankUpdateDto::is_valid)
 }
 
 fn rank(app: &App, id: i64) -> Option<Rc<RankDto>> {
@@ -141,21 +172,13 @@ pub fn choose(app: &Rc<App>, serie_id: i64) {
     let Some(mut ranks) = app.store().ranks() else { return };
     let current = app.store().my_rank(serie_id);
     ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
-    let ids: Vec<i64> = ranks.iter().map(|rank| rank.id).collect();
     // What the confirmed call picked, for the store once the server took it.
     let picked = Rc::new(Cell::new(None));
-    let popup = Popup::new(PopupKind::ChooseRank, {
-        let ids = ids.clone();
+    let popup = Popup::new(PopupKind::ChooseRank, ChoiceForm { ranks, current }, {
         let picked = picked.clone();
-        move |api, form| {
-            let rank_id = form.problem.and_then(|index| ids.get(index).copied());
-            picked.set(rank_id);
-            async move {
-                match rank_id {
-                    Some(rank_id) => api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await,
-                    None => Ok(()),
-                }
-            }
+        move |api, rank_id| {
+            picked.set(Some(rank_id));
+            async move { api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await }
         }
     })
     .then(move |app| {
@@ -164,21 +187,7 @@ pub fn choose(app: &Rc<App>, serie_id: i64) {
         }
         notices::show(app, "RankSet");
     });
-    let form = Form {
-        problem: current.and_then(|id| ids.iter().position(|rank| *rank == id)),
-        ..Form::default()
-    };
-    popup::open(app, popup, form);
-    let names: Vec<slint::SharedString> = ranks.iter().map(|rank| rank.name.as_str().into()).collect();
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    data.set_problems(ModelRc::from(Rc::new(VecModel::from(names))));
-    data.set_problem(
-        current
-            .and_then(|id| ids.iter().position(|rank| *rank == id))
-            .map_or(-1, to_ui),
-    );
-    popup::revalidate(app);
+    popup::open(app, popup);
 }
 
 /// Binds the page to the ranks view and loads what is missing.
@@ -261,7 +270,7 @@ mod tests {
 
     use manax_library::dto::rank::RankDto;
 
-    use super::{Form, neighbours, rank_of, update_of};
+    use super::{neighbours, rank_of, update_of};
 
     fn rank(id: i64, value: i32) -> Rc<RankDto> {
         Rc::new(RankDto {
@@ -285,18 +294,11 @@ mod tests {
     }
 
     #[test]
-    fn a_rank_needs_a_name_and_a_number() {
-        let form = |name: &str, value: &str| Form {
-            name: name.into(),
-            value: value.into(),
-            ..Form::default()
-        };
-        assert!(rank_of(&form("Good", "-2")).is_some_and(|rank| rank.is_valid()));
-        assert!(rank_of(&form("  ", "1")).is_some_and(|rank| !rank.is_valid()));
-        assert!(rank_of(&form("Good", "")).is_none());
-        assert!(update_of(&form("Good", "1")).is_some_and(|rank| rank.is_valid()));
-        assert!(update_of(&form("  ", "1")).is_some_and(|rank| !rank.is_valid()));
-        assert!(update_of(&form("Good", "one")).is_none());
+    fn a_rank_needs_a_name() {
+        assert!(rank_of(("Good".into(), -2)).is_some());
+        assert!(rank_of(("  ".into(), 1)).is_none());
+        assert!(update_of(("Good".into(), 1)).is_some());
+        assert!(update_of(("  ".into(), 1)).is_none());
     }
 
     #[test]

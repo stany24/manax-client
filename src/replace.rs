@@ -12,7 +12,7 @@ use manax_library::dto::chapter::{ChapterDto, NewChapterDto};
 use slint::ComponentHandle;
 
 use crate::app::App;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, OldForm, Popup};
 use crate::runtime::{background, compute};
 use crate::upload_trash::server_folder_name;
 use crate::{PopupData, PopupKind, archives, notices, prepare, storage};
@@ -36,15 +36,15 @@ pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
         ..NewChapterDto::default()
     };
     let source = folder.clone();
-    let form = Form {
+    let form = OldForm {
         name: chapter.number.to_string(),
-        ..Form::default()
+        ..OldForm::default()
     };
-    let popup = Popup::new(PopupKind::ReplaceChapter, move |api, _| {
+    let popup = Popup::old(PopupKind::ReplaceChapter, move |api, _| {
         send(api, source.clone(), sent.clone())
     })
     .then(|app| notices::show(app, "ReplacementQueued"));
-    let popup = popup::open(app, popup, form);
+    let popup = popup::open_old(app, popup, form);
 
     let chapter_id = chapter.id;
     let app = app.clone();

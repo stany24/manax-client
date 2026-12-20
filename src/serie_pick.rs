@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched, Picture};
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, OldForm, Popup};
 use crate::ui_int::to_ui;
 use crate::{PopupData, PopupKind, SerieLinkRow, SerieOption, UploadSettingsData, cleanup, collate, notices};
 
@@ -39,7 +39,7 @@ pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<
     let (sender, mut picked) = mpsc::unbounded_channel();
     let linked = directory.to_owned();
     // Cancelling drops the popup, and the sender with it.
-    let popup = Popup::new(PopupKind::PickSerie, move |api, form: Form| {
+    let popup = Popup::old(PopupKind::PickSerie, move |api, form: OldForm| {
         let (sender, directory) = (sender.clone(), linked.clone());
         async move {
             let serie_id = form.serie.ok_or_else(|| ApiError::Decode("no serie picked".into()))?;
@@ -58,12 +58,12 @@ pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<
         show_options(app, &candidates, canceled);
     };
     let popup = popup.on_search(search);
-    popup::open(
+    popup::open_old(
         app,
         popup,
-        Form {
+        OldForm {
             name: directory.to_owned(),
-            ..Form::default()
+            ..OldForm::default()
         },
     );
     let window = app.window();

@@ -18,7 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::form_bounds::{self, Slot};
 use crate::models::patch;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Form, LevelForm, NameForm, OldForm, Popup};
 use crate::session::Session;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
@@ -283,11 +283,37 @@ fn library(app: &App, id: i64) -> Option<Rc<LibraryDto>> {
     app.store().libraries()?.into_iter().find(|library| library.id == id)
 }
 
+/// The fields of a library.
+struct LibraryForm {
+    name: String,
+    age_rating_id: Option<i64>,
+}
+
+impl Form for LibraryForm {
+    type Value = LibraryForm;
+
+    fn fill(&self, app: &Rc<App>) {
+        app.window().global::<PopupData>().set_name(self.name.as_str().into());
+        popup::fill_age_rating(app, self.age_rating_id);
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<LibraryForm> {
+        Some(LibraryForm {
+            name: popup::trimmed(app.window().global::<PopupData>().get_name()),
+            age_rating_id: popup::age_rating(app),
+        })
+        .filter(|library| !library.name.is_empty())
+    }
+}
+
 fn edit_library(app: &Rc<App>, library: Option<Rc<LibraryDto>>) {
     let id = library.as_ref().map(|library| library.id);
-    let popup = Popup::new(PopupKind::Library, move |api, form| async move {
-        let name = form.name;
-        let age_rating_id = form.age_rating_id;
+    let form = LibraryForm {
+        name: library.as_ref().map(|library| library.name.clone()).unwrap_or_default(),
+        age_rating_id: library.and_then(|library| library.age_rating_id),
+    };
+    let popup = Popup::new(PopupKind::Library, form, move |api, form| async move {
+        let LibraryForm { name, age_rating_id } = form;
         match id {
             Some(id) => api.update_library(id, &LibraryUpdateDto { name, age_rating_id }).await,
             None => api
@@ -296,25 +322,16 @@ fn edit_library(app: &Rc<App>, library: Option<Rc<LibraryDto>>) {
                 .map(drop),
         }
     });
-    let form = library.map_or_else(Form::default, |library| Form {
-        name: library.name.clone(),
-        age_rating_id: library.age_rating_id,
-        ..Form::default()
-    });
-    let popup = popup::open(app, popup, form);
+    let popup = popup::open(app, popup);
     popup::offer_age_ratings(app, &popup, false);
 }
 
 fn delete_library(app: &Rc<App>, id: i64) {
     let Some(library) = library(app, id) else { return };
-    let popup = Popup::new(PopupKind::DeleteLibrary, move |api, _| async move {
+    let popup = Popup::confirmation(PopupKind::DeleteLibrary, &library.name, move |api| async move {
         api.delete_library(id).await
     });
-    let form = Form {
-        name: library.name.clone(),
-        ..Form::default()
-    };
-    popup::open(app, popup, form);
+    popup::open(app, popup);
 }
 
 fn age_rating(app: &App, id: i64) -> Option<AgeRatingDto> {
@@ -326,56 +343,51 @@ fn age_rating(app: &App, id: i64) -> Option<AgeRatingDto> {
 
 fn edit_age_rating(app: &Rc<App>, rating: Option<AgeRatingDto>) {
     let id = rating.as_ref().map(|rating| rating.id);
-    let valid = |form: &Form| age_rating_of(form).is_some_and(|rating| rating.is_valid());
-    let popup = Popup::checked(PopupKind::AgeRating, valid, move |api, form| async move {
-        // Only confirmed with a rating.
-        let rating = age_rating_of(&form).unwrap_or_default();
-        match id {
-            Some(id) => {
-                let AgeRatingCreateDto { name, value } = rating;
-                api.update_age_rating(id, &AgeRatingUpdateDto { name, value }).await
+    let form = LevelForm {
+        name: rating.as_ref().map(|rating| rating.name.clone()).unwrap_or_default(),
+        value: rating.map(|rating| rating.value.to_string()).unwrap_or_default(),
+    };
+    let popup = Popup::checked(
+        PopupKind::AgeRating,
+        form,
+        age_rating_of,
+        move |api, rating| async move {
+            match id {
+                Some(id) => {
+                    let AgeRatingCreateDto { name, value } = rating;
+                    api.update_age_rating(id, &AgeRatingUpdateDto { name, value }).await
+                }
+                None => api.create_age_rating(&rating).await.map(drop),
             }
-            None => api.create_age_rating(&rating).await.map(drop),
-        }
-    })
+        },
+    )
     // Without waiting for the event.
     .then(|app| app.store().reload_age_ratings(app));
-    let form = rating.map_or_else(Form::default, |rating| Form {
-        name: rating.name,
-        value: rating.value.to_string(),
-        ..Form::default()
-    });
-    popup::open(app, popup, form);
+    popup::open(app, popup);
 }
 
-/// None without a number for the value. An update sends the same fields, under the same rule.
-fn age_rating_of(form: &Form) -> Option<AgeRatingCreateDto> {
-    Some(AgeRatingCreateDto {
-        name: form.name.clone(),
-        value: form.value.parse().ok()?,
-    })
+/// An update sends the same fields, under the same rule.
+fn age_rating_of((name, value): (String, i32)) -> Option<AgeRatingCreateDto> {
+    Some(AgeRatingCreateDto { name, value }).filter(AgeRatingCreateDto::is_valid)
 }
 
 fn delete_age_rating(app: &Rc<App>, id: i64) {
     let Some(rating) = age_rating(app, id) else { return };
-    let popup = Popup::new(PopupKind::DeleteAgeRating, move |api, _| async move {
+    let popup = Popup::confirmation(PopupKind::DeleteAgeRating, rating.name, move |api| async move {
         api.delete_age_rating(id).await
     })
     .then(|app| app.store().reload_age_ratings(app));
-    let form = Form {
-        name: rating.name,
-        ..Form::default()
-    };
-    popup::open(app, popup, form);
+    popup::open(app, popup);
 }
 
 fn create_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let weak = Rc::downgrade(page);
-    let popup = Popup::new(PopupKind::SavePoint, |api, form| async move {
-        api.create_save_point(&SavePointCreateDto { path: form.name })
-            .await
-            .map(drop)
-    })
+    let popup = Popup::checked(
+        PopupKind::SavePoint,
+        NameForm(String::new()),
+        |path| Some(SavePointCreateDto { path }).filter(|save_point| !save_point.path.is_empty()),
+        |api, save_point| async move { api.create_save_point(&save_point).await.map(drop) },
+    )
     // No event tells of a new save point.
     .then(move |app| {
         notices::show(app, "SavePointAdded");
@@ -383,7 +395,7 @@ fn create_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
             load_save_points(app, &page);
         }
     });
-    popup::open(app, popup, Form::default());
+    popup::open(app, popup);
 }
 
 /// The size in the largest unit it fills, to one decimal, and that unit (0 bytes to 4 terabytes).
@@ -407,14 +419,14 @@ fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
     else {
         return;
     };
-    let popup = Popup::new(PopupKind::DeleteSavePoint, move |api, _| async move {
+    let popup = Popup::old(PopupKind::DeleteSavePoint, move |api, _| async move {
         api.delete_save_point(id).await
     });
-    let form = Form {
+    let form = OldForm {
         name: path,
-        ..Form::default()
+        ..OldForm::default()
     };
-    let popup = popup::open(app, popup, form);
+    let popup = popup::open_old(app, popup, form);
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
@@ -694,7 +706,7 @@ mod tests {
     use crate::view::View;
     use manax_library::dto::setting::SettingsDataDto;
 
-    use super::{Form, Tab, age_rating_of, human_size, merge};
+    use super::{Tab, age_rating_of, human_size, merge};
 
     #[test]
     fn every_setting_has_its_bounds_on_the_form() {
@@ -733,18 +745,10 @@ mod tests {
 
     #[test]
     fn an_age_rating_needs_a_name_and_a_value_from_zero() {
-        let valid = |name: &str, value: &str| {
-            let form = Form {
-                name: name.into(),
-                value: value.into(),
-                ..Form::default()
-            };
-            age_rating_of(&form).is_some_and(|rating| rating.is_valid())
-        };
-        assert!(valid("Teen", "0"));
-        assert!(!valid("  ", "0"));
-        assert!(!valid("Teen", "-1"));
-        assert!(!valid("Teen", ""));
+        let valid = |name: &str, value| age_rating_of((name.into(), value)).is_some();
+        assert!(valid("Teen", 0));
+        assert!(!valid("  ", 0));
+        assert!(!valid("Teen", -1));
     }
 
     #[test]

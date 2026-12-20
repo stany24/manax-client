@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::permission::Permission;
-use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
 use crate::password;
@@ -17,11 +17,229 @@ use crate::store::{Change, Stage};
 use crate::ui_int::to_ui;
 use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
 
+/// What a popup asks for. Each form lives beside the page opening it.
+pub trait Form: 'static {
+    /// The fields as typed.
+    type Value;
+
+    /// Sets every field the view shows for it: the form open before may have used the same ones.
+    fn fill(&self, app: &Rc<App>);
+
+    /// Shows what depends on the fields, as the form opens and at each change.
+    fn changed(&self, _app: &Rc<App>) {}
+
+    /// The fields, trimmed; `None` while something is missing.
+    fn read(&self, app: &Rc<App>) -> Option<Self::Value>;
+}
+
+pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
+
+/// What is asked of the open popup.
+type Ask<T> = dyn Fn(&Rc<App>) -> T;
+type Done = Box<Ask<()>>;
+type Submit = dyn Fn(&Rc<App>, Arc<ManaxApi>) -> Option<Call>;
+
+pub struct Popup {
+    kind: PopupKind,
+    fill: Done,
+    changed: Done,
+    ready: Box<Ask<bool>>,
+    /// The call of the confirm button; `None` when the form is not ready.
+    call: Box<Submit>,
+    done: Option<Done>,
+    search: Option<Done>,
+    /// The user a user form edits.
+    user: Option<i64>,
+}
+
+impl Popup {
+    /// `send` makes the call of the confirm button from what the form reads.
+    pub fn new<F, R>(kind: PopupKind, form: F, send: impl Fn(Arc<ManaxApi>, F::Value) -> R + 'static) -> Self
+    where
+        F: Form,
+        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+    {
+        Self::checked(kind, form, Some, send)
+    }
+
+    /// As `new`, with what `build` makes of the fields, the DTO the call sends: `None` when the server would refuse it.
+    pub fn checked<F, T, R>(
+        kind: PopupKind,
+        form: F,
+        build: impl Fn(F::Value) -> Option<T> + 'static,
+        send: impl Fn(Arc<ManaxApi>, T) -> R + 'static,
+    ) -> Self
+    where
+        F: Form,
+        T: 'static,
+        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+    {
+        let form = Rc::new(form);
+        let (filled, changed) = (form.clone(), form.clone());
+        let read: Rc<Ask<Option<T>>> = Rc::new(move |app| form.read(app).and_then(&build));
+        let ready = read.clone();
+        Self {
+            kind,
+            fill: Box::new(move |app| filled.fill(app)),
+            changed: Box::new(move |app| changed.changed(app)),
+            ready: Box::new(move |app| ready(app).is_some()),
+            call: Box::new(move |app, api| Some(Box::pin(send(api, read(app)?)))),
+            done: None,
+            search: None,
+            user: None,
+        }
+    }
+
+    /// Asks before a deletion, naming what goes.
+    pub fn confirmation<R>(
+        kind: PopupKind,
+        name: impl Into<String>,
+        send: impl Fn(Arc<ManaxApi>) -> R + 'static,
+    ) -> Self
+    where
+        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+    {
+        Self::new(kind, Confirmation(name.into()), move |api, ()| send(api))
+    }
+
+    /// Runs after the call succeeded.
+    pub fn then(mut self, done: impl Fn(&Rc<App>) + 'static) -> Self {
+        self.done = Some(Box::new(done));
+        self
+    }
+
+    /// Shows what arrived since the popup opened, then checks the form again. Nothing happens once it is closed.
+    pub fn update(self: &Rc<Self>, app: &Rc<App>, show: impl FnOnce(&AppWindow)) {
+        if is_open(app, self) {
+            show(&app.window());
+            revalidate(app);
+        }
+    }
+
+    pub fn old<R>(kind: PopupKind, submit: impl Fn(Arc<ManaxApi>, OldForm) -> R + 'static) -> Self
+    where
+        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+    {
+        Self {
+            kind,
+            fill: Box::new(|_| {}),
+            changed: Box::new(|_| {}),
+            ready: Box::new(move |app| ready_old(app, kind)),
+            call: Box::new(move |app, api| Some(Box::pin(submit(api, read_old(app))))),
+            done: None,
+            search: None,
+            user: None,
+        }
+    }
+
+    /// Runs when the search of the popup changes.
+    pub fn on_search(mut self, search: impl Fn(&Rc<App>) + 'static) -> Self {
+        self.search = Some(Box::new(search));
+        self
+    }
+
+    pub fn for_user(mut self, id: i64) -> Self {
+        self.user = Some(id);
+        self
+    }
+
+    pub fn user(&self) -> Option<i64> {
+        self.user
+    }
+}
+
+struct Confirmation(String);
+
+impl Form for Confirmation {
+    type Value = ();
+
+    fn fill(&self, app: &Rc<App>) {
+        app.window().global::<PopupData>().set_name(self.0.as_str().into());
+    }
+
+    fn read(&self, _: &Rc<App>) -> Option<()> {
+        Some(())
+    }
+}
+
+/// A name, or a path.
+pub struct NameForm(pub String);
+
+impl Form for NameForm {
+    type Value = String;
+
+    fn fill(&self, app: &Rc<App>) {
+        app.window().global::<PopupData>().set_name(self.0.as_str().into());
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<String> {
+        Some(trimmed(app.window().global::<PopupData>().get_name()))
+    }
+}
+
+/// A name and a number, as typed.
+pub struct LevelForm {
+    pub name: String,
+    pub value: String,
+}
+
+impl Form for LevelForm {
+    type Value = (String, i32);
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_name(self.name.as_str().into());
+        data.set_value(self.value.as_str().into());
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<(String, i32)> {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        Some((trimmed(data.get_name()), level(&data.get_value())?))
+    }
+}
+
+/// `None` without a number.
+fn level(text: &str) -> Option<i32> {
+    text.trim().parse().ok()
+}
+
+pub fn trimmed(text: SharedString) -> String {
+    text.trim().to_owned()
+}
+
+/// Sets the age rating of a form, not offered until [`offer_age_ratings`].
+pub fn fill_age_rating(app: &App, chosen: Option<i64>) {
+    let window = app.window();
+    let data = window.global::<PopupData>();
+    data.set_age_rating(chosen.map_or(-1, to_ui));
+    data.set_age_ratings(ModelRc::default());
+    data.set_show_age_rating(false);
+}
+
+/// The age rating chosen, the one the form was filled with when none is offered.
+pub fn age_rating(app: &App) -> Option<i64> {
+    let chosen = app.window().global::<PopupData>().get_age_rating();
+    Some(i64::from(chosen)).filter(|id| *id >= 0)
+}
+
+/// The positions of the rows checked.
+pub fn checked_rows(app: &App) -> Vec<usize> {
+    app.window()
+        .global::<PopupData>()
+        .get_splits()
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.checked)
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// The fields of the forms; each kind uses some.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Form {
+pub struct OldForm {
     pub name: String,
-    pub color_argb: i32,
     pub age_rating_id: Option<i64>,
     pub first_name: String,
     pub last_name: String,
@@ -44,112 +262,11 @@ pub struct Form {
     pub problem: Option<usize>,
 }
 
-pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
-
-type Done = Box<dyn Fn(&Rc<App>)>;
-
-pub struct Popup {
-    kind: PopupKind,
-    submit: Box<dyn Fn(Arc<ManaxApi>, Form) -> Call>,
-    valid: fn(&Form) -> bool,
-    done: Option<Done>,
-    search: Option<Done>,
-    /// The user a user form edits.
-    user: Option<i64>,
-}
-
-impl Popup {
-    /// `submit` makes the call of the confirm button from the fields, trimmed.
-    pub fn new<F>(kind: PopupKind, submit: impl Fn(Arc<ManaxApi>, Form) -> F + 'static) -> Self
-    where
-        F: Future<Output = Result<(), ApiError>> + Send + 'static,
-    {
-        Self {
-            kind,
-            submit: Box::new(move |api, form| Box::pin(submit(api, form))),
-            valid: |_| true,
-            done: None,
-            search: None,
-            user: None,
-        }
-    }
-
-    /// As `new`, confirmed only with fields `valid` takes: the `is_valid` of the DTO the call sends.
-    pub fn checked<F>(
-        kind: PopupKind,
-        valid: fn(&Form) -> bool,
-        submit: impl Fn(Arc<ManaxApi>, Form) -> F + 'static,
-    ) -> Self
-    where
-        F: Future<Output = Result<(), ApiError>> + Send + 'static,
-    {
-        Self {
-            valid,
-            ..Self::new(kind, submit)
-        }
-    }
-
-    /// Runs after the call succeeded.
-    pub fn then(mut self, done: impl Fn(&Rc<App>) + 'static) -> Self {
-        self.done = Some(Box::new(done));
-        self
-    }
-
-    /// Runs when the search of the popup changes.
-    pub fn on_search(mut self, search: impl Fn(&Rc<App>) + 'static) -> Self {
-        self.search = Some(Box::new(search));
-        self
-    }
-
-    pub fn for_user(mut self, id: i64) -> Self {
-        self.user = Some(id);
-        self
-    }
-
-    pub fn user(&self) -> Option<i64> {
-        self.user
-    }
-}
-
-pub fn attach(app: &Rc<App>, window: &AppWindow) {
-    let data = window.global::<PopupData>();
-    let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
-    data.on_edited(on(validate));
-    data.on_hex_edited(on(|app| {
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        if let Some(color) = parse_color(&data.get_hex(), data.get_color().alpha()) {
-            data.set_color(color);
-        }
-        validate(app);
-    }));
-    data.on_confirm(on(|app| confirm(app, None)));
-    data.on_cancel(on(close));
-    data.on_search_edited(on(|app| {
-        search(app);
-        validate(app);
-    }));
-
-    data.on_pick_color(bind!(app, |app, picked| {
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        let color = Color::from_argb_u8(data.get_color().alpha(), picked.red(), picked.green(), picked.blue());
-        data.set_color(color);
-        data.set_hex(hex(color).into());
-        validate(&app);
-    }));
-}
-
-/// Shows the popup with these fields, in place of any other.
-pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
+pub fn open_old(app: &Rc<App>, popup: Popup, form: OldForm) -> Rc<Popup> {
     close(app);
-    let popup = Rc::new(popup);
     let window = app.window();
     let data = window.global::<PopupData>();
-    let color = Color::from_argb_encoded(form.color_argb.cast_unsigned());
     data.set_name(form.name.as_str().into());
-    data.set_color(color);
-    data.set_hex(hex(color).into());
     data.set_first_name(form.first_name.as_str().into());
     data.set_last_name(form.last_name.as_str().into());
     data.set_pseudonym(form.pseudonym.as_str().into());
@@ -183,34 +300,15 @@ pub fn open(app: &Rc<App>, popup: Popup, form: Form) -> Rc<Popup> {
     data.set_picked(-1);
     data.set_current(Default::default());
     data.set_refusal(Default::default());
-    data.set_busy(false);
-    data.set_error(Default::default());
-    *app.popup.borrow_mut() = Some(popup.clone());
-    tracing::info!(popup = ?popup.kind, "popup opened");
-    data.set_kind(popup.kind);
-    validate(app);
-    popup
+    open(app, popup)
 }
 
-pub fn is_open(app: &App, popup: &Rc<Popup>) -> bool {
-    app.popup.borrow().as_ref().is_some_and(|open| Rc::ptr_eq(open, popup))
-}
-
-pub fn close(app: &Rc<App>) {
-    let Some(popup) = app.popup.borrow_mut().take() else {
-        return;
-    };
-    tracing::info!(popup = ?popup.kind, "popup closed");
-    app.window().global::<PopupData>().set_kind(PopupKind::None);
-}
-
-fn read(app: &App) -> Form {
+fn read_old(app: &App) -> OldForm {
     let window = app.window();
     let data = window.global::<PopupData>();
     let trimmed = |text: slint::SharedString| text.trim().to_owned();
-    Form {
+    OldForm {
         name: trimmed(data.get_name()),
-        color_argb: data.get_color().as_argb_encoded().cast_signed(),
         age_rating_id: Some(i64::from(data.get_age_rating())).filter(|id| *id >= 0),
         first_name: trimmed(data.get_first_name()),
         last_name: trimmed(data.get_last_name()),
@@ -244,7 +342,7 @@ fn read(app: &App) -> Form {
 }
 
 /// Whether the server would take these fields, for the popups without a DTO that checks them (see `Popup::checked`).
-fn is_valid(kind: PopupKind, form: &Form) -> bool {
+fn is_valid(kind: PopupKind, form: &OldForm) -> bool {
     match kind {
         PopupKind::Library | PopupKind::SavePoint | PopupKind::User => !form.name.is_empty(),
         PopupKind::NewUser => !form.name.is_empty(),
@@ -257,15 +355,10 @@ fn is_valid(kind: PopupKind, form: &Form) -> bool {
     }
 }
 
-fn validate(app: &Rc<App>) {
-    let Some((kind, valid)) = app.popup.borrow().as_ref().map(|popup| (popup.kind, popup.valid)) else {
-        return;
-    };
+fn ready_old(app: &Rc<App>, kind: PopupKind) -> bool {
     let window = app.window();
     let data = window.global::<PopupData>();
-    // A color typed halfway is not saved.
-    let color_ok = kind != PopupKind::Tag || parse_color(&data.get_hex(), 0xff).is_some();
-    let form = read(app);
+    let form = read_old(app);
     // A new user gets a rating when one can be chosen; permissions not loaded would all be removed.
     let ready = match kind {
         PopupKind::NewUser => {
@@ -283,7 +376,56 @@ fn validate(app: &Rc<App>) {
         },
         _ => true,
     };
-    data.set_valid(color_ok && ready && is_valid(kind, &form) && valid(&form));
+    ready && is_valid(kind, &form)
+}
+
+pub fn attach(app: &Rc<App>, window: &AppWindow) {
+    let data = window.global::<PopupData>();
+    let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
+    data.on_edited(on(validate));
+    data.on_confirm(on(|app| confirm(app, None)));
+    data.on_cancel(on(close));
+    data.on_search_edited(on(|app| {
+        search(app);
+        validate(app);
+    }));
+}
+
+/// Shows the popup in place of any other.
+pub fn open(app: &Rc<App>, popup: Popup) -> Rc<Popup> {
+    close(app);
+    let popup = Rc::new(popup);
+    (popup.fill)(app);
+    let window = app.window();
+    let data = window.global::<PopupData>();
+    data.set_busy(false);
+    data.set_error(Default::default());
+    *app.popup.borrow_mut() = Some(popup.clone());
+    tracing::info!(popup = ?popup.kind, "popup opened");
+    data.set_kind(popup.kind);
+    validate(app);
+    popup
+}
+
+pub fn is_open(app: &App, popup: &Rc<Popup>) -> bool {
+    app.popup.borrow().as_ref().is_some_and(|open| Rc::ptr_eq(open, popup))
+}
+
+pub fn close(app: &Rc<App>) {
+    let Some(popup) = app.popup.borrow_mut().take() else {
+        return;
+    };
+    tracing::info!(popup = ?popup.kind, "popup closed");
+    app.window().global::<PopupData>().set_kind(PopupKind::None);
+}
+
+fn validate(app: &Rc<App>) {
+    let Some(popup) = app.popup.borrow().clone() else {
+        return;
+    };
+    (popup.changed)(app);
+    let ready = (popup.ready)(app);
+    app.window().global::<PopupData>().set_valid(ready);
 }
 
 /// Runs the search of the open popup.
@@ -311,7 +453,9 @@ pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
         return;
     }
     let Some(session) = app.session() else { return };
-    let call = (popup.submit)(session.api(), read(app));
+    let Some(call) = (popup.call)(app, session.api()) else {
+        return;
+    };
     data.set_busy(true);
     data.set_error(Default::default());
     let app = app.clone();
@@ -372,9 +516,6 @@ fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) {
     let Stage::Ready(ratings) = app.store().age_ratings() else {
         return;
     };
-    if !is_open(app, popup) {
-        return;
-    }
     let options: Vec<AgeOption> = ratings
         .iter()
         .map(|rating| AgeOption {
@@ -382,14 +523,14 @@ fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) {
             name: rating.name.as_str().into(),
         })
         .collect();
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    if select_first && data.get_age_rating() < 0 {
-        data.set_age_rating(options.first().map_or(-1, |option| option.id));
-    }
-    data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
-    data.set_show_age_rating(true);
-    validate(app);
+    popup.update(app, |window| {
+        let data = window.global::<PopupData>();
+        if select_first && data.get_age_rating() < 0 {
+            data.set_age_rating(options.first().map_or(-1, |option| option.id));
+        }
+        data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
+        data.set_show_age_rating(true);
+    });
 }
 
 /// A column of the permission editor.
@@ -403,41 +544,13 @@ pub fn permission_rows(permissions: impl Iterator<Item = (Permission, bool)>) ->
     ModelRc::from(Rc::new(VecModel::from(rows)))
 }
 
-/// `#RRGGBB`, the `#` being optional.
-fn parse_color(text: &str, alpha: u8) -> Option<Color> {
-    let digits = text.trim();
-    let digits = digits.strip_prefix('#').unwrap_or(digits);
-    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let rgb = u32::from_str_radix(digits, 16).ok()?;
-    Some(Color::from_argb_encoded(u32::from(alpha) << 24 | rgb))
-}
-
-fn hex(color: Color) -> String {
-    format!("#{:02X}{:02X}{:02X}", color.red(), color.green(), color.blue())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Form, hex, is_valid, parse_color};
-    use crate::PopupKind;
+    use super::level;
 
     #[test]
-    fn a_color_is_six_hex_digits_keeping_the_alpha() {
-        let color = parse_color(" #12aBef ", 0x80).unwrap();
-        assert_eq!(color.as_argb_encoded(), 0x8012_abef);
-        assert_eq!(hex(color), "#12ABEF");
-        assert!(parse_color("12abef", 0xff).is_some());
-        for text in ["", "#12abe", "#12abef0", "#12abeg", "+12abe"] {
-            assert!(parse_color(text, 0xff).is_none(), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_popup_without_a_dto_needs_its_name_or_pick() {
-        assert!(!is_valid(PopupKind::Library, &Form::default()));
-        assert!(!is_valid(PopupKind::PickSerie, &Form::default()));
-        assert!(is_valid(PopupKind::DeleteTag, &Form::default()));
+    fn a_level_is_a_number() {
+        assert_eq!((level(" -2 "), level("10")), (Some(-2), Some(10)));
+        assert_eq!((level(""), level("one"), level("1.5")), (None, None, None));
     }
 }
