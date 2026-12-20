@@ -85,7 +85,9 @@ use std::rc::Rc;
 
 // The generated types, reachable as `crate::…` by every module.
 use manax_client_ui::*;
+use slint::platform::Key;
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+use slint::winit_030::winit::keyboard::ModifiersState;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -107,7 +109,12 @@ fn main() -> Result<(), slint::PlatformError> {
 /// these presses (any TouchArea or list grabs every button), so they are caught from winit.
 fn watch_input(app: &Rc<app::App>, window: &AppWindow) {
     let app = Rc::downgrade(app);
-    window.window().on_winit_window_event(move |_, event| {
+    let mut held = ModifiersState::empty();
+    window.window().on_winit_window_event(move |window, event| {
+        if let WindowEvent::ModifiersChanged(modifiers) = event {
+            press_new_modifiers(window, held, modifiers.state());
+            held = modifiers.state();
+        }
         let Some(app) = app.upgrade() else {
             return EventResult::Propagate;
         };
@@ -138,4 +145,19 @@ fn watch_input(app: &Rc<app::App>, window: &AppWindow) {
         }
         EventResult::PreventDefault
     });
+}
+
+/// Tells Slint of the modifiers that became held. Slint learns a modifier only from its key press, but a compositor
+/// can hold one without any, as when a shortcut remapped by the compositor sends Ctrl+V as a modifier state and a V
+/// key. Slint would then type a `v`. A second press of an already known modifier changes nothing.
+fn press_new_modifiers(window: &slint::Window, before: ModifiersState, now: ModifiersState) {
+    for (modifier, key) in [
+        (ModifiersState::CONTROL, Key::Control),
+        (ModifiersState::SHIFT, Key::Shift),
+        (ModifiersState::ALT, Key::Alt),
+    ] {
+        if now.contains(modifier) && !before.contains(modifier) {
+            window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.into() });
+        }
+    }
 }
