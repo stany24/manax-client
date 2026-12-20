@@ -22,7 +22,7 @@ use crate::popup::{self, Form, Popup};
 use crate::prepare;
 use crate::runtime::background;
 use crate::store::{Change, Domain};
-use crate::ui_int::to_ui;
+use crate::ui_int::{to_ui, ui_index};
 use crate::view::{self, View};
 use crate::{AppWindow, LinkedCard, PersonData, PopupData, PopupKind, RoleRow};
 
@@ -80,19 +80,16 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
         let Some(person) = person(&app, id) else { return };
-        let popup = Popup::checked(
-            PopupKind::Person,
-            |form| update_of(form).is_valid(),
-            move |api, form| async move { api.update_person(id, &update_of(&form)).await },
-        );
-        let form = Form {
+        let form = PersonForm {
             first_name: person.first_name.clone(),
             last_name: person.last_name.clone(),
             pseudonym: person.pseudonym.clone(),
             description: person.description.clone(),
-            ..Form::default()
         };
-        popup::open(&app, popup, form);
+        let popup = Popup::checked(PopupKind::Person, form, update_of, move |api, person| async move {
+            api.update_person(id, &person).await
+        });
+        popup::open(&app, popup);
     }));
 
     data.on_enrich(bind!(app, |app| {
@@ -104,7 +101,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
         let Some(person) = person(&app, id) else { return };
-        let popup = Popup::new(PopupKind::DeletePerson, move |api, _| async move {
+        let popup = Popup::confirmation(PopupKind::DeletePerson, full_name(&person), move |api| async move {
             api.delete_person(id).await
         })
         // Back from the page of a person deleted from it.
@@ -113,21 +110,79 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                 app.go_back();
             }
         });
-        let form = Form {
-            name: full_name(&person),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        popup::open(&app, popup);
     }));
 }
 
-fn update_of(form: &Form) -> PersonUpdateDto {
-    PersonUpdateDto {
-        first_name: form.first_name.clone(),
-        last_name: form.last_name.clone(),
-        pseudonym: form.pseudonym.clone(),
-        description: form.description.clone(),
+/// The fields of a person.
+#[derive(Default)]
+pub struct PersonForm {
+    pub first_name: String,
+    pub last_name: String,
+    pub pseudonym: String,
+    pub description: String,
+}
+
+impl Form for PersonForm {
+    type Value = PersonForm;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_first_name(self.first_name.as_str().into());
+        data.set_last_name(self.last_name.as_str().into());
+        data.set_pseudonym(self.pseudonym.as_str().into());
+        data.set_description(self.description.as_str().into());
     }
+
+    fn read(&self, app: &Rc<App>) -> Option<PersonForm> {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        Some(PersonForm {
+            first_name: popup::trimmed(data.get_first_name()),
+            last_name: popup::trimmed(data.get_last_name()),
+            pseudonym: popup::trimmed(data.get_pseudonym()),
+            description: popup::trimmed(data.get_description()),
+        })
+    }
+}
+
+/// The author picked among those found for this name, by position.
+struct AuthorForm {
+    name: String,
+    candidates: Vec<SharedString>,
+}
+
+impl Form for AuthorForm {
+    type Value = usize;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_name(self.name.as_str().into());
+        data.set_candidates(ModelRc::from(Rc::new(VecModel::from(self.candidates.clone()))));
+        data.set_candidate(-1);
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<usize> {
+        ui_index(app.window().global::<PopupData>().get_candidate())
+    }
+}
+
+fn update_of(form: PersonForm) -> Option<PersonUpdateDto> {
+    let PersonForm {
+        first_name,
+        last_name,
+        pseudonym,
+        description,
+    } = form;
+    let person = PersonUpdateDto {
+        first_name,
+        last_name,
+        pseudonym,
+        description,
+    };
+    Some(person).filter(PersonUpdateDto::is_valid)
 }
 
 fn person(app: &App, id: i64) -> Option<Rc<PersonDto>> {
@@ -199,8 +254,12 @@ fn pick_author(app: &Rc<App>, page: Rc<PersonPage>, name: &str, candidates: Vec<
         .iter()
         .map(|candidate| candidate.name.as_str().into())
         .collect();
-    let popup = Popup::new(PopupKind::PickAuthor, move |_, form| {
-        choice.store(form.candidate.unwrap_or_default(), Ordering::Relaxed);
+    let form = AuthorForm {
+        name: name.to_owned(),
+        candidates: names,
+    };
+    let popup = Popup::new(PopupKind::PickAuthor, form, move |_, picked| {
+        choice.store(picked, Ordering::Relaxed);
         async { Ok(()) }
     })
     .then(move |app| {
@@ -214,15 +273,7 @@ fn pick_author(app: &Rc<App>, page: Rc<PersonPage>, name: &str, candidates: Vec<
             set_enriching(&app, &page, false);
         });
     });
-    let form = Form {
-        name: name.to_owned(),
-        ..Form::default()
-    };
-    popup::open(app, popup, form);
-    let window = app.window();
-    window
-        .global::<PopupData>()
-        .set_candidates(ModelRc::from(Rc::new(VecModel::from(names))));
+    popup::open(app, popup);
 }
 
 /// Gives the person the description and poster of this MangaUpdates author.
@@ -484,7 +535,7 @@ mod tests {
     use crate::view::View;
     use manax_library::dto::person::{PersonDto, PersonSerieDto};
 
-    use super::{Form, clear_match, credits, search_name, update_of};
+    use super::{PersonForm, clear_match, credits, search_name, update_of};
     use crate::manga_updates::Candidate;
 
     #[test]
@@ -534,12 +585,12 @@ mod tests {
 
     #[test]
     fn an_edited_person_needs_one_name() {
-        let pseudonym = Form {
+        let pseudonym = PersonForm {
             pseudonym: "ONE".into(),
-            ..Form::default()
+            ..PersonForm::default()
         };
-        assert!(update_of(&pseudonym).is_valid());
-        assert!(!update_of(&Form::default()).is_valid());
+        assert!(update_of(pseudonym).is_some());
+        assert!(update_of(PersonForm::default()).is_none());
     }
 
     #[test]

@@ -17,7 +17,7 @@ use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::{from_ui, to_ui};
 use crate::view::{self, View};
-use crate::{AppWindow, PopupKind, TagRow, TagsData, collate};
+use crate::{AppWindow, PopupData, PopupKind, TagRow, TagsData, collate};
 
 /// The color of a new tag, blue.
 const NEW_COLOR: u32 = 0xff00_00ff;
@@ -84,17 +84,15 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_create(bind!(app, |app, name| {
-        let popup = Popup::checked(
-            PopupKind::Tag,
-            |form| tag_of(form).is_valid(),
-            |api, form| async move { api.create_tag(&tag_of(&form)).await.map(drop) },
-        );
-        let form = Form {
+        let form = TagForm {
             name: name.into(),
             color_argb: NEW_COLOR.cast_signed(),
-            ..Form::default()
+            age_rating_id: None,
         };
-        popup::open(&app, popup, form);
+        let popup = Popup::checked(PopupKind::Tag, form, tag_of, |api, tag| async move {
+            api.create_tag(&tag).await.map(drop)
+        });
+        popup::open(&app, popup);
     }));
 
     data.on_edit(bind!(app, |app, id| {
@@ -105,15 +103,28 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(tag) = tag(&app, id) else { return };
-        let popup = Popup::new(
-            PopupKind::DeleteTag,
-            move |api, _| async move { api.delete_tag(id).await },
-        );
-        let form = Form {
-            name: tag.name.clone(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        let popup = Popup::confirmation(PopupKind::DeleteTag, &tag.name, move |api| async move {
+            api.delete_tag(id).await
+        });
+        popup::open(&app, popup);
+    }));
+
+    let popup_data = window.global::<PopupData>();
+    popup_data.on_hex_edited(bind!(app, |app| {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        if let Some(color) = parse_color(&data.get_hex(), data.get_color().alpha()) {
+            data.set_color(color);
+        }
+        popup::revalidate(&app);
+    }));
+    popup_data.on_pick_color(bind!(app, |app, picked| {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        let color = Color::from_argb_u8(data.get_color().alpha(), picked.red(), picked.green(), picked.blue());
+        data.set_color(color);
+        data.set_hex(hex(color).into());
+        popup::revalidate(&app);
     }));
 }
 
@@ -123,36 +134,88 @@ fn tag(app: &App, id: i64) -> Option<Rc<TagDto>> {
 
 fn edit(app: &Rc<App>, tag: &TagDto) {
     let id = tag.id;
-    let popup = Popup::checked(
-        PopupKind::Tag,
-        |form| update_of(0, form).is_valid(),
-        move |api, form| async move { api.update_tag(id, &update_of(id, &form)).await },
-    );
-    let form = Form {
+    let form = TagForm {
         name: tag.name.clone(),
         color_argb: tag.color_argb,
         age_rating_id: tag.age_rating_id,
-        ..Form::default()
     };
-    let popup = popup::open(app, popup, form);
+    let popup = Popup::checked(
+        PopupKind::Tag,
+        form,
+        move |form| update_of(id, form),
+        move |api, tag| async move { api.update_tag(id, &tag).await },
+    );
+    let popup = popup::open(app, popup);
     popup::offer_age_ratings(app, &popup, false);
 }
 
-fn tag_of(form: &Form) -> TagCreateDto {
-    TagCreateDto {
-        name: form.name.clone(),
-        color_argb: form.color_argb,
+/// The fields of a tag.
+struct TagForm {
+    name: String,
+    color_argb: i32,
+    /// Kept as it is when it cannot be chosen.
+    age_rating_id: Option<i64>,
+}
+
+impl Form for TagForm {
+    type Value = TagForm;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        let color = Color::from_argb_encoded(self.color_argb.cast_unsigned());
+        data.set_name(self.name.as_str().into());
+        data.set_color(color);
+        data.set_hex(hex(color).into());
+        popup::fill_age_rating(app, self.age_rating_id);
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<TagForm> {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        // A color typed halfway is not saved.
+        parse_color(&data.get_hex(), 0xff)?;
+        Some(TagForm {
+            name: popup::trimmed(data.get_name()),
+            color_argb: data.get_color().as_argb_encoded().cast_signed(),
+            age_rating_id: popup::age_rating(app),
+        })
     }
 }
 
-fn update_of(id: i64, form: &Form) -> TagUpdateDto {
-    TagUpdateDto {
+fn tag_of(form: TagForm) -> Option<TagCreateDto> {
+    let TagForm { name, color_argb, .. } = form;
+    Some(TagCreateDto { name, color_argb }).filter(TagCreateDto::is_valid)
+}
+
+fn update_of(id: i64, form: TagForm) -> Option<TagUpdateDto> {
+    let TagForm {
+        name,
+        color_argb,
+        age_rating_id,
+    } = form;
+    let tag = TagUpdateDto {
         id,
-        name: form.name.clone(),
-        color_argb: form.color_argb,
-        // The one the tag had when it cannot be chosen.
-        age_rating_id: form.age_rating_id,
+        name,
+        color_argb,
+        age_rating_id,
+    };
+    Some(tag).filter(TagUpdateDto::is_valid)
+}
+
+/// `#RRGGBB`, the `#` being optional.
+fn parse_color(text: &str, alpha: u8) -> Option<Color> {
+    let digits = text.trim();
+    let digits = digits.strip_prefix('#').unwrap_or(digits);
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
     }
+    let rgb = u32::from_str_radix(digits, 16).ok()?;
+    Some(Color::from_argb_encoded(u32::from(alpha) << 24 | rgb))
+}
+
+fn hex(color: Color) -> String {
+    format!("#{:02X}{:02X}{:02X}", color.red(), color.green(), color.blue())
 }
 
 /// Binds the page to the tags view and loads what is missing.
@@ -277,20 +340,32 @@ impl View for TagsPage {
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, tag_of, update_of};
+    use super::{TagForm, hex, parse_color, tag_of, update_of};
     use crate::store::{Change, Domain};
     use crate::view::View;
 
     #[test]
+    fn a_color_is_six_hex_digits_keeping_the_alpha() {
+        let color = parse_color(" #12aBef ", 0x80).unwrap();
+        assert_eq!(color.as_argb_encoded(), 0x8012_abef);
+        assert_eq!(hex(color), "#12ABEF");
+        assert!(parse_color("12abef", 0xff).is_some());
+        for text in ["", "#12abe", "#12abef0", "#12abeg", "+12abe"] {
+            assert!(parse_color(text, 0xff).is_none(), "{text}");
+        }
+    }
+
+    #[test]
     fn a_tag_needs_a_name() {
-        let form = |name: &str| Form {
+        let form = |name: &str| TagForm {
             name: name.into(),
-            ..Form::default()
+            color_argb: 0,
+            age_rating_id: None,
         };
-        assert!(tag_of(&form("Action")).is_valid());
-        assert!(!tag_of(&form("  ")).is_valid());
-        assert!(update_of(1, &form("Action")).is_valid());
-        assert!(!update_of(1, &form("  ")).is_valid());
+        assert!(tag_of(form("Action")).is_some());
+        assert!(tag_of(form("  ")).is_none());
+        assert!(update_of(1, form("Action")).is_some());
+        assert!(update_of(1, form("  ")).is_none());
     }
 
     #[test]

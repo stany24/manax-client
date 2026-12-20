@@ -116,6 +116,23 @@ pub fn merge(parts: &[PathBuf]) -> io::Result<()> {
     parts[1..].iter().try_for_each(fs::remove_dir)
 }
 
+/// The split chapters to merge, by position: at least one.
+struct MergeForm(Vec<SplitRow>);
+
+impl Form for MergeForm {
+    type Value = Vec<usize>;
+
+    fn fill(&self, app: &Rc<App>) {
+        app.window()
+            .global::<PopupData>()
+            .set_splits(ModelRc::from(Rc::new(VecModel::from(self.0.clone()))));
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<Vec<usize>> {
+        Some(popup::checked_rows(app)).filter(|checked| !checked.is_empty())
+    }
+}
+
 /// Asks which split chapters to merge and merges them; ends once the popup is closed.
 pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
     let (sender, mut closed) = mpsc::unbounded_channel();
@@ -134,12 +151,8 @@ pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
             checked: true,
         })
         .collect();
-    let popup = Popup::new(PopupKind::MergeChapters, move |_, form: Form| {
-        let selected: Vec<Split> = form
-            .splits
-            .iter()
-            .filter_map(|&index| found.get(index).cloned())
-            .collect();
+    let popup = Popup::new(PopupKind::MergeChapters, MergeForm(rows), move |_, checked| {
+        let selected: Vec<Split> = checked.iter().filter_map(|&index| found.get(index).cloned()).collect();
         let sender = sender.clone();
         async move {
             let mut failure = None;
@@ -156,11 +169,7 @@ pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
             failure.map_or(Ok(()), Err)
         }
     });
-    popup::open(app, popup, Form::default());
-    app.window()
-        .global::<PopupData>()
-        .set_splits(ModelRc::from(Rc::new(VecModel::from(rows))));
-    popup::revalidate(app);
+    popup::open(app, popup);
     // Cancelling drops the popup, and the sender with it.
     closed.recv().await;
 }

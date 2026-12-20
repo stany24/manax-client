@@ -1,5 +1,6 @@
 //! The popup editing a serie: the form, kept here for what it holds several of, saved as
-//! the serie, then its relations on the series at the other end, then its volumes.
+//! the serie, then its volumes. The server gives the related series the inverse relations; one with several possible
+//! inverses is asked afterwards.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -10,7 +11,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::serie::{
-    AlternativeTitleDto, SeriePersonDto, SerieRelationDto, SerieRelationType, SerieUpdateDto, Status,
+    AlternativeTitleDto, SerieDto, SeriePersonDto, SerieRelationDto, SerieRelationType, SerieUpdateDto, Status,
 };
 use manax_library::dto::volume::{SerieVolumesEditDto, VolumeDto, VolumeEditDto, VolumeUpdateDto, volume_range};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -245,6 +246,87 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
     });
 }
 
+/// The whole form of a serie, as it was when opened.
+struct SerieForm {
+    edit: Rc<Edit>,
+    serie: Rc<SerieDto>,
+}
+
+impl Form for SerieForm {
+    type Value = Work;
+
+    fn fill(&self, app: &Rc<App>) {
+        let store = app.store();
+        let window = app.window();
+        let data = window.global::<SerieEditData>();
+        data.set_tab(0);
+        data.set_title(self.serie.title.as_str().into());
+        data.set_description(self.serie.description.as_str().into());
+        data.set_status(self.serie.status as i32);
+        let mut libraries = store.libraries().unwrap_or_default();
+        libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+        data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
+        data.set_library(self.serie.library_id.map_or(-1, to_ui));
+        // Offered once they are loaded.
+        data.set_show_age_rating(false);
+        data.set_age_rating(self.serie.age_rating_id.map_or(-1, to_ui));
+        data.set_age_rating_manual(self.serie.is_age_rating_manual);
+        data.set_show_tags(store.can(Permission::ReadTags));
+        data.set_show_related(store.feature(FeatureType::RelatedSeries));
+        data.set_show_volumes(self.edit.volumes.is_some());
+        data.set_show_people(store.allows(Permission::ReadPersons));
+        data.set_show_banner(store.feature(FeatureType::Banners));
+        let titles: Vec<TitleRow> = self
+            .serie
+            .alternative_titles
+            .iter()
+            .map(|title| TitleRow {
+                name: title.name.as_str().into(),
+                language: title.language.as_str().into(),
+            })
+            .collect();
+        data.set_titles(model(titles));
+        let removable = store.can(Permission::DeleteVolumes);
+        let rows: Vec<VolumeEditRow> = self
+            .edit
+            .volumes
+            .iter()
+            .flatten()
+            .map(|volume| VolumeEditRow {
+                id: to_ui(volume.id),
+                title: volume.title.as_str().into(),
+                first: volume.start_index.to_string().into(),
+                last: volume.end_index.to_string().into(),
+                removable,
+            })
+            .collect();
+        data.set_volumes(model(rows));
+        data.set_volume_error(SharedString::default());
+        data.set_poster(Default::default());
+        data.set_banner(Default::default());
+        data.set_uploading(false);
+        data.set_image_error(SharedString::default());
+
+        // Before the popup, which checks the form as it opens.
+        *app.serie_edit.open.borrow_mut() = Rc::downgrade(&self.edit);
+        for field in [TAGS, PERSONS, RELATIONS, SIMILAR] {
+            set_field(app, &self.edit, field);
+        }
+    }
+
+    fn changed(&self, app: &Rc<App>) {
+        let error = self.edit.volumes_error(app);
+        app.window()
+            .global::<SerieEditData>()
+            .set_volume_error(error.unwrap_or_default().into());
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<Work> {
+        let titled = !app.window().global::<SerieEditData>().get_title().trim().is_empty();
+        (titled && self.edit.volumes_error(app).is_none()).then(|| prepare(app, &self.edit))
+    }
+}
+
 fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     let store = app.store();
     let Some(serie) = store.serie(serie_id) else { return };
@@ -274,78 +356,16 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
         volumes,
     });
 
-    let state = edit.clone();
-    let weak = Rc::downgrade(app);
-    // The call reads the form as it is when confirmed.
-    let popup = Popup::new(PopupKind::Serie, move |api, _| {
-        let work = weak.upgrade().map(|app| prepare(&app, &state));
-        async move {
-            match work {
-                Some(work) => work.save(&api).await,
-                None => Ok(()),
-            }
-        }
-    })
-    .then({
+    let form = SerieForm {
+        edit: edit.clone(),
+        serie,
+    };
+    let popup = Popup::new(PopupKind::Serie, form, |api, work| async move { work.save(&api).await }).then({
         let edit = edit.clone();
         move |app| ask_inverses(app, &edit)
     });
 
-    popup::close(app);
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    data.set_tab(0);
-    data.set_title(serie.title.as_str().into());
-    data.set_description(serie.description.as_str().into());
-    data.set_status(serie.status as i32);
-    let mut libraries = store.libraries().unwrap_or_default();
-    libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
-    data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
-    data.set_library(serie.library_id.map_or(-1, to_ui));
-    // Offered once they are loaded.
-    data.set_show_age_rating(false);
-    data.set_age_rating(serie.age_rating_id.map_or(-1, to_ui));
-    data.set_age_rating_manual(serie.is_age_rating_manual);
-    data.set_show_tags(store.can(Permission::ReadTags));
-    data.set_show_related(store.feature(FeatureType::RelatedSeries));
-    data.set_show_volumes(edit.volumes.is_some());
-    data.set_show_people(store.allows(Permission::ReadPersons));
-    data.set_show_banner(store.feature(FeatureType::Banners));
-    let titles: Vec<TitleRow> = serie
-        .alternative_titles
-        .iter()
-        .map(|title| TitleRow {
-            name: title.name.as_str().into(),
-            language: title.language.as_str().into(),
-        })
-        .collect();
-    data.set_titles(model(titles));
-    let removable = store.can(Permission::DeleteVolumes);
-    let rows: Vec<VolumeEditRow> = edit
-        .volumes
-        .iter()
-        .flatten()
-        .map(|volume| VolumeEditRow {
-            id: to_ui(volume.id),
-            title: volume.title.as_str().into(),
-            first: volume.start_index.to_string().into(),
-            last: volume.end_index.to_string().into(),
-            removable,
-        })
-        .collect();
-    data.set_volumes(model(rows));
-    data.set_volume_error(SharedString::default());
-    data.set_poster(Default::default());
-    data.set_banner(Default::default());
-    data.set_uploading(false);
-    data.set_image_error(SharedString::default());
-
-    // Before the popup, which checks the form as it opens.
-    *app.serie_edit.open.borrow_mut() = Rc::downgrade(&edit);
-    for field in [TAGS, PERSONS, RELATIONS, SIMILAR] {
-        set_field(app, &edit, field);
-    }
-    let popup = popup::open(app, popup, Form::default());
+    let popup = popup::open(app, popup);
     if store.allows(Permission::ReadAgeRatings) {
         store.subscribe(&popup, |app, popup, change| {
             if *change == Change::AgeRatings {
@@ -370,13 +390,11 @@ fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>) {
     let Stage::Ready(ratings) = app.store().age_ratings() else {
         return;
     };
-    if !popup::is_open(app, popup) {
-        return;
-    }
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
-    data.set_show_age_rating(true);
+    popup.update(app, |window| {
+        let data = window.global::<SerieEditData>();
+        data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
+        data.set_show_age_rating(true);
+    });
 }
 
 fn options<'a>(entries: impl Iterator<Item = (i64, &'a String)>) -> ModelRc<AgeOption> {
@@ -391,6 +409,13 @@ fn options<'a>(entries: impl Iterator<Item = (i64, &'a String)>) -> ModelRc<AgeO
 }
 
 impl Edit {
+    /// What is wrong with the volumes typed, if they are edited.
+    fn volumes_error(&self, app: &App) -> Option<&'static str> {
+        self.volumes.as_ref()?;
+        let volumes = app.window().global::<SerieEditData>().get_volumes();
+        volumes_error(&volumes.iter().collect::<Vec<_>>())
+    }
+
     /// The person role or relation type of a group of a field.
     fn group_key(&self, field: i32, group: i32) -> i64 {
         match field {
@@ -509,21 +534,6 @@ fn show_field(app: &Rc<App>, edit: &Edit, field: i32) {
     }
 }
 
-/// Whether the form can be saved; sets what is wrong with its volumes.
-pub fn check(app: &Rc<App>) -> bool {
-    let Some(edit) = app.serie_edit.edit() else {
-        return false;
-    };
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    let error = edit
-        .volumes
-        .as_ref()
-        .and_then(|_| volumes_error(&data.get_volumes().iter().collect::<Vec<_>>()));
-    data.set_volume_error(error.unwrap_or_default().into());
-    error.is_none() && !data.get_title().trim().is_empty()
-}
-
 fn index(text: &str) -> Option<u32> {
     text.trim().parse().ok()
 }
@@ -586,94 +596,45 @@ fn volumes_edit(original: &[VolumeDto], rows: &[VolumeEditRow]) -> SerieVolumesE
     edit
 }
 
-/// The relations `serie_id` of another serie may get back from a relation of `serie_id` to it.
-fn inverses(relation_type: SerieRelationType) -> &'static [SerieRelationType] {
-    use SerieRelationType::{MainStory, Prequel, Sequel, SideStory, SpinOff};
-    match relation_type {
-        Prequel => &[Sequel],
-        Sequel => &[Prequel],
-        SideStory | SpinOff => &[MainStory],
-        MainStory => &[SideStory, SpinOff],
-    }
-}
-
-/// The change of the relations of one serie, towards the edited one.
-#[derive(Debug, PartialEq)]
-struct Mirror {
-    target: i64,
-    add: Option<SerieRelationType>,
-    remove: Vec<SerieRelationType>,
-}
-
-/// What the other series are to get, and those whose inverse is to be asked.
-fn mirror_plan(before: &[SerieRelationDto], after: &[SerieRelationDto]) -> (Vec<Mirror>, Vec<i64>) {
-    let has = |relations: &[SerieRelationDto], wanted: &SerieRelationDto| {
-        relations.iter().any(|relation| {
-            relation.related_serie_id == wanted.related_serie_id && relation.relation_type == wanted.relation_type
+/// The series whose inverse is to be asked: newly related with a type that has several. The server gives the others
+/// their inverse as it saves the serie.
+fn to_ask(before: &[SerieRelationDto], after: &[SerieRelationDto]) -> Vec<i64> {
+    after
+        .iter()
+        .filter(|relation| relation.relation_type.inverses().len() > 1)
+        .filter(|relation| {
+            !before.iter().any(|known| {
+                known.related_serie_id == relation.related_serie_id && known.relation_type == relation.relation_type
+            })
         })
-    };
-    let mut plan: Vec<Mirror> = Vec::new();
-    let mut ambiguous = Vec::new();
-    fn mirror(plan: &mut Vec<Mirror>, target: i64) -> &mut Mirror {
-        let position = plan.iter().position(|mirror| mirror.target == target);
-        let position = position.unwrap_or_else(|| {
-            plan.push(Mirror {
-                target,
-                add: None,
-                remove: Vec::new(),
-            });
-            plan.len() - 1
-        });
-        &mut plan[position]
-    }
-    for relation in after.iter().filter(|relation| !has(before, relation)) {
-        match inverses(relation.relation_type) {
-            [inverse] => mirror(&mut plan, relation.related_serie_id).add = Some(*inverse),
-            _ => ambiguous.push(relation.related_serie_id),
-        }
-    }
-    for relation in before.iter().filter(|relation| !has(after, relation)) {
-        for &candidate in inverses(relation.relation_type) {
-            // A relation still there can be the reason this inverse exists.
-            let justified = after.iter().any(|kept| {
-                kept.related_serie_id == relation.related_serie_id && inverses(kept.relation_type).contains(&candidate)
-            });
-            if !justified {
-                mirror(&mut plan, relation.related_serie_id).remove.push(candidate);
-            }
-        }
-    }
-    (plan, ambiguous)
+        .map(|relation| relation.related_serie_id)
+        .collect()
 }
 
-/// The relations of the target once mirrored; `None` when they do not change.
-fn mirrored(relations: &[SerieRelationDto], serie_id: i64, mirror: &Mirror) -> Option<Vec<SerieRelationDto>> {
-    let mut result = relations.to_vec();
-    result.retain(|relation| relation.related_serie_id != serie_id || !mirror.remove.contains(&relation.relation_type));
-    let mut changed = result.len() != relations.len();
-    if let Some(relation_type) = mirror.add
-        && !result
-            .iter()
-            .any(|relation| relation.related_serie_id == serie_id && relation.relation_type == relation_type)
-    {
-        // The inverse replaces what was there.
-        result.retain(|relation| relation.related_serie_id != serie_id);
-        result.push(SerieRelationDto {
-            related_serie_id: serie_id,
-            relation_type,
-        });
-        changed = true;
-    }
-    changed.then_some(result)
+/// `relations` with this one in place of any other to the same serie.
+fn with_relation(relations: &[SerieRelationDto], relation: SerieRelationDto) -> Vec<SerieRelationDto> {
+    relations
+        .iter()
+        .filter(|known| known.related_serie_id != relation.related_serie_id)
+        .chain([&relation])
+        .cloned()
+        .collect()
 }
 
 /// Only the relations are sent back, so a concurrent edit of the rest of the target survives.
-async fn apply_mirrors(api: &Arc<ManaxApi>, serie_id: i64, mirrors: &[Mirror]) -> Result<(), ApiError> {
-    for mirror in mirrors {
-        let target = api.serie(mirror.target).await?;
-        if let Some(relations) = mirrored(&target.relations, serie_id, mirror) {
-            api.set_serie_relations(mirror.target, &relations).await?;
-        }
+async fn answer_inverses(
+    api: &Arc<ManaxApi>,
+    serie_id: i64,
+    answers: &[(i64, SerieRelationType)],
+) -> Result<(), ApiError> {
+    for &(target, relation_type) in answers {
+        let relations = api.serie(target).await?.relations;
+        let inverse = SerieRelationDto {
+            related_serie_id: serie_id,
+            relation_type,
+        };
+        api.set_serie_relations(target, &with_relation(&relations, inverse))
+            .await?;
     }
     Ok(())
 }
@@ -681,7 +642,6 @@ async fn apply_mirrors(api: &Arc<ManaxApi>, serie_id: i64, mirrors: &[Mirror]) -
 struct Work {
     serie_id: i64,
     serie: SerieUpdateDto,
-    mirrors: Vec<Mirror>,
     volumes: Option<SerieVolumesEditDto>,
 }
 
@@ -689,7 +649,6 @@ impl Work {
     /// Can be tried again after a failure: only the volumes, last, cannot be sent twice, and they are all or nothing.
     async fn save(self, api: &Arc<ManaxApi>) -> Result<(), ApiError> {
         api.update_serie(self.serie_id, &self.serie).await?;
-        apply_mirrors(api, self.serie_id, &self.mirrors).await?;
         if let Some(volumes) = &self.volumes
             && *volumes != SerieVolumesEditDto::default()
         {
@@ -737,11 +696,10 @@ fn prepare(app: &Rc<App>, edit: &Edit) -> Work {
         creation: None,
         last_modification: None,
     };
-    let (mirrors, ambiguous) = match data.get_show_related() {
-        true => mirror_plan(&edit.relations_before, &serie.relations),
-        false => Default::default(),
+    *edit.ambiguous.borrow_mut() = match data.get_show_related() {
+        true => to_ask(&edit.relations_before, &serie.relations),
+        false => Vec::new(),
     };
-    *edit.ambiguous.borrow_mut() = ambiguous;
     let volumes = edit
         .volumes
         .as_ref()
@@ -749,8 +707,40 @@ fn prepare(app: &Rc<App>, edit: &Edit) -> Work {
     Work {
         serie_id: edit.serie_id,
         serie,
-        mirrors,
         volumes,
+    }
+}
+
+/// What the serie just saved is for each of these, when it can be several things.
+struct InverseForm {
+    title: String,
+    targets: Vec<i64>,
+}
+
+impl Form for InverseForm {
+    type Value = Vec<(i64, SerieRelationType)>;
+
+    fn fill(&self, app: &Rc<App>) {
+        let title = |id| app.store().serie(id).map(|serie| serie.title.as_str().into());
+        let rows = self.targets.iter().map(|&id| InverseRow {
+            title: title(id).unwrap_or_default(),
+            choice: -1,
+        });
+        let window = app.window();
+        let data = window.global::<SerieEditData>();
+        data.set_serie_title(self.title.as_str().into());
+        data.set_inverses(model(rows.collect()));
+    }
+
+    /// Those left without an answer are not sent.
+    fn read(&self, app: &Rc<App>) -> Option<Vec<(i64, SerieRelationType)>> {
+        let rows = app.window().global::<SerieEditData>().get_inverses();
+        let answers = self.targets.iter().zip(rows.iter());
+        Some(
+            answers
+                .filter_map(|(&target, row)| Some((target, *RELATION_TYPES.get(usize::try_from(row.choice).ok()?)?)))
+                .collect(),
+        )
     }
 }
 
@@ -760,46 +750,15 @@ fn ask_inverses(app: &Rc<App>, edit: &Rc<Edit>) {
     if targets.is_empty() {
         return;
     }
-    let rows: Vec<InverseRow> = targets
-        .iter()
-        .map(|&id| InverseRow {
-            title: app
-                .store()
-                .serie(id)
-                .map(|serie| serie.title.as_str().into())
-                .unwrap_or_default(),
-            choice: -1,
-        })
-        .collect();
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    data.set_serie_title(edit.title.as_str().into());
-    data.set_inverses(model(rows));
-
     let serie_id = edit.serie_id;
-    let weak = Rc::downgrade(app);
-    let popup = Popup::new(PopupKind::Inverse, move |api, _| {
-        let mirrors: Vec<Mirror> = weak
-            .upgrade()
-            .map(|app| {
-                let window = app.window();
-                let rows = window.global::<SerieEditData>().get_inverses();
-                targets
-                    .iter()
-                    .zip(rows.iter())
-                    .filter_map(|(&target, row)| {
-                        Some(Mirror {
-                            target,
-                            add: Some(*RELATION_TYPES.get(usize::try_from(row.choice).ok()?)?),
-                            remove: Vec::new(),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        async move { apply_mirrors(&api, serie_id, &mirrors).await }
+    let form = InverseForm {
+        title: edit.title.clone(),
+        targets,
+    };
+    let popup = Popup::new(PopupKind::Inverse, form, move |api, answers| async move {
+        answer_inverses(&api, serie_id, &answers).await
     });
-    popup::open(app, popup, Form::default());
+    popup::open(app, popup);
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -990,39 +949,22 @@ mod tests {
     }
 
     #[test]
-    fn a_relation_is_given_back_to_the_other_serie() {
-        let before = [relation(2, Sequel), relation(3, SideStory), relation(5, Prequel)];
-        let after = [relation(3, SpinOff), relation(4, MainStory), relation(5, Prequel)];
-        let (plan, ambiguous) = mirror_plan(&before, &after);
-        // 3 goes from side story to spin-off: both are given back as main story, which stays.
-        assert_eq!(
-            plan,
-            [
-                Mirror {
-                    target: 3,
-                    add: Some(MainStory),
-                    remove: Vec::new()
-                },
-                Mirror {
-                    target: 2,
-                    add: None,
-                    remove: vec![Prequel]
-                },
-            ]
-        );
-        assert_eq!(ambiguous, [4]);
+    fn only_a_new_main_story_has_its_inverse_asked() {
+        let before = [relation(2, Sequel), relation(3, MainStory), relation(5, Prequel)];
+        let after = [
+            relation(2, MainStory),
+            relation(3, MainStory),
+            relation(4, SideStory),
+            relation(6, MainStory),
+        ];
+        assert_eq!(to_ask(&before, &after), [2, 6]);
     }
 
     #[test]
     fn the_other_serie_keeps_its_other_relations() {
         let target = [relation(1, Prequel), relation(9, Sequel)];
-        let add = |add, remove| Mirror { target: 2, add, remove };
-        let result = mirrored(&target, 1, &add(Some(SideStory), Vec::new())).unwrap();
-        assert_eq!(pairs(&result), [(9, Sequel), (1, SideStory)]);
-        let result = mirrored(&target, 1, &add(None, vec![Prequel])).unwrap();
-        assert_eq!(pairs(&result), [(9, Sequel)]);
-        assert!(mirrored(&target, 1, &add(Some(Prequel), Vec::new())).is_none());
-        assert!(mirrored(&target, 1, &add(None, vec![Sequel])).is_none());
+        let result = with_relation(&target, relation(1, SpinOff));
+        assert_eq!(pairs(&result), [(9, Sequel), (1, SpinOff)]);
     }
 
     #[test]

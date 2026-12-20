@@ -30,6 +30,22 @@ struct Report {
     problems: RefCell<Vec<i64>>,
 }
 
+impl Form for Rc<Report> {
+    type Value = i64;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_problems(ModelRc::default());
+        data.set_problem(-1);
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<i64> {
+        let picked = ui_index(app.window().global::<PopupData>().get_problem())?;
+        self.problems.borrow().get(picked).copied()
+    }
+}
+
 pub fn chapter(app: &Rc<App>, chapter_id: i64) {
     open(app, true, move |api, problem| async move {
         let issue = IssueChapterReportedCreateDto {
@@ -64,19 +80,8 @@ where
     } else {
         PopupKind::ReportSerieIssue
     };
-    let ids = report.clone();
-    let popup = Popup::new(kind, move |api, form| {
-        let problem = form.problem.and_then(|index| ids.problems.borrow().get(index).copied());
-        let sent = problem.map(|problem| send(api, problem));
-        async move {
-            match sent {
-                Some(sent) => sent.await,
-                None => Ok(()),
-            }
-        }
-    })
-    .then(|app| notices::show(app, "IssueReported"));
-    let popup = popup::open(app, popup, Form::default());
+    let popup = Popup::new(kind, report.clone(), send).then(|app| notices::show(app, "IssueReported"));
+    let popup = popup::open(app, popup);
     *report.popup.borrow_mut() = Rc::downgrade(&popup);
     app.store().ensure_problems(app);
     app.store().subscribe(&report, changed);
@@ -95,9 +100,6 @@ fn offer(app: &Rc<App>, report: &Rc<Report>) {
     let Some(popup) = report.popup.borrow().upgrade() else {
         return;
     };
-    if !popup::is_open(app, &popup) {
-        return;
-    }
     let store = app.store();
     let problems: Option<Vec<IssueReportedTypeDto>> = if report.chapter {
         store.chapter_problems()
@@ -106,19 +108,15 @@ fn offer(app: &Rc<App>, report: &Rc<Report>) {
     };
     let Some(mut problems) = problems else { return };
     problems.sort_by_key(|problem| problem.id);
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    let chosen = report
-        .problems
-        .borrow()
-        .get(ui_index(data.get_problem()).unwrap_or(usize::MAX))
-        .copied();
+    let chosen = report.read(app);
     let names: Vec<slint::SharedString> = problems.iter().map(|problem| problem.name.as_str().into()).collect();
-    *report.problems.borrow_mut() = problems.iter().map(|problem| problem.id).collect();
     let index = chosen
         .and_then(|id| problems.iter().position(|problem| problem.id == id))
         .or(if problems.is_empty() { None } else { Some(0) });
-    data.set_problems(ModelRc::from(Rc::new(VecModel::from(names))));
-    data.set_problem(index.map_or(-1, to_ui));
-    popup::revalidate(app);
+    popup.update(app, |window| {
+        *report.problems.borrow_mut() = problems.iter().map(|problem| problem.id).collect();
+        let data = window.global::<PopupData>();
+        data.set_problems(ModelRc::from(Rc::new(VecModel::from(names))));
+        data.set_problem(index.map_or(-1, to_ui));
+    });
 }

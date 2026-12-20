@@ -8,7 +8,8 @@ use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::user::{UserCreateDto, UserDto, UserRole, UserUpdateDto};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use manax_library::password::PasswordCheck;
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
 use crate::models::patch;
@@ -16,7 +17,10 @@ use crate::popup::{self, Form, Popup};
 use crate::store::{Change, Domain, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
-use crate::{AppWindow, PopupData, PopupKind, UserRow, UsersData, collate};
+use crate::{
+    AppWindow, PermissionRow, PermissionsFormData, PopupData, PopupKind, UserFormData, UserRow, UsersData, collate,
+    password,
+};
 
 pub struct UsersPage {
     state: RefCell<UsersState>,
@@ -57,25 +61,21 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
         let Some(user) = user(&app, id) else { return };
-        let popup = Popup::new(
-            PopupKind::DeleteUser,
-            move |api, _| async move { api.delete_user(id).await },
-        );
-        let form = Form {
-            name: user.username.clone(),
-            ..Form::default()
-        };
-        popup::open(&app, popup, form);
+        let popup = Popup::confirmation(PopupKind::DeleteUser, &user.username, move |api| async move {
+            api.delete_user(id).await
+        });
+        popup::open(&app, popup);
     }));
 
-    let popup_data = window.global::<PopupData>();
-    popup_data.on_reset_password(bind!(app, |app| {
+    let form = window.global::<UserFormData>();
+    form.on_reset_password(bind!(app, |app| {
         reset_password(&app);
     }));
 
     // What was changed is saved first.
-    popup_data.on_edit_permissions(bind!(app, |app| {
-        popup::confirm(&app, Some(edit_permissions));
+    form.on_edit_permissions(bind!(app, |app| {
+        let id = i64::from(app.window().global::<UserFormData>().get_id());
+        popup::confirm_then(&app, move |app| edit_permissions(app, id));
     }));
 }
 
@@ -100,34 +100,66 @@ fn roles_below(own: UserRole) -> Vec<i32> {
         .collect()
 }
 
-fn set_roles(app: &App, roles: Vec<i32>) {
-    let window = app.window();
-    window
-        .global::<PopupData>()
-        .set_roles(ModelRc::from(Rc::new(VecModel::from(roles))));
+fn set_roles(data: &UserFormData, roles: &[i32]) {
+    data.set_roles(ModelRc::from(Rc::new(VecModel::from(roles.to_vec()))));
+}
+
+/// The fields of a new user, given one of these roles.
+struct CreationForm {
+    roles: Vec<i32>,
+}
+
+impl Form for CreationForm {
+    type Value = UserCreateDto;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<UserFormData>();
+        data.set_name(Default::default());
+        data.set_password(Default::default());
+        data.set_role(UserRole::User as i32);
+        set_roles(&data, &self.roles);
+        popup::fill_age_rating(app, None);
+    }
+
+    fn changed(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<UserFormData>();
+        data.set_password_checks(password::shown(password_check(&data)));
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<UserCreateDto> {
+        let window = app.window();
+        let data = window.global::<UserFormData>();
+        let username = popup::trimmed(data.get_name());
+        let age_rating_id = popup::age_rating(app);
+        // A new user gets a rating when one can be chosen.
+        let rated = age_rating_id.is_some() || !window.global::<PopupData>().get_show_age_rating();
+        (rated && !username.is_empty() && password_check(&data).passes()).then(|| UserCreateDto {
+            role: role_of(data.get_role()),
+            username,
+            password: popup::trimmed(data.get_password()),
+            // Ignored by the server when no rating can be chosen.
+            age_rating_id: age_rating_id.unwrap_or(0),
+        })
+    }
+}
+
+fn password_check(data: &UserFormData) -> PasswordCheck {
+    password::check(data.get_password().trim(), data.get_min_password_length())
 }
 
 fn create(app: &Rc<App>) {
-    let popup = Popup::new(PopupKind::NewUser, |api, form| async move {
-        let user = UserCreateDto {
-            role: role_of(form.role),
-            username: form.name,
-            password: form.password,
-            // Ignored by the server when no rating can be chosen.
-            age_rating_id: form.age_rating_id.unwrap_or(0),
-        };
+    let form = CreationForm {
+        roles: roles_below(app.role()),
+    };
+    let popup = Popup::new(PopupKind::NewUser, form, |api, user| async move {
         api.create_user(&user).await.map(drop)
     });
-    let form = Form {
-        role: UserRole::User as i32,
-        ..Form::default()
-    };
-    let popup = popup::open(app, popup, form);
-    set_roles(app, roles_below(app.role()));
+    let popup = popup::open(app, popup);
     show_password_rules(app);
     if popup::offer_age_ratings(app, &popup, true) {
-        app.window().global::<PopupData>().set_show_age_rating(true);
-        popup::revalidate(app);
+        popup.update(app, |window| window.global::<PopupData>().set_show_age_rating(true));
     }
 }
 
@@ -139,47 +171,78 @@ fn show_password_rules(app: &Rc<App>) {
         if let Some(Ok(rules)) = session.ask(|api| async move { api.password_rules().await }).await {
             let window = app.window();
             window
-                .global::<PopupData>()
+                .global::<UserFormData>()
                 .set_min_password_length(to_ui(rules.min_length));
             popup::revalidate(&app);
         }
     });
 }
 
+/// The fields of a user, as they were.
+struct EditForm {
+    id: i64,
+    name: String,
+    role: UserRole,
+    age_rating_id: i64,
+    can_rate: bool,
+}
+
+impl EditForm {
+    /// What to send, `None` for an unchanged user.
+    fn changes(&self, username: String, role: UserRole, age_rating_id: Option<i64>) -> Option<UserUpdateDto> {
+        let age_rating_id = age_rating_id.filter(|chosen| self.can_rate && *chosen != self.age_rating_id);
+        let changed = username != self.name || role != self.role || age_rating_id.is_some();
+        changed.then_some(UserUpdateDto {
+            username,
+            role,
+            age_rating_id,
+        })
+    }
+}
+
+impl Form for EditForm {
+    type Value = Option<UserUpdateDto>;
+
+    fn fill(&self, app: &Rc<App>) {
+        let store = app.store();
+        let window = app.window();
+        let data = window.global::<UserFormData>();
+        data.set_id(to_ui(self.id));
+        data.set_name(self.name.as_str().into());
+        data.set_role(self.role as i32);
+        set_roles(&data, &[1, 2, 3]);
+        data.set_new_password(Default::default());
+        data.set_can_reset(store.can(Permission::ResetPasswords));
+        data.set_can_edit_permissions(store.allows_action(Action::EditPermissions));
+        popup::fill_age_rating(app, Some(self.age_rating_id));
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<Option<UserUpdateDto>> {
+        let window = app.window();
+        let data = window.global::<UserFormData>();
+        let username = popup::trimmed(data.get_name());
+        (!username.is_empty()).then(|| self.changes(username, role_of(data.get_role()), popup::age_rating(app)))
+    }
+}
+
 fn edit(app: &Rc<App>, user: &UserDto) {
     let id = user.id;
-    let (name, role, rating) = (user.username.clone(), user.role, user.age_rating_id);
     let can_rate = app.store().can(Permission::WriteUsers);
-    let popup = Popup::new(PopupKind::User, move |api, form| {
-        let rating_chosen = form.age_rating_id.filter(|chosen| can_rate && *chosen != rating);
-        let changed = form.name != name || role_of(form.role) != role || rating_chosen.is_some();
-        let update = UserUpdateDto {
-            username: form.name,
-            role: role_of(form.role),
-            age_rating_id: rating_chosen,
-        };
-        // Nothing is sent for an unchanged user, so that one's own permissions button does not fail.
-        async move {
-            if changed {
-                api.update_user(id, &update).await?;
-            }
-            Ok(())
-        }
-    })
-    .for_user(id);
-    let form = Form {
+    let form = EditForm {
+        id,
         name: user.username.clone(),
-        role: user.role as i32,
-        age_rating_id: Some(rating),
-        ..Form::default()
+        role: user.role,
+        age_rating_id: user.age_rating_id,
+        can_rate,
     };
-    let popup = popup::open(app, popup, form);
-    set_roles(app, vec![1, 2, 3]);
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    let store = app.store();
-    data.set_can_reset(store.can(Permission::ResetPasswords));
-    data.set_can_edit_permissions(store.allows_action(Action::EditPermissions));
+    // Nothing is sent for an unchanged user, so that one's own permissions button does not fail.
+    let popup = Popup::new(PopupKind::User, form, move |api, update| async move {
+        if let Some(update) = update {
+            api.update_user(id, &update).await?;
+        }
+        Ok(())
+    });
+    let popup = popup::open(app, popup);
     if can_rate {
         popup::offer_age_ratings(app, &popup, false);
     }
@@ -189,10 +252,9 @@ fn reset_password(app: &Rc<App>) {
     let Some(popup) = app.popup.borrow().clone() else {
         return;
     };
-    let (Some(id), Some(session)) = (popup.user(), app.session()) else {
-        return;
-    };
+    let Some(session) = app.session() else { return };
     let window = app.window();
+    let id = i64::from(window.global::<UserFormData>().get_id());
     let data = window.global::<PopupData>();
     if data.get_busy() {
         return;
@@ -205,16 +267,14 @@ fn reset_password(app: &Rc<App>) {
             return;
         };
         let result = result.map_err(|error| session.failed(&error));
-        if !popup::is_open(&app, &popup) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        data.set_busy(false);
-        match result {
-            Ok(password) => data.set_new_password(password.into()),
-            Err(key) => data.set_error(key.into()),
-        }
+        popup.update(&app, |window| {
+            let data = window.global::<PopupData>();
+            data.set_busy(false);
+            match result {
+                Ok(password) => window.global::<UserFormData>().set_new_password(password.into()),
+                Err(key) => data.set_error(key.into()),
+            }
+        });
     });
 }
 
@@ -238,20 +298,56 @@ fn permission_shown(permission: Permission, enabled: impl Fn(FeatureType) -> boo
     permission.allowed(enabled)
 }
 
-fn edit_permissions(app: &Rc<App>, id: i64) {
-    // The permissions hidden with their feature, kept as they are.
-    let hidden: Rc<RefCell<Vec<Permission>>> = Rc::default();
-    let kept = hidden.clone();
-    let popup = Popup::new(PopupKind::Permissions, move |api, form| {
-        let mut permissions: Vec<Permission> = form
-            .permissions
+/// A column of the permission editor.
+fn permission_rows(permissions: impl Iterator<Item = (Permission, bool)>) -> ModelRc<PermissionRow> {
+    let rows: Vec<PermissionRow> = permissions
+        .map(|(permission, checked)| PermissionRow {
+            code: permission as i32,
+            checked,
+        })
+        .collect();
+    ModelRc::from(Rc::new(VecModel::from(rows)))
+}
+
+/// The permissions of a user. Those hidden with their feature are kept as they are; `None` until all are loaded, as
+/// saving before would remove them.
+struct PermissionsForm {
+    hidden: Rc<RefCell<Option<Vec<Permission>>>>,
+}
+
+impl Form for PermissionsForm {
+    type Value = Vec<Permission>;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PermissionsFormData>();
+        data.set_read(ModelRc::default());
+        data.set_write(ModelRc::default());
+        data.set_delete(ModelRc::default());
+        data.set_others(ModelRc::default());
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<Vec<Permission>> {
+        let hidden = self.hidden.borrow().clone()?;
+        let window = app.window();
+        let data = window.global::<PermissionsFormData>();
+        let columns = [data.get_read(), data.get_write(), data.get_delete(), data.get_others()];
+        let checked = columns
             .iter()
-            .filter_map(|code| Permission::from_code(*code))
-            .collect();
-        permissions.extend(kept.borrow().iter().copied());
-        async move { api.set_user_permissions(id, &permissions).await }
+            .flat_map(|rows| rows.iter())
+            .filter(|row| row.checked)
+            .filter_map(|row| Permission::from_code(row.code));
+        Some(checked.chain(hidden).collect())
+    }
+}
+
+fn edit_permissions(app: &Rc<App>, id: i64) {
+    let hidden: Rc<RefCell<Option<Vec<Permission>>>> = Rc::default();
+    let form = PermissionsForm { hidden: hidden.clone() };
+    let popup = Popup::new(PopupKind::Permissions, form, move |api, permissions| async move {
+        api.set_user_permissions(id, &permissions).await
     });
-    let popup = popup::open(app, popup, Form::default());
+    let popup = popup::open(app, popup);
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
@@ -259,37 +355,28 @@ fn edit_permissions(app: &Rc<App>, id: i64) {
             return;
         };
         let result = result.map_err(|error| session.failed(&error));
-        if !popup::is_open(&app, &popup) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        match result {
+        popup.update(&app, |window| match result {
             Ok(granted) => {
                 let store = app.store();
                 let shown = |permission: Permission| permission_shown(permission, |feature| store.feature(feature));
-                *hidden.borrow_mut() = granted
-                    .iter()
-                    .copied()
-                    .filter(|permission| !shown(*permission))
-                    .collect();
+                let kept = granted.iter().copied().filter(|permission| !shown(*permission));
+                *hidden.borrow_mut() = Some(kept.collect());
                 let rows = |wanted| {
-                    popup::permission_rows(
+                    permission_rows(
                         Permission::ALL
                             .iter()
                             .filter(|permission| column(**permission) == wanted && shown(**permission))
                             .map(|permission| (*permission, granted.contains(permission))),
                     )
                 };
-                data.set_read_permissions(rows(0));
-                data.set_write_permissions(rows(1));
-                data.set_delete_permissions(rows(2));
-                data.set_other_permissions(rows(3));
-                data.set_permissions_loaded(true);
-                popup::revalidate(&app);
+                let data = window.global::<PermissionsFormData>();
+                data.set_read(rows(0));
+                data.set_write(rows(1));
+                data.set_delete(rows(2));
+                data.set_others(rows(3));
             }
-            Err(key) => data.set_error(key.into()),
-        }
+            Err(key) => window.global::<PopupData>().set_error(key.into()),
+        });
     });
 }
 
@@ -406,6 +493,24 @@ mod tests {
                 .iter()
                 .all(|permission| permission_shown(*permission, |_| true))
         );
+    }
+
+    #[test]
+    fn an_unchanged_user_sends_nothing() {
+        let form = |can_rate| super::EditForm {
+            id: 1,
+            name: "reader".into(),
+            role: UserRole::User,
+            age_rating_id: 4,
+            can_rate,
+        };
+        let same = |form: super::EditForm, rating| form.changes("reader".into(), UserRole::User, rating);
+        assert!(same(form(true), Some(4)).is_none());
+        // A rating that could not be chosen is not a change.
+        assert!(same(form(false), Some(5)).is_none());
+        assert!(same(form(true), Some(5)).is_some_and(|update| update.age_rating_id == Some(5)));
+        let renamed = form(true).changes("other".into(), UserRole::User, Some(4));
+        assert!(renamed.is_some_and(|update| update.username == "other" && update.age_rating_id.is_none()));
     }
 
     #[test]
