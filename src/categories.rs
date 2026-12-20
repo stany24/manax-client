@@ -13,13 +13,13 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::browse::{self, BrowsePage};
 use crate::popup::{self, Form, Popup};
+use crate::store::{self, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::{AppWindow, CategoriesData, PopupData, PopupKind, SplitRow};
 
 /// The categories page shown, if it is.
 fn current(app: &App) -> Option<Rc<BrowsePage>> {
-    app.current_browse()
-        .filter(|page| page.with_categories(|_| ()).is_some())
+    app.current_browse().filter(|page| page.user_categories().is_some())
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -70,10 +70,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_move(bind!(app, |app, id, step| {
-        let Some(page) = current(&app) else { return };
-        let ids: Vec<i64> = page
-            .with_categories(|categories| categories.list.iter().flatten().map(|category| category.id).collect())
-            .unwrap_or_default();
+        let Some(categories) = current(&app).and_then(|page| page.user_categories()) else {
+            return;
+        };
+        let ids: Vec<i64> = categories.list().iter().map(|category| category.id).collect();
         let Some(ids) = moved(ids, i64::from(id), step) else {
             return;
         };
@@ -101,16 +101,8 @@ fn moved(mut ids: Vec<i64>, id: i64, step: i32) -> Option<Vec<i64>> {
 }
 
 fn category(app: &App, id: i64) -> Option<UserCategoryDto> {
-    current(app)?
-        .with_categories(|categories| {
-            categories
-                .list
-                .iter()
-                .flatten()
-                .find(|category| category.id == id)
-                .cloned()
-        })
-        .flatten()
+    let categories = current(app)?.user_categories()?.list();
+    categories.into_iter().find(|category| category.id == id)
 }
 
 /// Called when the categories page is bound to the browse view: loads them.
@@ -124,39 +116,28 @@ pub fn opened(app: &Rc<App>) {
 
 /// Loads the categories again into the page shown.
 pub fn reload(app: &Rc<App>) {
-    let (Some(page), Some(session)) = (current(app), app.session()) else {
+    let Some(page) = current(app) else { return };
+    let Some(categories) = page.user_categories() else {
         return;
     };
-    let loading = page
-        .with_categories(|categories| {
-            categories.error = None;
-            categories.list.is_none()
-        })
-        .unwrap_or_default();
-    if loading {
-        browse::set_status(app, &page, "Loading".into());
-    }
-    let app = app.clone();
-    App::spawn(async move {
-        let Some(result) = session.ask(|api| async move { api.my_categories().await }).await else {
-            return;
-        };
-        let loaded = result.map_err(|error| session.failed(&error));
-        let status = page.with_categories(|categories| {
-            match loaded {
-                Ok(list) => categories.list = Some(list),
-                Err(key) => categories.error = Some(key),
-            }
-            // Categories loaded before stay shown when loading them again fails.
-            match (&categories.list, &categories.error) {
-                (Some(list), _) if list.is_empty() => "NoCategories".to_owned(),
-                (Some(_), _) => String::new(),
-                (None, error) => error.clone().unwrap_or_else(|| "Loading".to_owned()),
-            }
-        });
-        browse::set_status(&app, &page, status.unwrap_or_default());
-        browse::sync_tabs(&app, &page);
-    });
+    let shown = page.clone();
+    store::load_own(
+        app,
+        &categories,
+        |categories| categories.0.borrow_mut(),
+        Load::refresh,
+        |api| async move { api.my_categories().await },
+        move |app, categories| {
+            browse::set_status(app, &shown, status(categories.0.borrow().stage()));
+            browse::sync_tabs(app, &shown);
+        },
+    );
+    browse::set_status(app, &page, status(categories.0.borrow().stage()));
+}
+
+/// Categories loaded before stay shown when loading them again fails.
+fn status(categories: Stage<&Vec<UserCategoryDto>>) -> String {
+    categories.status(|list| if list.is_empty() { "NoCategories" } else { "" })
 }
 
 fn category_of(form: &Form) -> UserCategoryCreateDto {

@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::time::Duration;
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::action::Action;
@@ -39,6 +40,7 @@ use manax_library::dto::tag::TagDto;
 use manax_library::dto::user::UserDto;
 use manax_library::dto::volume::VolumeDto;
 use manax_library::notification::Notification;
+use slint::{Timer, TimerMode};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 
@@ -1511,6 +1513,26 @@ pub fn load_own<P, T, F>(
             Outcome::Dropped => return,
         }
         done(&app, &page);
+    });
+}
+
+/// Runs `refresh`, which loads a page's own `Load` again, once the changes stop for `delay`. During a load it is not
+/// waited for: that load may predate the change, and is followed by another.
+pub fn refresh_later<P: 'static, T>(
+    app: &Rc<App>,
+    page: &Rc<P>,
+    slot: fn(&P) -> RefMut<'_, Load<T>>,
+    (timer, delay): (&Timer, Duration),
+    refresh: fn(&Rc<App>, &Rc<P>),
+) {
+    if slot(page).overtake() {
+        return;
+    }
+    let (app, page) = (Rc::downgrade(app), Rc::downgrade(page));
+    timer.start(TimerMode::SingleShot, delay, move || {
+        if let (Some(app), Some(page)) = (app.upgrade(), page.upgrade()) {
+            refresh(&app, &page);
+        }
     });
 }
 

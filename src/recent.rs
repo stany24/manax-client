@@ -13,7 +13,7 @@ use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::read::{ContinueReadingDto, SerieProgressDto};
 use manax_library::dto::serie::SerieDto;
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slot, Slots};
@@ -21,7 +21,7 @@ use crate::browse::full_name;
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::serie_page::tag_chips;
-use crate::store::Change;
+use crate::store::{self, Change, Load};
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, RecentCard};
 
@@ -44,10 +44,8 @@ struct RecentState {
     featured: Rc<VecModel<FeaturedCard>>,
     continuing: Rc<VecModel<ContinueCard>>,
     updated: Rc<VecModel<RecentCard>>,
-    /// What the server last said the user is reading.
-    items: Vec<ContinueReadingDto>,
-    /// Moves when the list asked for would be out of date.
-    version: u64,
+    /// What the user is reading.
+    items: Load<Vec<ContinueReadingDto>>,
     /// The posters of the series shown, and the banners of the featured ones.
     pictures: Slots<slint::Image>,
     /// The width the posters are decoded at, in logical pixels.
@@ -83,7 +81,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option
                 .state
                 .borrow()
                 .items
-                .iter()
+                .value()
+                .into_iter()
+                .flatten()
                 .find(|item| item.chapter.id == i64::from(chapter_id))
                 .map(|item| (item.chapter.serie_id, item.chapter.id));
             if let Some((serie_id, chapter_id)) = item {
@@ -110,68 +110,42 @@ pub fn closed(recent: &Rc<Recent>) {
     recent.open.cancel();
     let mut state = recent.state.borrow_mut();
     state.shown = false;
-    state.version += 1;
     state.timer.stop();
     // Loads in flight are dropped with their entry.
     state.pictures.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
 }
 
-/// Asks for the series in progress again.
-fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
-    let version = {
-        let mut state = recent.state.borrow_mut();
-        state.version += 1;
-        state.version
-    };
-    let allowed = app.store().allows_action(Action::ReadProgress);
-    let Some(session) = app.session().filter(|_| allowed) else {
-        recent.state.borrow_mut().items.clear();
-        render(app, recent);
-        return;
-    };
-    let app = app.clone();
-    let recent = Rc::downgrade(recent);
-    App::spawn(async move {
-        let Some(result) = session
-            .ask(|api| async move { api.continue_reading(CONTINUE_COUNT).await })
-            .await
-        else {
-            return;
-        };
-        let Some(recent) = recent.upgrade() else { return };
-        if recent.state.borrow().version != version {
-            return;
-        }
-        match result {
-            Ok(items) => {
-                recent.state.borrow_mut().items = items;
-                render(&app, &recent);
-            }
-            Err(error) => {
-                session.failed(&error);
-            }
-        }
-    });
+fn items(recent: &Recent) -> RefMut<'_, Load<Vec<ContinueReadingDto>>> {
+    RefMut::map(recent.state.borrow_mut(), |state| &mut state.items)
 }
 
-/// Refreshes once the changes stop for a moment.
+/// Asks for the series in progress again.
+fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
+    if !app.store().allows_action(Action::ReadProgress) {
+        *items(recent) = Load::default();
+        render(app, recent);
+        return;
+    }
+    store::load_own(
+        app,
+        recent,
+        items,
+        Load::refresh,
+        |api| async move { api.continue_reading(CONTINUE_COUNT).await },
+        render,
+    );
+}
+
+/// Refreshes once the changes stop for a moment. Hidden, the tab asks again when it is opened.
 fn refresh_later(app: &Rc<App>, recent: &Rc<Recent>) {
     let timer = {
-        let mut state = recent.state.borrow_mut();
-        // A list asked for before the change would bring back the previous read.
-        state.version += 1;
+        let state = recent.state.borrow();
         if !state.shown {
             return;
         }
         state.timer.clone()
     };
-    let app = Rc::downgrade(app);
-    let recent = Rc::downgrade(recent);
-    timer.start(TimerMode::SingleShot, REFRESH_DELAY, move || {
-        if let (Some(app), Some(recent)) = (app.upgrade(), recent.upgrade()) {
-            refresh(&app, &recent);
-        }
-    });
+    store::refresh_later(app, recent, items, (&timer, REFRESH_DELAY), refresh);
 }
 
 /// The series added last, newest first.
@@ -225,7 +199,9 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     }
     let continuing: Vec<(Rc<SerieDto>, &ContinueReadingDto)> = state
         .items
-        .iter()
+        .value()
+        .into_iter()
+        .flatten()
         .filter_map(|item| Some((store.serie(item.chapter.serie_id)?, item)))
         .collect();
     let wanted: HashSet<i64> = featured
