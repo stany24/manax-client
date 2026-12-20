@@ -18,14 +18,14 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::form_bounds::{self, Slot};
 use crate::models::patch;
-use crate::popup::{self, Form, LevelForm, NameForm, OldForm, Popup};
+use crate::popup::{self, Form, LevelForm, NameForm, Popup};
 use crate::session::Session;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
 use crate::{
-    AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, ServerSettingsData, ServerSettingsTab,
-    collate, notices,
+    AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, SavePointDeletionData, ServerSettingsData,
+    ServerSettingsTab, collate, notices,
 };
 use crate::{backup, limits, migration, sources};
 
@@ -409,6 +409,34 @@ fn human_size(bytes: i64) -> (f32, i32) {
     (((size * 10.0).round() / 10.0) as f32, unit)
 }
 
+/// The deletion of a save point, with what it moves once the server told.
+struct DeletionForm {
+    path: String,
+}
+
+impl Form for DeletionForm {
+    type Value = ();
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<SavePointDeletionData>();
+        data.set_path(self.path.as_str().into());
+        data.set_preview(0);
+        data.set_refusal(Default::default());
+    }
+
+    /// A refused deletion is not asked for; one that could not be checked is.
+    fn read(&self, app: &Rc<App>) -> Option<()> {
+        let window = app.window();
+        let data = window.global::<SavePointDeletionData>();
+        let ready = match data.get_preview() {
+            1 => data.get_refusal().is_empty(),
+            preview => preview == 2,
+        };
+        ready.then_some(())
+    }
+}
+
 fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
     let Some(path) = page
         .state
@@ -419,14 +447,12 @@ fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
     else {
         return;
     };
-    let popup = Popup::old(PopupKind::DeleteSavePoint, move |api, _| async move {
-        api.delete_save_point(id).await
-    });
-    let form = OldForm {
-        name: path,
-        ..OldForm::default()
-    };
-    let popup = popup::open_old(app, popup, form);
+    let popup = Popup::new(
+        PopupKind::DeleteSavePoint,
+        DeletionForm { path },
+        move |api, ()| async move { api.delete_save_point(id).await },
+    );
+    let popup = popup::open(app, popup);
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
@@ -436,28 +462,23 @@ fn delete_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>, id: i64) {
         else {
             return;
         };
-        if !popup::is_open(&app, &popup) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        match result {
-            Ok(preview) => {
-                let (size, unit) = human_size(preview.size);
-                data.set_series_count(preview.series_count);
-                data.set_size(size);
-                data.set_size_unit(unit);
-                data.set_large(preview.size >= LARGE_SIZE);
-                data.set_refusal(preview.refusal.map_or("", |code| code.name()).into());
-                data.set_preview(1);
+        let preview = result.map_err(|error| session.failed(&error));
+        popup.update(&app, |window| {
+            let data = window.global::<SavePointDeletionData>();
+            match preview {
+                Ok(preview) => {
+                    let (size, unit) = human_size(preview.size);
+                    data.set_series_count(preview.series_count);
+                    data.set_size(size);
+                    data.set_size_unit(unit);
+                    data.set_large(preview.size >= LARGE_SIZE);
+                    data.set_refusal(preview.refusal.map_or("", |code| code.name()).into());
+                    data.set_preview(1);
+                }
+                // The deletion is checked again when asked for, so failing to look ahead does not stop it.
+                Err(_) => data.set_preview(2),
             }
-            // The deletion is checked again when asked for, so failing to look ahead does not stop it.
-            Err(error) => {
-                session.failed(&error);
-                data.set_preview(2);
-            }
-        }
-        popup::revalidate(&app);
+        });
     });
 }
 

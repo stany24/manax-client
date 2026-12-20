@@ -11,11 +11,9 @@ use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
-use crate::password;
-use crate::serie_edit;
 use crate::store::{Change, Stage};
 use crate::ui_int::to_ui;
-use crate::{AgeOption, AppWindow, PermissionRow, PopupData, PopupKind};
+use crate::{AgeOption, AppWindow, PopupData, PopupKind};
 
 /// What a popup asks for. Each form lives beside the page opening it.
 pub trait Form: 'static {
@@ -47,9 +45,6 @@ pub struct Popup {
     /// The call of the confirm button; `None` when the form is not ready.
     call: Box<Submit>,
     done: Option<Done>,
-    search: Option<Done>,
-    /// The user a user form edits.
-    user: Option<i64>,
 }
 
 impl Popup {
@@ -85,8 +80,6 @@ impl Popup {
             ready: Box::new(move |app| ready(app).is_some()),
             call: Box::new(move |app, api| Some(Box::pin(send(api, read(app)?)))),
             done: None,
-            search: None,
-            user: None,
         }
     }
 
@@ -114,37 +107,6 @@ impl Popup {
             show(&app.window());
             revalidate(app);
         }
-    }
-
-    pub fn old<R>(kind: PopupKind, submit: impl Fn(Arc<ManaxApi>, OldForm) -> R + 'static) -> Self
-    where
-        R: Future<Output = Result<(), ApiError>> + Send + 'static,
-    {
-        Self {
-            kind,
-            fill: Box::new(|_| {}),
-            changed: Box::new(|_| {}),
-            ready: Box::new(move |app| ready_old(app, kind)),
-            call: Box::new(move |app, api| Some(Box::pin(submit(api, read_old(app))))),
-            done: None,
-            search: None,
-            user: None,
-        }
-    }
-
-    /// Runs when the search of the popup changes.
-    pub fn on_search(mut self, search: impl Fn(&Rc<App>) + 'static) -> Self {
-        self.search = Some(Box::new(search));
-        self
-    }
-
-    pub fn for_user(mut self, id: i64) -> Self {
-        self.user = Some(id);
-        self
-    }
-
-    pub fn user(&self) -> Option<i64> {
-        self.user
     }
 }
 
@@ -236,159 +198,12 @@ pub fn checked_rows(app: &App) -> Vec<usize> {
         .collect()
 }
 
-/// The fields of the forms; each kind uses some.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct OldForm {
-    pub name: String,
-    pub age_rating_id: Option<i64>,
-    pub first_name: String,
-    pub last_name: String,
-    pub pseudonym: String,
-    pub description: String,
-    pub password: String,
-    /// The value of an age rating, as typed.
-    pub value: String,
-    /// A `UserRole` number.
-    pub role: i32,
-    /// The codes of the permissions checked.
-    pub permissions: Vec<i32>,
-    /// The author picked among those of MangaUpdates.
-    pub candidate: Option<usize>,
-    /// The split chapters checked, by position.
-    pub splits: Vec<usize>,
-    /// The serie picked for an upload folder.
-    pub serie: Option<i64>,
-    /// The position of the problem picked to report an issue.
-    pub problem: Option<usize>,
-}
-
-pub fn open_old(app: &Rc<App>, popup: Popup, form: OldForm) -> Rc<Popup> {
-    close(app);
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    data.set_name(form.name.as_str().into());
-    data.set_first_name(form.first_name.as_str().into());
-    data.set_last_name(form.last_name.as_str().into());
-    data.set_pseudonym(form.pseudonym.as_str().into());
-    data.set_description(form.description.as_str().into());
-    data.set_age_rating(form.age_rating_id.map_or(-1, to_ui));
-    data.set_age_ratings(ModelRc::default());
-    data.set_problems(ModelRc::default());
-    data.set_problem(-1);
-    data.set_show_age_rating(false);
-    data.set_move_above(Default::default());
-    data.set_move_below(Default::default());
-    data.set_password(form.password.as_str().into());
-    data.set_role(form.role);
-    data.set_roles(ModelRc::default());
-    data.set_new_password(Default::default());
-    data.set_can_reset(false);
-    data.set_can_edit_permissions(false);
-    data.set_permissions_loaded(false);
-    data.set_read_permissions(ModelRc::default());
-    data.set_write_permissions(ModelRc::default());
-    data.set_delete_permissions(ModelRc::default());
-    data.set_other_permissions(ModelRc::default());
-    data.set_value(form.value.as_str().into());
-    data.set_candidate(form.candidate.map_or(-1, to_ui));
-    data.set_candidates(ModelRc::default());
-    data.set_preview(0);
-    data.set_folder(Default::default());
-    data.set_splits(ModelRc::default());
-    data.set_search(Default::default());
-    data.set_options(ModelRc::default());
-    data.set_picked(-1);
-    data.set_current(Default::default());
-    data.set_refusal(Default::default());
-    open(app, popup)
-}
-
-fn read_old(app: &App) -> OldForm {
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    let trimmed = |text: slint::SharedString| text.trim().to_owned();
-    OldForm {
-        name: trimmed(data.get_name()),
-        age_rating_id: Some(i64::from(data.get_age_rating())).filter(|id| *id >= 0),
-        first_name: trimmed(data.get_first_name()),
-        last_name: trimmed(data.get_last_name()),
-        pseudonym: trimmed(data.get_pseudonym()),
-        description: trimmed(data.get_description()),
-        password: trimmed(data.get_password()),
-        value: trimmed(data.get_value()),
-        candidate: usize::try_from(data.get_candidate()).ok(),
-        problem: usize::try_from(data.get_problem()).ok(),
-        serie: Some(i64::from(data.get_picked())).filter(|id| *id >= 0),
-        role: data.get_role(),
-        splits: data
-            .get_splits()
-            .iter()
-            .enumerate()
-            .filter(|(_, split)| split.checked)
-            .map(|(index, _)| index)
-            .collect(),
-        permissions: [
-            data.get_read_permissions(),
-            data.get_write_permissions(),
-            data.get_delete_permissions(),
-            data.get_other_permissions(),
-        ]
-        .iter()
-        .flat_map(|rows| rows.iter())
-        .filter(|row| row.checked)
-        .map(|row| row.code)
-        .collect(),
-    }
-}
-
-/// Whether the server would take these fields, for the popups without a DTO that checks them (see `Popup::checked`).
-fn is_valid(kind: PopupKind, form: &OldForm) -> bool {
-    match kind {
-        PopupKind::Library | PopupKind::SavePoint | PopupKind::User => !form.name.is_empty(),
-        PopupKind::NewUser => !form.name.is_empty(),
-        PopupKind::ChooseRank | PopupKind::DeleteRank => form.problem.is_some(),
-        PopupKind::PickAuthor => form.candidate.is_some(),
-        PopupKind::MergeChapters => !form.splits.is_empty(),
-        PopupKind::PickSerie => form.serie.is_some(),
-        PopupKind::ReportChapterIssue | PopupKind::ReportSerieIssue => form.problem.is_some(),
-        _ => true,
-    }
-}
-
-fn ready_old(app: &Rc<App>, kind: PopupKind) -> bool {
-    let window = app.window();
-    let data = window.global::<PopupData>();
-    let form = read_old(app);
-    // A new user gets a rating when one can be chosen; permissions not loaded would all be removed.
-    let ready = match kind {
-        PopupKind::NewUser => {
-            let check = password::check(&form.password, data.get_min_password_length());
-            data.set_password_checks(password::shown(check));
-            check.passes() && (!data.get_show_age_rating() || form.age_rating_id.is_some())
-        }
-        PopupKind::Serie => serie_edit::check(app),
-        PopupKind::Permissions => data.get_permissions_loaded(),
-        PopupKind::ReplaceChapter => data.get_preview() == 1,
-        // A refused deletion is not asked for; one that could not be checked is.
-        PopupKind::DeleteSavePoint => match data.get_preview() {
-            1 => data.get_refusal().is_empty(),
-            preview => preview == 2,
-        },
-        _ => true,
-    };
-    ready && is_valid(kind, &form)
-}
-
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<PopupData>();
     let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_edited(on(validate));
-    data.on_confirm(on(|app| confirm(app, None)));
+    data.on_confirm(on(|app| confirm_then(app, |_| ())));
     data.on_cancel(on(close));
-    data.on_search_edited(on(|app| {
-        search(app);
-        validate(app);
-    }));
 }
 
 /// Shows the popup in place of any other.
@@ -407,7 +222,7 @@ pub fn open(app: &Rc<App>, popup: Popup) -> Rc<Popup> {
     popup
 }
 
-pub fn is_open(app: &App, popup: &Rc<Popup>) -> bool {
+fn is_open(app: &App, popup: &Rc<Popup>) -> bool {
     app.popup.borrow().as_ref().is_some_and(|open| Rc::ptr_eq(open, popup))
 }
 
@@ -428,21 +243,13 @@ fn validate(app: &Rc<App>) {
     app.window().global::<PopupData>().set_valid(ready);
 }
 
-/// Runs the search of the open popup.
-pub fn search(app: &Rc<App>) {
-    let popup = app.popup.borrow().clone();
-    if let Some(search) = popup.as_ref().and_then(|popup| popup.search.as_ref()) {
-        search(app);
-    }
-}
-
 /// Checks the form again, after what it needs was loaded.
 pub fn revalidate(app: &Rc<App>) {
     validate(app);
 }
 
 /// Sends the form; `then` also runs once the server took it.
-pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
+pub fn confirm_then(app: &Rc<App>, then: impl FnOnce(&Rc<App>) + 'static) {
     let Some(popup) = app.popup.borrow().clone() else {
         return;
     };
@@ -471,9 +278,7 @@ pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
                 if let Some(done) = &popup.done {
                     done(&app);
                 }
-                if let (Some(then), Some(user)) = (then, popup.user) {
-                    then(&app, user);
-                }
+                then(&app);
             }
             Err(error) => {
                 let key = session.failed(&error);
@@ -531,17 +336,6 @@ fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) {
         data.set_age_ratings(ModelRc::from(Rc::new(VecModel::from(options))));
         data.set_show_age_rating(true);
     });
-}
-
-/// A column of the permission editor.
-pub fn permission_rows(permissions: impl Iterator<Item = (Permission, bool)>) -> ModelRc<PermissionRow> {
-    let rows: Vec<PermissionRow> = permissions
-        .map(|(permission, checked)| PermissionRow {
-            code: permission as i32,
-            checked,
-        })
-        .collect();
-    ModelRc::from(Rc::new(VecModel::from(rows)))
 }
 
 #[cfg(test)]

@@ -12,10 +12,10 @@ use manax_library::dto::chapter::{ChapterDto, NewChapterDto};
 use slint::ComponentHandle;
 
 use crate::app::App;
-use crate::popup::{self, OldForm, Popup};
+use crate::popup::{self, Form, Popup};
 use crate::runtime::{background, compute};
 use crate::upload_trash::server_folder_name;
-use crate::{PopupData, PopupKind, archives, notices, prepare, storage};
+use crate::{ChapterReplacementData, PopupData, PopupKind, archives, notices, prepare, storage};
 
 /// One folder per version of a chapter: a file changed on the server since is downloaded again.
 fn folder_of(root: &Path, server: &str, chapter: &ChapterDto) -> PathBuf {
@@ -24,6 +24,27 @@ fn folder_of(root: &Path, server: &str, chapter: &ChapterDto) -> PathBuf {
         chapter.id,
         chapter.last_modification.timestamp_millis()
     ))
+}
+
+struct ReplacementForm {
+    number: String,
+}
+
+impl Form for ReplacementForm {
+    type Value = ();
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<ChapterReplacementData>();
+        data.set_number(self.number.as_str().into());
+        data.set_folder(Default::default());
+        data.set_preview(0);
+    }
+
+    /// Ready once the chapter is in its folder.
+    fn read(&self, app: &Rc<App>) -> Option<()> {
+        (app.window().global::<ChapterReplacementData>().get_preview() == 1).then_some(())
+    }
 }
 
 pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
@@ -36,37 +57,33 @@ pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
         ..NewChapterDto::default()
     };
     let source = folder.clone();
-    let form = OldForm {
-        name: chapter.number.to_string(),
-        ..OldForm::default()
+    let form = ReplacementForm {
+        number: chapter.number.to_string(),
     };
-    let popup = Popup::old(PopupKind::ReplaceChapter, move |api, _| {
+    let popup = Popup::new(PopupKind::ReplaceChapter, form, move |api, ()| {
         send(api, source.clone(), sent.clone())
     })
     .then(|app| notices::show(app, "ReplacementQueued"));
-    let popup = popup::open_old(app, popup, form);
+    let popup = popup::open(app, popup);
 
     let chapter_id = chapter.id;
     let app = app.clone();
     App::spawn(async move {
         let destination = folder.clone();
         let outcome = prepare(api, chapter_id, destination).await;
-        if !popup::is_open(&app, &popup) {
-            return;
-        }
-        let window = app.window();
-        let data = window.global::<PopupData>();
-        match outcome {
-            Ok(()) => {
-                data.set_folder(folder.display().to_string().into());
-                data.set_preview(1);
+        popup.update(&app, |window| {
+            let data = window.global::<ChapterReplacementData>();
+            match outcome {
+                Ok(()) => {
+                    data.set_folder(folder.display().to_string().into());
+                    data.set_preview(1);
+                }
+                Err(key) => {
+                    window.global::<PopupData>().set_error(key.into());
+                    data.set_preview(2);
+                }
             }
-            Err(key) => {
-                data.set_error(key.into());
-                data.set_preview(2);
-            }
-        }
-        popup::revalidate(&app);
+        });
     });
 }
 

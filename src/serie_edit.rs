@@ -11,7 +11,7 @@ use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::serie::{
-    AlternativeTitleDto, SeriePersonDto, SerieRelationDto, SerieRelationType, SerieUpdateDto, Status,
+    AlternativeTitleDto, SerieDto, SeriePersonDto, SerieRelationDto, SerieRelationType, SerieUpdateDto, Status,
 };
 use manax_library::dto::volume::{SerieVolumesEditDto, VolumeDto, VolumeEditDto, VolumeUpdateDto, volume_range};
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -19,7 +19,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched};
 use crate::browse::full_name;
-use crate::popup::{self, OldForm, Popup};
+use crate::popup::{self, Form, Popup};
 use crate::prepare;
 use crate::store::{Change, Stage};
 use crate::ui_int::{to_ui, ui_index};
@@ -246,6 +246,87 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
     });
 }
 
+/// The whole form of a serie, as it was when opened.
+struct SerieForm {
+    edit: Rc<Edit>,
+    serie: Rc<SerieDto>,
+}
+
+impl Form for SerieForm {
+    type Value = Work;
+
+    fn fill(&self, app: &Rc<App>) {
+        let store = app.store();
+        let window = app.window();
+        let data = window.global::<SerieEditData>();
+        data.set_tab(0);
+        data.set_title(self.serie.title.as_str().into());
+        data.set_description(self.serie.description.as_str().into());
+        data.set_status(self.serie.status as i32);
+        let mut libraries = store.libraries().unwrap_or_default();
+        libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+        data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
+        data.set_library(self.serie.library_id.map_or(-1, to_ui));
+        // Offered once they are loaded.
+        data.set_show_age_rating(false);
+        data.set_age_rating(self.serie.age_rating_id.map_or(-1, to_ui));
+        data.set_age_rating_manual(self.serie.is_age_rating_manual);
+        data.set_show_tags(store.can(Permission::ReadTags));
+        data.set_show_related(store.feature(FeatureType::RelatedSeries));
+        data.set_show_volumes(self.edit.volumes.is_some());
+        data.set_show_people(store.allows(Permission::ReadPersons));
+        data.set_show_banner(store.feature(FeatureType::Banners));
+        let titles: Vec<TitleRow> = self
+            .serie
+            .alternative_titles
+            .iter()
+            .map(|title| TitleRow {
+                name: title.name.as_str().into(),
+                language: title.language.as_str().into(),
+            })
+            .collect();
+        data.set_titles(model(titles));
+        let removable = store.can(Permission::DeleteVolumes);
+        let rows: Vec<VolumeEditRow> = self
+            .edit
+            .volumes
+            .iter()
+            .flatten()
+            .map(|volume| VolumeEditRow {
+                id: to_ui(volume.id),
+                title: volume.title.as_str().into(),
+                first: volume.start_index.to_string().into(),
+                last: volume.end_index.to_string().into(),
+                removable,
+            })
+            .collect();
+        data.set_volumes(model(rows));
+        data.set_volume_error(SharedString::default());
+        data.set_poster(Default::default());
+        data.set_banner(Default::default());
+        data.set_uploading(false);
+        data.set_image_error(SharedString::default());
+
+        // Before the popup, which checks the form as it opens.
+        *app.serie_edit.open.borrow_mut() = Rc::downgrade(&self.edit);
+        for field in [TAGS, PERSONS, RELATIONS, SIMILAR] {
+            set_field(app, &self.edit, field);
+        }
+    }
+
+    fn changed(&self, app: &Rc<App>) {
+        let error = self.edit.volumes_error(app);
+        app.window()
+            .global::<SerieEditData>()
+            .set_volume_error(error.unwrap_or_default().into());
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<Work> {
+        let titled = !app.window().global::<SerieEditData>().get_title().trim().is_empty();
+        (titled && self.edit.volumes_error(app).is_none()).then(|| prepare(app, &self.edit))
+    }
+}
+
 fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     let store = app.store();
     let Some(serie) = store.serie(serie_id) else { return };
@@ -275,78 +356,16 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
         volumes,
     });
 
-    let state = edit.clone();
-    let weak = Rc::downgrade(app);
-    // The call reads the form as it is when confirmed.
-    let popup = Popup::old(PopupKind::Serie, move |api, _| {
-        let work = weak.upgrade().map(|app| prepare(&app, &state));
-        async move {
-            match work {
-                Some(work) => work.save(&api).await,
-                None => Ok(()),
-            }
-        }
-    })
-    .then({
+    let form = SerieForm {
+        edit: edit.clone(),
+        serie,
+    };
+    let popup = Popup::new(PopupKind::Serie, form, |api, work| async move { work.save(&api).await }).then({
         let edit = edit.clone();
         move |app| ask_inverses(app, &edit)
     });
 
-    popup::close(app);
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    data.set_tab(0);
-    data.set_title(serie.title.as_str().into());
-    data.set_description(serie.description.as_str().into());
-    data.set_status(serie.status as i32);
-    let mut libraries = store.libraries().unwrap_or_default();
-    libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
-    data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
-    data.set_library(serie.library_id.map_or(-1, to_ui));
-    // Offered once they are loaded.
-    data.set_show_age_rating(false);
-    data.set_age_rating(serie.age_rating_id.map_or(-1, to_ui));
-    data.set_age_rating_manual(serie.is_age_rating_manual);
-    data.set_show_tags(store.can(Permission::ReadTags));
-    data.set_show_related(store.feature(FeatureType::RelatedSeries));
-    data.set_show_volumes(edit.volumes.is_some());
-    data.set_show_people(store.allows(Permission::ReadPersons));
-    data.set_show_banner(store.feature(FeatureType::Banners));
-    let titles: Vec<TitleRow> = serie
-        .alternative_titles
-        .iter()
-        .map(|title| TitleRow {
-            name: title.name.as_str().into(),
-            language: title.language.as_str().into(),
-        })
-        .collect();
-    data.set_titles(model(titles));
-    let removable = store.can(Permission::DeleteVolumes);
-    let rows: Vec<VolumeEditRow> = edit
-        .volumes
-        .iter()
-        .flatten()
-        .map(|volume| VolumeEditRow {
-            id: to_ui(volume.id),
-            title: volume.title.as_str().into(),
-            first: volume.start_index.to_string().into(),
-            last: volume.end_index.to_string().into(),
-            removable,
-        })
-        .collect();
-    data.set_volumes(model(rows));
-    data.set_volume_error(SharedString::default());
-    data.set_poster(Default::default());
-    data.set_banner(Default::default());
-    data.set_uploading(false);
-    data.set_image_error(SharedString::default());
-
-    // Before the popup, which checks the form as it opens.
-    *app.serie_edit.open.borrow_mut() = Rc::downgrade(&edit);
-    for field in [TAGS, PERSONS, RELATIONS, SIMILAR] {
-        set_field(app, &edit, field);
-    }
-    let popup = popup::open_old(app, popup, OldForm::default());
+    let popup = popup::open(app, popup);
     if store.allows(Permission::ReadAgeRatings) {
         store.subscribe(&popup, |app, popup, change| {
             if *change == Change::AgeRatings {
@@ -371,13 +390,11 @@ fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>) {
     let Stage::Ready(ratings) = app.store().age_ratings() else {
         return;
     };
-    if !popup::is_open(app, popup) {
-        return;
-    }
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
-    data.set_show_age_rating(true);
+    popup.update(app, |window| {
+        let data = window.global::<SerieEditData>();
+        data.set_age_ratings(options(ratings.iter().map(|rating| (rating.id, &rating.name))));
+        data.set_show_age_rating(true);
+    });
 }
 
 fn options<'a>(entries: impl Iterator<Item = (i64, &'a String)>) -> ModelRc<AgeOption> {
@@ -392,6 +409,13 @@ fn options<'a>(entries: impl Iterator<Item = (i64, &'a String)>) -> ModelRc<AgeO
 }
 
 impl Edit {
+    /// What is wrong with the volumes typed, if they are edited.
+    fn volumes_error(&self, app: &App) -> Option<&'static str> {
+        self.volumes.as_ref()?;
+        let volumes = app.window().global::<SerieEditData>().get_volumes();
+        volumes_error(&volumes.iter().collect::<Vec<_>>())
+    }
+
     /// The person role or relation type of a group of a field.
     fn group_key(&self, field: i32, group: i32) -> i64 {
         match field {
@@ -508,21 +532,6 @@ fn show_field(app: &Rc<App>, edit: &Edit, field: i32) {
     for (index, group) in groups.into_iter().enumerate() {
         shown.set_row_data(index, group);
     }
-}
-
-/// Whether the form can be saved; sets what is wrong with its volumes.
-pub fn check(app: &Rc<App>) -> bool {
-    let Some(edit) = app.serie_edit.edit() else {
-        return false;
-    };
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    let error = edit
-        .volumes
-        .as_ref()
-        .and_then(|_| volumes_error(&data.get_volumes().iter().collect::<Vec<_>>()));
-    data.set_volume_error(error.unwrap_or_default().into());
-    error.is_none() && !data.get_title().trim().is_empty()
 }
 
 fn index(text: &str) -> Option<u32> {
@@ -702,48 +711,54 @@ fn prepare(app: &Rc<App>, edit: &Edit) -> Work {
     }
 }
 
+/// What the serie just saved is for each of these, when it can be several things.
+struct InverseForm {
+    title: String,
+    targets: Vec<i64>,
+}
+
+impl Form for InverseForm {
+    type Value = Vec<(i64, SerieRelationType)>;
+
+    fn fill(&self, app: &Rc<App>) {
+        let title = |id| app.store().serie(id).map(|serie| serie.title.as_str().into());
+        let rows = self.targets.iter().map(|&id| InverseRow {
+            title: title(id).unwrap_or_default(),
+            choice: -1,
+        });
+        let window = app.window();
+        let data = window.global::<SerieEditData>();
+        data.set_serie_title(self.title.as_str().into());
+        data.set_inverses(model(rows.collect()));
+    }
+
+    /// Those left without an answer are not sent.
+    fn read(&self, app: &Rc<App>) -> Option<Vec<(i64, SerieRelationType)>> {
+        let rows = app.window().global::<SerieEditData>().get_inverses();
+        let answers = self.targets.iter().zip(rows.iter());
+        Some(
+            answers
+                .filter_map(|(&target, row)| Some((target, *RELATION_TYPES.get(usize::try_from(row.choice).ok()?)?)))
+                .collect(),
+        )
+    }
+}
+
 /// Asks for the inverses that are not unique.
 fn ask_inverses(app: &Rc<App>, edit: &Rc<Edit>) {
     let targets = edit.ambiguous.take();
     if targets.is_empty() {
         return;
     }
-    let rows: Vec<InverseRow> = targets
-        .iter()
-        .map(|&id| InverseRow {
-            title: app
-                .store()
-                .serie(id)
-                .map(|serie| serie.title.as_str().into())
-                .unwrap_or_default(),
-            choice: -1,
-        })
-        .collect();
-    let window = app.window();
-    let data = window.global::<SerieEditData>();
-    data.set_serie_title(edit.title.as_str().into());
-    data.set_inverses(model(rows));
-
     let serie_id = edit.serie_id;
-    let weak = Rc::downgrade(app);
-    let popup = Popup::old(PopupKind::Inverse, move |api, _| {
-        let answers: Vec<(i64, SerieRelationType)> = weak
-            .upgrade()
-            .map(|app| {
-                let window = app.window();
-                let rows = window.global::<SerieEditData>().get_inverses();
-                targets
-                    .iter()
-                    .zip(rows.iter())
-                    .filter_map(|(&target, row)| {
-                        Some((target, *RELATION_TYPES.get(usize::try_from(row.choice).ok()?)?))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        async move { answer_inverses(&api, serie_id, &answers).await }
+    let form = InverseForm {
+        title: edit.title.clone(),
+        targets,
+    };
+    let popup = Popup::new(PopupKind::Inverse, form, move |api, answers| async move {
+        answer_inverses(&api, serie_id, &answers).await
     });
-    popup::open_old(app, popup, OldForm::default());
+    popup::open(app, popup);
 }
 
 #[derive(Clone, Copy, PartialEq)]
