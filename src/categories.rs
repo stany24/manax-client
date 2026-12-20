@@ -13,7 +13,6 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::browse::{self, BrowsePage};
 use crate::popup::{self, Form, Popup};
-use crate::runtime::background;
 use crate::ui_int::to_ui;
 use crate::{AppWindow, CategoriesData, PopupData, PopupKind, SplitRow};
 
@@ -78,12 +77,15 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let Some(ids) = moved(ids, i64::from(id), step) else {
             return;
         };
-        let Some(api) = app.api() else { return };
+        let Some(session) = app.session() else { return };
         App::spawn(async move {
-            match background(async move { api.order_categories(&ids).await }).await {
+            let Some(result) = session.ask(|api| async move { api.order_categories(&ids).await }).await else {
+                return;
+            };
+            match result {
                 Ok(()) => reload(&app),
                 Err(error) => {
-                    app.failed(&error);
+                    session.failed(&error);
                 }
             }
         });
@@ -122,7 +124,7 @@ pub fn opened(app: &Rc<App>) {
 
 /// Loads the categories again into the page shown.
 pub fn reload(app: &Rc<App>) {
-    let (Some(page), Some(api)) = (current(app), app.api()) else {
+    let (Some(page), Some(session)) = (current(app), app.session()) else {
         return;
     };
     let loading = page
@@ -136,8 +138,10 @@ pub fn reload(app: &Rc<App>) {
     }
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.my_categories().await }).await;
-        let loaded = result.map_err(|error| app.failed(&error));
+        let Some(result) = session.ask(|api| async move { api.my_categories().await }).await else {
+            return;
+        };
+        let loaded = result.map_err(|error| session.failed(&error));
         let status = page.with_categories(|categories| {
             match loaded {
                 Ok(list) => categories.list = Some(list),
@@ -174,7 +178,7 @@ fn new_category_of(form: &Form) -> Option<UserCategoryCreateDto> {
 
 /// The popup of the serie page: a checkbox for each category, and a field to make a new one that gets the serie.
 pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     // The categories offered, by position, with whether the serie was in each.
     let offered: Rc<RefCell<Vec<(i64, bool)>>> = Rc::default();
     let shared = offered.clone();
@@ -202,7 +206,9 @@ pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
     let popup = popup::open(app, popup, Form::default());
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.my_categories().await }).await;
+        let Some(result) = session.ask(|api| async move { api.my_categories().await }).await else {
+            return;
+        };
         if !popup::is_open(&app, &popup) {
             return;
         }
@@ -225,7 +231,7 @@ pub fn edit_serie(app: &Rc<App>, serie_id: i64) {
                     .collect();
                 data.set_splits(ModelRc::from(Rc::new(VecModel::from(rows))));
             }
-            Err(error) => data.set_error(app.failed(&error).into()),
+            Err(error) => data.set_error(session.failed(&error).into()),
         }
         popup::revalidate(&app);
     });

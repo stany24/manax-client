@@ -5,7 +5,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use manax_library::api::ManaxApi;
 use manax_library::dto::action::Action;
 use manax_library::dto::chapter::ChapterDto;
 use manax_library::dto::feature::FeatureType;
@@ -18,7 +20,6 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::app::{App, bind};
 use crate::models::patch;
 use crate::navigation::Page;
-use crate::runtime::background;
 use crate::serie_page::SeriePage;
 use crate::store::{Change, Domain, Store};
 use crate::ui_int::to_ui;
@@ -209,20 +210,19 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Some(Target::Serie { closes: Some(id), .. }) => (false, id),
             _ => return,
         };
-        let Some(api) = app.api() else { return };
+        let Some(session) = app.session() else { return };
         tracing::info!(issue = id, chapter, "close issue");
         App::spawn(async move {
-            let result = background(async move {
+            let call = |api: Arc<ManaxApi>| async move {
                 if chapter {
                     api.close_chapter_issue(id).await
                 } else {
                     api.close_serie_issue(id).await
                 }
-            })
-            .await;
+            };
             // The row goes with the event the server sends back.
-            if let Err(error) = result {
-                app.failed(&error);
+            if let Some(Err(error)) = session.ask(call).await {
+                session.failed(&error);
             }
         });
     }));

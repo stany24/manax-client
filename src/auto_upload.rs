@@ -7,10 +7,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use manax_library::api::ManaxApi;
 use manax_library::dto::chapter::NewChapterDto;
 use slint::{Model, SharedString};
 use tokio::sync::mpsc;
@@ -20,6 +18,7 @@ use crate::chapters::{self, name_of};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
+use crate::session::Session;
 use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
 use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split};
@@ -133,7 +132,7 @@ fn is_current(app: &App, page: &Rc<UploadPage>) -> bool {
 }
 
 pub fn start(app: &Rc<App>, page: &Rc<UploadPage>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     if page.busy.get() {
         return;
     }
@@ -151,7 +150,7 @@ pub fn start(app: &Rc<App>, page: &Rc<UploadPage>) {
     upload::show(app, page);
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {
-        if let Err(error) = run(&app, &page, api).await {
+        if let Err(error) = run(&app, &page, &session).await {
             page.auto.errors.push(error);
         }
         RUNNING.store(false, Ordering::Relaxed);
@@ -165,7 +164,7 @@ fn unexpected(error: io::Error) -> UploadError {
     error_of("Unexpected", String::new(), error.to_string())
 }
 
-async fn run(app: &Rc<App>, page: &Rc<UploadPage>, api: Arc<ManaxApi>) -> Result<(), UploadError> {
+async fn run(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session) -> Result<(), UploadError> {
     let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
     // A relative path would be wherever the client was started from.
     if !processing.is_absolute() || !processing.is_dir() {
@@ -205,22 +204,22 @@ async fn run(app: &Rc<App>, page: &Rc<UploadPage>, api: Arc<ManaxApi>) -> Result
     );
     upload::show(app, page);
 
-    let links_api = api.clone();
+    let links_api = session.api();
     let links: HashMap<String, i64> = background(async move { links_api.serie_links().await })
         .await
-        .map_err(|error| error_of("LoadLinks", String::new(), app.failed(&error)))?
+        .map_err(|error| error_of("LoadLinks", String::new(), session.failed(&error)))?
         .into_iter()
         .map(|link| (link.directory, link.serie_id))
         .collect();
 
     for (row, serie) in series.iter().enumerate() {
         if let Some(&serie_id) = links.get(&serie.name) {
-            upload_serie(app, page, &api, row, serie, serie_id).await;
+            upload_serie(app, page, session, row, serie, serie_id).await;
         }
     }
     for (row, serie) in series.iter().enumerate() {
         if !links.contains_key(&serie.name) {
-            link_and_upload(app, page, &api, row, serie).await;
+            link_and_upload(app, page, session, row, serie).await;
         }
     }
     Ok(())
@@ -266,16 +265,16 @@ fn set_status(page: &UploadPage, row: usize, status: &'static str) {
     update(page, row, |serie| serie.status = SharedString::from(status));
 }
 
-async fn link_and_upload(app: &Rc<App>, page: &Rc<UploadPage>, api: &Arc<ManaxApi>, row: usize, serie: &SerieFolder) {
+async fn link_and_upload(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, row: usize, serie: &SerieFolder) {
     let first = serie.numbers().min();
     let mut serie_id = None;
     if is_current(app, page) {
         set_status(page, row, "WaitingForUser");
-        let (asked, name) = (api.clone(), serie.name.clone());
+        let (asked, name) = (session.api(), serie.name.clone());
         let candidates = background(async move { asked.serie_link_candidates(&name, first).await })
             .await
             .unwrap_or_else(|error| {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 page.auto
                     .errors
                     .push(error_of("LoadCandidates", serie.name.clone(), key));
@@ -291,7 +290,7 @@ async fn link_and_upload(app: &Rc<App>, page: &Rc<UploadPage>, api: &Arc<ManaxAp
         }
     }
     match serie_id {
-        Some(serie_id) => upload_serie(app, page, api, row, serie, serie_id).await,
+        Some(serie_id) => upload_serie(app, page, session, row, serie, serie_id).await,
         None => {
             set_status(page, row, "Skipped");
             let (done, total) = page.auto.processed.get();
@@ -306,7 +305,7 @@ async fn link_and_upload(app: &Rc<App>, page: &Rc<UploadPage>, api: &Arc<ManaxAp
 async fn upload_serie(
     app: &Rc<App>,
     page: &Rc<UploadPage>,
-    api: &Arc<ManaxApi>,
+    session: &Session,
     row: usize,
     serie: &SerieFolder,
     serie_id: i64,
@@ -318,7 +317,7 @@ async fn upload_serie(
     });
     let mut failed = false;
     for file in &serie.chapters {
-        match upload_chapter(app, api, serie, file, serie_id).await {
+        match upload_chapter(app, session, serie, file, serie_id).await {
             Ok(()) => update(page, row, |shown| shown.uploaded += 1),
             Err(error) => {
                 failed = true;
@@ -338,7 +337,7 @@ async fn upload_serie(
 
 async fn upload_chapter(
     app: &Rc<App>,
-    api: &Arc<ManaxApi>,
+    session: &Session,
     serie: &SerieFolder,
     file: &Path,
     serie_id: i64,
@@ -347,7 +346,7 @@ async fn upload_chapter(
     let Some(number) = number_of(file) else {
         return Err(error_of("NoChapterNumber", name, String::new()));
     };
-    let (api, path) = (api.clone(), file.to_path_buf());
+    let (api, path) = (session.api(), file.to_path_buf());
     let archive = compute(move || fs::read(path)).await.map_err(|error| {
         tracing::warn!(%error, "could not read a chapter to upload");
         error_of("Upload", name.clone(), error.to_string())
@@ -363,7 +362,7 @@ async fn upload_chapter(
         uploader.upload_chapter(&chapter, &archive).await
     })
     .await
-    .map_err(|error| error_of("Upload", name.clone(), app.failed(&error)))?;
+    .map_err(|error| error_of("Upload", name.clone(), session.failed(&error)))?;
     let (trash, path, folder) = (app.trash.clone(), file.to_path_buf(), serie.name.clone());
     compute(move || trash.keep(&api.authority(), &path, &folder, serie_id, number))
         .await

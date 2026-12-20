@@ -3,7 +3,6 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, TimeDelta, Utc};
@@ -15,7 +14,6 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::app::{App, bind};
 use crate::reading_history::day_and_time;
-use crate::runtime::background;
 use crate::store::{LoadedForm, Stage};
 use crate::ui_int::to_ui;
 use crate::{AppWindow, BackupData, ServerSettingsData, ServerSettingsTab, notices};
@@ -68,22 +66,20 @@ fn tick(app: &Rc<App>) {
 }
 
 fn check(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     app.backup.asked.set(Some(Instant::now()));
-    let session = api.clone();
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.backup_status().await }).await;
-        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
+        let Some(result) = session.ask(|api| async move { api.backup_status().await }).await else {
             return;
-        }
+        };
         match result {
             Ok(status) => {
                 tell(&app, &status);
                 show_status(&app.window().global::<BackupData>(), &status);
             }
             Err(error) => {
-                app.failed(&error);
+                session.failed(&error);
             }
         }
     });
@@ -154,7 +150,7 @@ pub fn closed(app: &App) {
 }
 
 fn apply(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let window = app.window();
     let data = window.global::<BackupData>();
     let key = data.get_key();
@@ -164,13 +160,14 @@ fn apply(app: &Rc<App>) {
         fingerprint: data.get_fingerprint().into(),
         retention_days: u32::try_from(data.get_retention_days()).unwrap_or(0),
     };
-    let session = api.clone();
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.set_backup_settings(&update).await }).await;
-        if !app.api().is_some_and(|current| Arc::ptr_eq(&current, &session)) {
+        let Some(result) = session
+            .ask(|api| async move { api.set_backup_settings(&update).await })
+            .await
+        else {
             return;
-        }
+        };
         match result {
             Ok(()) => {
                 let window = app.window();
@@ -181,7 +178,7 @@ fn apply(app: &Rc<App>) {
                 check(&app);
             }
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 notices::show(&app, &key);
             }
         }

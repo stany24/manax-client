@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use manax_library::api::ManaxApi;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::source::{SourceDefinition, SourcePluginDto};
 use manax_library::dto::user::UserRole;
@@ -15,7 +16,6 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
 use crate::import_run::{ImportRun, Update};
-use crate::runtime::background;
 use crate::source_engine::Engine;
 use crate::source_import::{Answer, Event, Failure, Fields, Matching, Outcome, Overwrite, Plan, Question, SourceJob};
 use crate::store::Change;
@@ -192,7 +192,7 @@ pub fn reset(app: &Rc<App>) {
 }
 
 fn load_plugins(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let started = {
         let mut state = app.sources.state.borrow_mut();
         state.loads += 1;
@@ -205,8 +205,10 @@ fn load_plugins(app: &Rc<App>) {
     }
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.source_plugins().await }).await;
-        let result = result.map_err(|error| app.failed(&error));
+        let Some(result) = session.ask(|api| async move { api.source_plugins().await }).await else {
+            return;
+        };
+        let result = result.map_err(|error| session.failed(&error));
         let window = app.window();
         let data = window.global::<SourcesData>();
         {
@@ -237,14 +239,14 @@ fn load_categories(app: &Rc<App>) {
         app.sources.state.borrow_mut().categories = Vec::new();
         return;
     }
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
         // Without the permission, no category is offered.
-        let categories = background(async move { api.my_categories().await })
-            .await
-            .unwrap_or_default();
-        app.sources.state.borrow_mut().categories = categories;
+        let Some(result) = session.ask(|api| async move { api.my_categories().await }).await else {
+            return;
+        };
+        app.sources.state.borrow_mut().categories = result.unwrap_or_default();
         show_options(&app);
     });
 }
@@ -442,20 +444,20 @@ fn import_file(app: &Rc<App>) {
 }
 
 fn confirm_import(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let Some((definition, replaces)) = app.sources.state.borrow_mut().pending.take() else {
         return;
     };
     app.window().global::<SourcesData>().set_pending(false);
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move {
+        let call = |api: Arc<ManaxApi>| async move {
             match replaces {
                 Some(id) => api.update_source_plugin(id, &definition).await,
                 None => api.create_source_plugin(&definition).await.map(drop),
             }
-        })
-        .await;
+        };
+        let Some(result) = session.ask(call).await else { return };
         match result {
             Ok(()) => notices::show(
                 &app,
@@ -466,7 +468,7 @@ fn confirm_import(app: &Rc<App>) {
                 },
             ),
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 notices::show(&app, &key);
             }
         }
@@ -486,14 +488,19 @@ fn delete_plugin(app: &Rc<App>, id: i64) {
     if !confirmed {
         return;
     }
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.delete_source_plugin(id).await }).await;
+        let Some(result) = session
+            .ask(|api| async move { api.delete_source_plugin(id).await })
+            .await
+        else {
+            return;
+        };
         match result {
             Ok(()) => notices::show(&app, "SourcePluginDeleted"),
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 notices::show(&app, &key);
             }
         }

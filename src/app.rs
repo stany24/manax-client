@@ -22,6 +22,7 @@ use crate::notices::{self, Notices};
 use crate::onboarding;
 use crate::popup::Popup;
 use crate::runtime::background;
+use crate::session::{Current, Session};
 use crate::sources;
 use crate::store::{self, LoadedForm, Store};
 use crate::upload_trash::UploadTrash;
@@ -46,7 +47,7 @@ pub(crate) use bind;
 /// The state of the client. Lives on the UI thread only; work started from it comes back to it.
 pub struct App {
     window: slint::Weak<AppWindow>,
-    api: RefCell<Option<Arc<ManaxApi>>>,
+    pub(crate) current: Current,
     pub(crate) history: RefCell<History<Page>>,
     store: Store,
     /// The signed-in user, as it was at sign-in.
@@ -69,7 +70,7 @@ impl App {
     pub fn new(window: &AppWindow) -> Rc<Self> {
         let app = Rc::new(Self {
             window: window.as_weak(),
-            api: RefCell::default(),
+            current: Current::default(),
             history: RefCell::default(),
             store: Store::default(),
             user: RefCell::default(),
@@ -123,7 +124,12 @@ impl App {
     }
 
     pub fn api(&self) -> Option<Arc<ManaxApi>> {
-        self.api.borrow().clone()
+        self.current.get()
+    }
+
+    /// The session signed in, to make calls from.
+    pub fn session(self: &Rc<Self>) -> Option<Session> {
+        self.api().map(|api| Session::new(self, api))
     }
 
     /// The role of the signed-in user; the one in the users once loaded, as it follows the changes.
@@ -150,22 +156,18 @@ impl App {
         slint::spawn_local(future).expect("the Slint event loop is not running");
     }
 
-    /// Handles a failed call (`ManaxApi` has logged it); a lost session goes back to the sign-in screen. Returns the
-    /// key of the text to show (see `error_key`).
-    pub fn failed(self: &Rc<Self>, error: &ApiError) -> String {
-        if error.is_authentication_lost()
-            && let Some(api) = self.end_session(SESSION_EXPIRED)
-        {
+    /// The server refused the session signed in: back to the sign-in screen (see `Session::failed`).
+    pub(crate) fn session_refused(self: &Rc<Self>) {
+        if let Some(api) = self.end_session(SESSION_EXPIRED) {
             tracing::warn!("the server refused the session; back to sign-in");
             // The remembered session follows: it is forgotten by `remember_session`.
             api.sign_out();
         }
-        error_key(error)
     }
 
     /// Back to the sign-in screen showing `reason`. Returns the session left, if there was one.
     fn end_session(self: &Rc<Self>, reason: &str) -> Option<Arc<ManaxApi>> {
-        let api = self.api.borrow_mut().take()?;
+        let api = self.current.take()?;
         self.clear_history();
         self.store.clear();
         notices::clear(self);
@@ -293,7 +295,7 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, re
     if remember {
         remember_session(app, &api);
     }
-    *app.api.borrow_mut() = Some(api.clone());
+    app.current.set(api.clone());
     *app.user.borrow_mut() = Some(user);
     let window = app.window();
     window.set_password(Default::default());

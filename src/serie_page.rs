@@ -25,7 +25,6 @@ use crate::browse::full_name;
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
-use crate::runtime::background;
 use crate::store::{Change, Store};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
@@ -198,12 +197,11 @@ fn send<F>(app: &Rc<App>, change: impl FnOnce(Arc<ManaxApi>) -> F)
 where
     F: Future<Output = Result<(), ApiError>> + Send + 'static,
 {
-    let Some(api) = app.api() else { return };
-    let change = change(api);
-    let app = app.clone();
+    let Some(session) = app.session() else { return };
+    let change = change(session.api());
     App::spawn(async move {
-        if let Err(error) = background(change).await {
-            app.failed(&error);
+        if let Some(Err(error)) = session.ask(|_| change).await {
+            session.failed(&error);
         }
     });
 }

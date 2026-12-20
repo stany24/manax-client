@@ -12,7 +12,6 @@ use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
 use crate::password;
-use crate::runtime::background;
 use crate::serie_edit;
 use crate::store::{Change, Stage};
 use crate::ui_int::to_ui;
@@ -311,13 +310,16 @@ pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
     if data.get_busy() || !data.get_valid() {
         return;
     }
-    let Some(api) = app.api() else { return };
-    let call = (popup.submit)(api, read(app));
+    let Some(session) = app.session() else { return };
+    let call = (popup.submit)(session.api(), read(app));
     data.set_busy(true);
     data.set_error(Default::default());
     let app = app.clone();
     App::spawn(async move {
-        match background(call).await {
+        let Some(result) = session.ask(|_| call).await else {
+            return;
+        };
+        match result {
             Ok(()) => {
                 if is_open(&app, &popup) {
                     close(&app);
@@ -330,7 +332,7 @@ pub fn confirm(app: &Rc<App>, then: Option<fn(&Rc<App>, i64)>) {
                 }
             }
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 if is_open(&app, &popup) {
                     let window = app.window();
                     let data = window.global::<PopupData>();

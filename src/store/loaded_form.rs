@@ -59,7 +59,7 @@ impl<T: Send + 'static> LoadedForm<T> {
     ) where
         F: Future<Output = Result<T, ApiError>> + Send + 'static,
     {
-        let Some(api) = app.api() else { return };
+        let Some(session) = app.session() else { return };
         if !self.begin() {
             return;
         }
@@ -67,11 +67,8 @@ impl<T: Send + 'static> LoadedForm<T> {
         let (form, app) = (self.clone(), app.clone());
         App::spawn(async move {
             let outcome = drive(
-                || background(fetch(api.clone())),
-                |result| {
-                    let current = app.api().is_some_and(|current| Arc::ptr_eq(&current, &api));
-                    form.settle(current, result)
-                },
+                || background(fetch(session.api())),
+                |result| form.settle(session.is_current(), result),
             )
             .await;
             if matches!(outcome, Outcome::Dropped) {
@@ -80,7 +77,7 @@ impl<T: Send + 'static> LoadedForm<T> {
             render(&app, form.load.borrow().stage());
             // After the render: a lost session forgets the form.
             if let Outcome::Failed(error) = outcome {
-                app.failed(&error);
+                session.failed(&error);
             }
         });
     }

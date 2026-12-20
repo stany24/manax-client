@@ -2,7 +2,6 @@
 //! after claiming it or signing in, until one exists. Creating it leads to the choice of the optional features.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use manax_library::dto::feature::{Feature, FeatureType};
 use manax_library::dto::save_point::SavePointCreateDto;
@@ -10,7 +9,6 @@ use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
-use crate::runtime::background;
 use crate::{AppWindow, FeatureRow, OnboardingData, Screen, notices};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -42,19 +40,17 @@ pub fn check(app: &Rc<App>) {
     if app.role() != UserRole::Owner {
         return;
     }
-    let Some(api) = app.api() else { return };
-    let session = api.clone();
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.save_point_ids().await }).await;
-        if !app.api().is_some_and(|api| Arc::ptr_eq(&api, &session)) {
+        let Some(result) = session.ask(|api| async move { api.save_point_ids().await }).await else {
             return;
-        }
+        };
         match result {
             Ok(ids) if ids.is_empty() => app.window().set_screen(Screen::Onboarding),
             Ok(_) => {}
             Err(error) => {
-                app.failed(&error);
+                session.failed(&error);
             }
         }
     });
@@ -68,16 +64,17 @@ fn create_save_point(app: &Rc<App>) {
     if data.get_busy() || path.is_empty() {
         return;
     }
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     data.set_busy(true);
     data.set_error(Default::default());
-    let session = api.clone();
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.create_save_point(&SavePointCreateDto { path }).await }).await;
-        if !app.api().is_some_and(|api| Arc::ptr_eq(&api, &session)) {
+        let Some(result) = session
+            .ask(|api| async move { api.create_save_point(&SavePointCreateDto { path }).await })
+            .await
+        else {
             return;
-        }
+        };
         let window = app.window();
         let data = window.global::<OnboardingData>();
         match result {
@@ -89,7 +86,7 @@ fn create_save_point(app: &Rc<App>) {
             }
             Err(error) => {
                 data.set_busy(false);
-                data.set_error(app.failed(&error).into());
+                data.set_error(session.failed(&error).into());
             }
         }
     });
@@ -97,14 +94,12 @@ fn create_save_point(app: &Rc<App>) {
 
 /// Shows the features as the server has them. Without them, the onboarding ends: the settings page has them too.
 fn load_features(app: &Rc<App>) {
-    let Some(api) = app.api() else { return };
-    let session = api.clone();
+    let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.features().await }).await;
-        if !app.api().is_some_and(|api| Arc::ptr_eq(&api, &session)) {
+        let Some(result) = session.ask(|api| async move { api.features().await }).await else {
             return;
-        }
+        };
         let window = app.window();
         let data = window.global::<OnboardingData>();
         data.set_busy(false);
@@ -121,7 +116,7 @@ fn load_features(app: &Rc<App>) {
                 data.set_choosing_features(true);
             }
             Err(error) => {
-                let key = app.failed(&error);
+                let key = session.failed(&error);
                 notices::show(&app, &key);
                 finish(&app);
             }
@@ -145,16 +140,17 @@ fn apply_features(app: &Rc<App>) {
             })
         })
         .collect();
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     data.set_busy(true);
     data.set_error(Default::default());
-    let session = api.clone();
     let app = app.clone();
     App::spawn(async move {
-        let result = background(async move { api.set_features(&features).await }).await;
-        if !app.api().is_some_and(|api| Arc::ptr_eq(&api, &session)) {
+        let Some(result) = session
+            .ask(|api| async move { api.set_features(&features).await })
+            .await
+        else {
             return;
-        }
+        };
         let window = app.window();
         let data = window.global::<OnboardingData>();
         data.set_busy(false);
@@ -163,7 +159,7 @@ fn apply_features(app: &Rc<App>) {
                 notices::show(&app, "FeaturesUpdated");
                 finish(&app);
             }
-            Err(error) => data.set_error(app.failed(&error).into()),
+            Err(error) => data.set_error(session.failed(&error).into()),
         }
     });
 }

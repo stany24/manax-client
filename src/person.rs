@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use manax_library::api::ManaxApi;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::{PersonDto, PersonSerieDto, PersonUpdateDto};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -239,7 +240,7 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
         return;
     }
     // Signed out or deleted meanwhile.
-    let (Some(api), Some(person)) = (app.api(), person(app, person_id)) else {
+    let (Some(session), Some(person)) = (app.session(), person(app, person_id)) else {
         return;
     };
     let mut done = true;
@@ -251,9 +252,10 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
             pseudonym: person.pseudonym.clone(),
             description,
         };
-        let api = api.clone();
-        if let Err(error) = background(async move { api.update_person(person_id, &update).await }).await {
-            let key = app.failed(&error);
+        let call = |api: Arc<ManaxApi>| async move { api.update_person(person_id, &update).await };
+        let Some(result) = session.ask(call).await else { return };
+        if let Err(error) = result {
+            let key = session.failed(&error);
             notices::show(app, &key);
             done = false;
         }
@@ -262,14 +264,17 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
     if !image_url.trim().is_empty() {
         match background(async move { manga_updates::image(&image_url).await }).await {
             Ok(image) => {
-                let upload = async move {
+                let upload = |api: Arc<ManaxApi>| async move {
                     let image = prepare::image(&api, image, prepare::Kind::PersonPoster).await?;
                     api.set_person_poster(person_id, &image, "poster.jpg").await
                 };
-                match background(upload).await {
+                let Some(result) = session.ask(upload).await else {
+                    return;
+                };
+                match result {
                     Ok(()) => reload_poster(app, person_id),
                     Err(error) => {
-                        let key = app.failed(&error);
+                        let key = session.failed(&error);
                         notices::show(app, &key);
                         done = false;
                     }

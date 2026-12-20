@@ -20,7 +20,6 @@ use crate::artwork::{self, Decode, Fetched};
 use crate::browse::full_name;
 use crate::popup::{self, Form, Popup};
 use crate::prepare;
-use crate::runtime::background;
 use crate::store::{Change, Stage};
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
@@ -222,21 +221,23 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
     if !store.can(Permission::WriteSeries) || app.serie_edit.opening.get() {
         return;
     }
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let wants_volumes = store.allows(Permission::WriteVolumes) && store.allows(Permission::ReadVolumes);
     app.serie_edit.opening.set(true);
     let app = app.clone();
     App::spawn(async move {
-        let volumes = background(async move {
-            match wants_volumes {
-                true => Some(api.serie_volumes(serie_id).await),
-                false => None,
-            }
-        })
-        .await;
+        let volumes = session
+            .ask(|api| async move {
+                match wants_volumes {
+                    true => Some(api.serie_volumes(serie_id).await),
+                    false => None,
+                }
+            })
+            .await;
         app.serie_edit.opening.set(false);
+        let Some(volumes) = volumes else { return };
         // What could not be loaded is left out of the form, and kept as it is.
-        let volumes = volumes.and_then(|result| result.map_err(|error| app.failed(&error)).ok());
+        let volumes = volumes.and_then(|result| result.map_err(|error| session.failed(&error)).ok());
         // Left meanwhile.
         if app.current_serie().is_some_and(|page| page.serie_id() == serie_id) {
             show(&app, serie_id, volumes);
@@ -841,7 +842,7 @@ fn is_current(app: &App, edit: &Weak<Edit>) -> bool {
 /// Asks for a file and sends it at once.
 fn replace_image(app: &Rc<App>, picture: Picture) {
     let Some(edit) = app.serie_edit.edit() else { return };
-    let Some(api) = app.api() else { return };
+    let Some(session) = app.session() else { return };
     let window = app.window();
     let data = window.global::<SerieEditData>();
     if data.get_uploading() {
@@ -864,7 +865,7 @@ fn replace_image(app: &Rc<App>, picture: Picture) {
         if let Some(file) = file {
             let serie_id = edit.serie_id;
             let name = file.file_name();
-            let result = background(async move {
+            let call = |api: Arc<ManaxApi>| async move {
                 let bytes = file.read().await;
                 let kind = match picture {
                     Picture::Poster => prepare::Kind::Poster,
@@ -875,8 +876,8 @@ fn replace_image(app: &Rc<App>, picture: Picture) {
                     Picture::Poster => api.replace_serie_poster(serie_id, &bytes, &name).await,
                     Picture::Banner => api.replace_serie_banner(serie_id, &bytes, &name).await,
                 }
-            })
-            .await;
+            };
+            let Some(result) = session.ask(call).await else { return };
             match result {
                 Ok(()) => {
                     tracing::info!(serie = serie_id, "image replaced");
@@ -884,7 +885,7 @@ fn replace_image(app: &Rc<App>, picture: Picture) {
                         load_image(&app, &edit, picture);
                     }
                 }
-                Err(failure) => error = Some(app.failed(&failure)),
+                Err(failure) => error = Some(session.failed(&failure)),
             }
         }
         if is_current(&app, &weak) {
