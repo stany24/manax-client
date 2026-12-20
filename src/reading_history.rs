@@ -46,8 +46,6 @@ struct HistoryState {
     listing: Load<Listing>,
     /// How many entries the next answer is to hold, once older ones were asked for (see `count`).
     wanted: Rc<Cell<usize>>,
-    /// Why the series could not be loaded.
-    series_error: Option<String>,
     rows: Rc<VecModel<HistoryRow>>,
     posters: Slots<slint::Image>,
     timer: Rc<Timer>,
@@ -132,10 +130,10 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             let Some(page) = app.current_history() else { return };
             {
                 let mut state = page.state.borrow_mut();
-                if let Some(listing) = state.listing.value_mut() {
+                state.listing.patch(|listing| {
                     listing.entries.clear();
                     listing.more = false;
-                }
+                });
                 state.wanted.set(PAGE_SIZE);
             }
             refresh(app, &page);
@@ -255,9 +253,7 @@ fn remove(app: &Rc<App>, page: &Rc<HistoryPage>, serie_id: i64) {
             return;
         }
         let Some(page) = page.upgrade() else { return };
-        if let Some(listing) = listing(&page).value_mut() {
-            listing.entries.retain(|entry| entry.chapter.serie_id != serie_id);
-        }
+        listing(&page).patch(move |listing| listing.entries.retain(|entry| entry.chapter.serie_id != serie_id));
         // A list asked for before the removal would bring the serie back.
         refresh(&app, &page);
         render(&app, &page);
@@ -295,7 +291,6 @@ fn render(app: &Rc<App>, page: &Rc<HistoryPage>) {
     let allowed = store.allows_action(Action::ReadProgress);
     data.set_can_write(store.can(Permission::WriteChapterRead));
 
-    let series_loaded = store.series().is_some();
     let mut wanted = Vec::new();
     {
         let state = page.state.borrow();
@@ -324,15 +319,10 @@ fn render(app: &Rc<App>, page: &Rc<HistoryPage>) {
                 })
             })
             .collect();
-        let status = match (state.listing.stage(), &state.series_error) {
-            (Stage::Failed(key), _) => key,
-            (_, Some(key)) => key.clone(),
+        let status = match state.listing.stage().and(store.series_stage()) {
+            Stage::Failed(key) => key,
             _ if !allowed => String::new(),
-            (stage, None) => stage.status(|_| match (series_loaded, rows.is_empty()) {
-                (false, _) => "Loading",
-                (true, true) => "NoHistory",
-                (true, false) => "",
-            }),
+            stage => stage.status(|_| if rows.is_empty() { "NoHistory" } else { "" }),
         };
         data.set_status(status.into());
         data.set_more(state.listing.value().is_some_and(|listing| listing.more) && !rows.is_empty());
@@ -377,15 +367,7 @@ impl View for HistoryPage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        {
-            let mut state = page.state.borrow_mut();
-            state.posters.invalidate(change);
-            match change {
-                Change::SeriesLoaded => state.series_error = None,
-                Change::SeriesFailed(key) => state.series_error = Some(key.clone()),
-                _ => {}
-            }
-        }
+        page.state.borrow_mut().posters.invalidate(change);
         if !page.shown() {
             return;
         }

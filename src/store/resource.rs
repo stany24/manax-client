@@ -2,10 +2,14 @@
 
 use manax_library::api::ApiError;
 
+type Patch<T> = Box<dyn Fn(&mut T)>;
+
 /// A value of the server: loaded once, then patched by events or loaded again.
 pub struct Load<T> {
     value: Option<T>,
     flight: Flight,
+    /// The patches made since the load in flight was asked: made again on its answer, which may predate them.
+    missed: Vec<Patch<T>>,
 }
 
 #[derive(Default)]
@@ -37,6 +41,15 @@ impl<T> Stage<T> {
         }
     }
 
+    /// Both: ready when the two are, failed as soon as one is (with the error of the first), else loading.
+    pub fn and<U>(self, other: Stage<U>) -> Stage<(T, U)> {
+        match (self, other) {
+            (Self::Ready(one), Stage::Ready(two)) => Stage::Ready((one, two)),
+            (Self::Failed(key), _) | (_, Stage::Failed(key)) => Stage::Failed(key),
+            _ => Stage::Loading,
+        }
+    }
+
     /// A key of `Texts`: what `ready` says of the value, else why there is none.
     pub fn status(self, ready: impl FnOnce(T) -> &'static str) -> String {
         match self {
@@ -63,6 +76,7 @@ impl<T> Default for Load<T> {
         Self {
             value: None,
             flight: Flight::Idle,
+            missed: Vec::new(),
         }
     }
 }
@@ -72,8 +86,16 @@ impl<T> Load<T> {
         self.value.as_ref()
     }
 
-    pub fn value_mut(&mut self) -> Option<&mut T> {
-        self.value.as_mut()
+    /// Makes a change the server already made (or will, for the user's own) to the value, if there is one. A load in
+    /// flight may predate the change: its answer is patched too, rather than fetched again, as changes may keep coming.
+    /// The only way to change a value, so that no change is lost to a load.
+    pub fn patch(&mut self, patch: impl Fn(&mut T) + 'static) {
+        if let Some(value) = &mut self.value {
+            patch(value);
+        }
+        if self.is_loading() {
+            self.missed.push(Box::new(patch));
+        }
     }
 
     pub fn is_loading(&self) -> bool {
@@ -131,8 +153,12 @@ impl<T> Load<T> {
             return Finish::Dropped;
         }
         let stale = matches!(self.flight, Flight::Stale);
+        let missed = std::mem::take(&mut self.missed);
         let failure = match result {
-            Ok(value) => {
+            Ok(mut value) => {
+                for patch in missed {
+                    patch(&mut value);
+                }
                 self.value = Some(value);
                 None
             }
@@ -154,6 +180,21 @@ impl<T> Load<T> {
         }
     }
 
+    /// Replaces the value there is with what the user typed, not sent yet: a load in flight still wins.
+    pub fn draft(&mut self, draft: impl FnOnce(&T) -> T) {
+        if let Some(value) = &mut self.value {
+            *value = draft(value);
+        }
+    }
+
+    /// Ends the load in flight, if any, with the key of an error that came some other way than through `finish`.
+    pub fn fail(&mut self, key: &str) {
+        if self.is_loading() {
+            self.missed.clear();
+            self.flight = Flight::Failed(key.to_owned());
+        }
+    }
+
     /// Drops the value; a load in flight still brings one.
     pub fn forget(&mut self) {
         self.value = None;
@@ -164,6 +205,7 @@ impl<T> Load<T> {
         Self {
             value: self.value.take(),
             flight: Flight::Idle,
+            missed: Vec::new(),
         }
     }
 
@@ -172,6 +214,7 @@ impl<T> Load<T> {
         Self {
             value: Some(value),
             flight: Flight::Idle,
+            missed: Vec::new(),
         }
     }
 }
@@ -181,6 +224,58 @@ mod tests {
     use manax_library::api::ApiError;
 
     use super::{Finish, Load, Stage};
+
+    #[test]
+    fn a_patch_made_during_a_load_is_made_again_on_its_answer() {
+        let mut load = Load::<Vec<i32>>::default();
+        load.patch(|items| items.push(0));
+        load.start(false);
+        load.patch(|items| items.push(1));
+        load.patch(|items| items.retain(|item| *item != 5));
+        assert!(load.value().is_none());
+        assert!(matches!(load.finish(Ok(vec![4, 5])), Finish::Done));
+        assert_eq!(load.value(), Some(&vec![4, 1]), "the one before the load comes with it");
+
+        // A reload: the value there shows the patch at once, and its answer keeps it.
+        load.start(true);
+        load.patch(|items| items.push(2));
+        assert_eq!(load.value(), Some(&vec![4, 1, 2]));
+        load.finish(Ok(vec![4, 1]));
+        assert_eq!(load.value(), Some(&vec![4, 1, 2]));
+
+        load.start(true);
+        load.finish(Ok(vec![4]));
+        assert_eq!(load.value(), Some(&vec![4]), "made again once only");
+    }
+
+    #[test]
+    fn a_patch_is_not_made_again_on_a_load_asked_after_it() {
+        let mut load = Load::<Vec<i32>>::default();
+        load.start(false);
+        load.patch(|items| items.push(1));
+        load.start(true);
+        assert!(matches!(load.finish(Ok(vec![])), Finish::Again));
+        assert_eq!(load.value(), Some(&vec![1]));
+        load.finish(Ok(vec![1]));
+        assert_eq!(load.value(), Some(&vec![1]));
+
+        load.start(true);
+        load.patch(|items| items.push(2));
+        load.finish(Err(ApiError::Timeout));
+        assert_eq!(load.value(), Some(&vec![1, 2]));
+        load.start(true);
+        load.finish(Ok(vec![1]));
+        assert_eq!(load.value(), Some(&vec![1]));
+    }
+
+    #[test]
+    fn two_stages_are_ready_together_and_fail_alone() {
+        let failed = || Stage::<i32>::Failed("Timeout".to_owned());
+        assert_eq!(Stage::Ready(1).and(Stage::Ready(2)), Stage::Ready((1, 2)));
+        assert_eq!(Stage::Ready(1).and(Stage::<i32>::Loading), Stage::Loading);
+        assert_eq!(Stage::<i32>::Loading.and(failed()), Stage::Failed("Timeout".to_owned()));
+        assert_eq!(failed().and(Stage::Ready(1)), Stage::Failed("Timeout".to_owned()));
+    }
 
     #[test]
     fn a_change_is_followed_by_another_load_only_during_one() {

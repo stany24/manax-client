@@ -40,6 +40,7 @@ use manax_library::dto::tag::TagDto;
 use manax_library::dto::user::UserDto;
 use manax_library::dto::volume::VolumeDto;
 use manax_library::notification::Notification;
+use reqwest::StatusCode;
 use slint::{Timer, TimerMode};
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
@@ -183,17 +184,18 @@ type IssueList<T> = Load<Vec<T>>;
 /// A whole list of the server, kept by id.
 type Catalog<T> = Load<HashMap<i64, Rc<T>>>;
 
-impl<T> Load<HashMap<i64, Rc<T>>> {
+impl<T: 'static> Load<HashMap<i64, Rc<T>>> {
     fn upsert(&mut self, id: i64, item: T) {
-        if let Some(items) = self.value_mut() {
-            items.insert(id, Rc::new(item));
-        }
+        let item = Rc::new(item);
+        self.patch(move |items| {
+            items.insert(id, item.clone());
+        });
     }
 
     fn remove(&mut self, id: i64) {
-        if let Some(items) = self.value_mut() {
+        self.patch(move |items| {
             items.remove(&id);
-        }
+        });
     }
 
     fn values(&self) -> Option<Vec<Rc<T>>> {
@@ -208,7 +210,7 @@ impl<T> Load<HashMap<i64, Rc<T>>> {
 /// The caches, without the loading and the subscribers, so the events can be tested alone.
 #[derive(Default)]
 pub struct Caches {
-    series: Load<HashMap<i64, Rc<SerieDto>>>,
+    series: Catalog<SerieDto>,
     /// By serie, by number.
     chapters: HashMap<i64, Load<Rc<[ChapterDto]>>>,
     /// The serie of each chapter in `chapters`.
@@ -234,8 +236,8 @@ pub struct Caches {
     serie_problems: IssueList<IssueReportedTypeDto>,
     /// The chapters the chapter issues are about, whatever their serie.
     issue_chapters: HashMap<i64, Load<Rc<ChapterDto>>>,
-    /// By chapter.
-    reads: HashMap<i64, ReadDto>,
+    /// By chapter. `None` for a read deleted: the loads in flight may still bring it.
+    reads: HashMap<i64, Option<ReadDto>>,
     /// The loads of `reads`, by serie.
     serie_reads: HashMap<i64, Load<()>>,
     /// By serie, the series the user started.
@@ -284,12 +286,12 @@ impl Caches {
             Notification::ReadCreated(read) => {
                 effects.push(Effect::ReloadProgress);
                 let chapter_id = read.chapter_id;
-                self.reads.insert(chapter_id, read);
+                self.reads.insert(chapter_id, Some(read));
                 vec![Change::Read(chapter_id)]
             }
             Notification::ReadDeleted(chapter_id) => {
                 effects.push(Effect::ReloadProgress);
-                self.reads.remove(&chapter_id);
+                self.reads.insert(chapter_id, None);
                 vec![Change::Read(chapter_id)]
             }
             Notification::AgeRatingCreated(_)
@@ -372,21 +374,23 @@ impl Caches {
     }
 
     /// Gives the serie the rank, or none, in the ranks of the user. Returns the rank it had, when the ranks are loaded
-    /// and this changes them. Not loaded, a load in flight is told to fetch again: it may predate the change.
+    /// and this changes them; nothing is done otherwise.
     fn give_rank(&mut self, serie_id: i64, rank: Option<i64>) -> Option<Option<i64>> {
-        let Some(given) = self.my_ranks.value_mut() else {
-            self.my_ranks.start(true);
-            return None;
-        };
-        let before = given.get(&serie_id).copied();
+        let before = self.my_ranks.value()?.get(&serie_id).copied();
         if before == rank {
             return None;
         }
-        match rank {
-            Some(rank_id) => given.insert(serie_id, rank_id),
-            None => given.remove(&serie_id),
-        };
+        self.set_rank(serie_id, rank);
         Some(before)
+    }
+
+    fn set_rank(&mut self, serie_id: i64, rank: Option<i64>) {
+        self.my_ranks.patch(move |given| {
+            match rank {
+                Some(rank_id) => given.insert(serie_id, rank_id),
+                None => given.remove(&serie_id),
+            };
+        });
     }
 
     /// Puts back what `give_rank` replaced, unless the serie was given another rank meanwhile. Whether it did.
@@ -403,16 +407,12 @@ impl Caches {
     fn serie_changed(&mut self, serie: SerieDto) -> Vec<Change> {
         let id = serie.id;
         // An unknown serie may have just become visible (its age rating was lowered): it is added too.
-        if let Some(series) = self.series.value_mut() {
-            series.insert(id, Rc::from(serie));
-        }
+        self.series.upsert(id, serie);
         vec![Change::Serie(id)]
     }
 
     fn serie_deleted(&mut self, id: i64) -> Vec<Change> {
-        if let Some(series) = self.series.value_mut() {
-            series.remove(&id);
-        }
+        self.series.remove(id);
         if let Some(chapters) = self.chapters.remove(&id).and_then(|load| load.value().cloned()) {
             for chapter in chapters.iter() {
                 self.chapter_series.remove(&chapter.id);
@@ -426,32 +426,35 @@ impl Caches {
 
     fn volume_changed(&mut self, volume: VolumeDto) -> Vec<Change> {
         let serie_id = volume.serie_id;
-        // Not loaded: it comes with the load.
-        let Some(volumes) = self.volumes.get(&serie_id).and_then(Load::value) else {
+        // Not asked yet: it comes with the load.
+        let Some(load) = self.volumes.get_mut(&serie_id) else {
             return Vec::new();
         };
-        let mut volumes: Vec<VolumeDto> = volumes.iter().filter(|v| v.id != volume.id).cloned().collect();
-        volumes.push(volume);
-        self.set_volumes(serie_id, volumes);
-        vec![Change::Volumes(serie_id)]
+        load.patch(move |volumes| {
+            let others = volumes.iter().filter(|known| known.id != volume.id);
+            *volumes = by_start(others.chain([&volume]).cloned().collect());
+        });
+        load.value().map(|_| Change::Volumes(serie_id)).into_iter().collect()
     }
 
     fn volume_deleted(&mut self, id: i64) -> Vec<Change> {
-        let Some((serie_id, volumes)) = self.volumes.iter().find_map(|(&serie_id, load)| {
-            let volumes = load.value()?;
-            volumes.iter().any(|v| v.id == id).then_some((serie_id, volumes))
-        }) else {
-            return Vec::new();
-        };
-        let volumes = volumes.iter().filter(|v| v.id != id).cloned().collect();
-        self.set_volumes(serie_id, volumes);
-        vec![Change::Volumes(serie_id)]
+        let mut changes = Vec::new();
+        for (&serie_id, load) in &mut self.volumes {
+            let listed = |volumes: &[VolumeDto]| volumes.iter().any(|volume| volume.id == id);
+            if load.value().is_some_and(|volumes| listed(volumes)) {
+                changes.push(Change::Volumes(serie_id));
+            }
+            // The event does not say the serie: it may be one whose volumes are on their way.
+            load.patch(move |volumes| *volumes = volumes.iter().filter(|volume| volume.id != id).cloned().collect());
+        }
+        changes
     }
 
     fn feature_modified(&mut self, feature: Feature) -> Vec<Change> {
-        if let Some(features) = self.features.value_mut() {
-            features.insert(feature.key, feature.value);
-        }
+        let (key, value) = (feature.key, feature.value);
+        self.features.patch(move |features| {
+            features.insert(key, value);
+        });
         match (feature.key, feature.value) {
             // The series come with their credits or without: everything is loaded again, the features kept.
             (FeatureType::Persons, _) => {
@@ -491,32 +494,34 @@ impl Caches {
 
     fn chapter_changed(&mut self, chapter: ChapterDto) -> Vec<Change> {
         let serie_id = chapter.serie_id;
-        if let Some(known) = self.issue_chapters.get_mut(&chapter.id).and_then(Load::value_mut) {
-            *known = Rc::new(chapter.clone());
+        if let Some(load) = self.issue_chapters.get_mut(&chapter.id) {
+            let chapter = Rc::new(chapter.clone());
+            load.patch(move |known| *known = chapter.clone());
         }
-        let Some(chapters) = self.chapters.get(&serie_id).and_then(Load::value) else {
-            // Not loaded: it comes with the load.
-            return vec![Change::Chapters(serie_id)];
-        };
-        let mut chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != chapter.id).cloned().collect();
-        self.chapter_series.insert(chapter.id, serie_id);
-        chapters.push(chapter);
-        chapters.sort_by_key(|chapter| chapter.number);
-        self.set_chapters(serie_id, chapters.into());
+        // Not asked yet: it comes with the load.
+        if let Some(load) = self.chapters.get_mut(&serie_id) {
+            load.patch(move |chapters| {
+                let others = chapters.iter().filter(|known| known.id != chapter.id);
+                *chapters = by_number(others.chain([&chapter]).cloned().collect());
+            });
+            self.index_chapters(serie_id);
+        }
         vec![Change::Chapters(serie_id)]
     }
 
     fn chapter_removed(&mut self, id: i64) -> Vec<Change> {
         self.reads.remove(&id);
         self.issue_chapters.remove(&id);
-        let Some(serie_id) = self.chapter_series.remove(&id) else {
-            return vec![Change::UnknownChapterRemoved];
-        };
-        if let Some(chapters) = self.chapters.get(&serie_id).and_then(Load::value) {
-            let chapters: Vec<ChapterDto> = chapters.iter().filter(|c| c.id != id).cloned().collect();
-            self.set_chapters(serie_id, chapters.into());
+        let serie_id = self.chapter_series.remove(&id);
+        // The event does not say the serie: it may be one whose chapters are on their way.
+        for (listed, load) in &mut self.chapters {
+            if load.is_loading() || Some(*listed) == serie_id {
+                load.patch(move |chapters| {
+                    *chapters = chapters.iter().filter(|chapter| chapter.id != id).cloned().collect();
+                });
+            }
         }
-        vec![Change::Chapters(serie_id)]
+        vec![serie_id.map_or(Change::UnknownChapterRemoved, Change::Chapters)]
     }
 
     /// A catalog event: created or updated entries replace the cached one, deleted ones go.
@@ -575,75 +580,73 @@ impl Caches {
         vec![Change::Catalog(domain)]
     }
 
-    /// A reported issue created replaces the known one of its id; deleted ones go. Not loaded: it comes with the load.
+    /// A reported issue created replaces the known one of its id; deleted ones go.
     fn reported_issue_changed(&mut self, event: Notification) -> Vec<Change> {
         match event {
-            Notification::ReportedChapterIssueCreated(issue) => {
-                if let Some(items) = self.reported_chapter_issues.value_mut() {
-                    items.retain(|known| known.id != issue.id);
-                    items.push(issue);
-                }
-            }
+            Notification::ReportedChapterIssueCreated(issue) => self.reported_chapter_issues.patch(move |items| {
+                items.retain(|known| known.id != issue.id);
+                items.push(issue.clone());
+            }),
             Notification::ReportedChapterIssueDeleted(id) => {
-                if let Some(items) = self.reported_chapter_issues.value_mut() {
-                    items.retain(|known| known.id != id);
-                }
+                self.reported_chapter_issues
+                    .patch(move |items| items.retain(|known| known.id != id));
             }
-            Notification::ReportedSerieIssueCreated(issue) => {
-                if let Some(items) = self.reported_serie_issues.value_mut() {
-                    items.retain(|known| known.id != issue.id);
-                    items.push(issue);
-                }
-            }
+            Notification::ReportedSerieIssueCreated(issue) => self.reported_serie_issues.patch(move |items| {
+                items.retain(|known| known.id != issue.id);
+                items.push(issue.clone());
+            }),
             Notification::ReportedSerieIssueDeleted(id) => {
-                if let Some(items) = self.reported_serie_issues.value_mut() {
-                    items.retain(|known| known.id != id);
-                }
+                self.reported_serie_issues
+                    .patch(move |items| items.retain(|known| known.id != id));
             }
             _ => return Vec::new(),
         }
         vec![Change::Issues]
     }
 
-    fn set_chapters(&mut self, serie_id: i64, chapters: Rc<[ChapterDto]>) {
-        if let Some(known) = self.chapters.get_mut(&serie_id).and_then(Load::value_mut) {
-            *known = chapters;
-        }
+    /// Takes the chapters of a serie fetched. Not awaited any more (the serie is gone), they are not indexed.
+    fn finish_chapters(&mut self, serie_id: i64, result: Result<Vec<ChapterDto>, ApiError>) -> Finish {
+        let Some(load) = self.chapters.get_mut(&serie_id) else {
+            return Finish::Dropped;
+        };
+        let finish = load.finish(result.map(by_number));
+        self.index_chapters(serie_id);
+        finish
     }
 
-    fn set_volumes(&mut self, serie_id: i64, mut volumes: Vec<VolumeDto>) {
-        if let Some(known) = self.volumes.get_mut(&serie_id).and_then(Load::value_mut) {
-            volumes.sort_by_key(|volume| volume.start_index);
-            *known = volumes.into();
-        }
-    }
-
-    /// The loaded chapters as they are cached: by number, each one's serie remembered.
-    fn index_chapters(&mut self, serie_id: i64, mut chapters: Vec<ChapterDto>) -> Rc<[ChapterDto]> {
-        chapters.sort_by_key(|chapter| chapter.number);
-        for chapter in &chapters {
-            self.chapter_series.insert(chapter.id, serie_id);
-        }
-        chapters.into()
+    /// Remembers the serie of its loaded chapters.
+    fn index_chapters(&mut self, serie_id: i64) {
+        let chapters = self
+            .chapters
+            .get(&serie_id)
+            .and_then(Load::value)
+            .into_iter()
+            .flat_map(|c| c.iter());
+        self.chapter_series
+            .extend(chapters.map(|chapter| (chapter.id, serie_id)));
     }
 
     fn merge_reads(&mut self, reads: Vec<ReadDto>) {
-        // A read pushed meanwhile is as new as the loaded one, or newer.
+        // A read pushed or deleted meanwhile is as new as the loaded one, or newer.
         for read in reads {
-            self.reads.entry(read.chapter_id).or_insert(read);
+            self.reads.entry(read.chapter_id).or_insert(Some(read));
         }
     }
 
     /// Marks the chapters the chapter issues are about that are not known yet, and returns them.
     fn start_issue_chapters(&mut self) -> Vec<i64> {
-        let automatic = self.automatic_chapter_issues.value().into_iter().flatten();
-        let reported = self.reported_chapter_issues.value().into_iter().flatten();
-        let ids: Vec<i64> = automatic
-            .map(|issue| issue.chapter_id)
-            .chain(reported.map(|issue| issue.chapter_id))
-            .collect();
+        let ids = self.chapters_with_issues();
         ids.into_iter()
             .filter(|id| self.issue_chapters.entry(*id).or_default().start(false))
+            .collect()
+    }
+
+    fn chapters_with_issues(&self) -> Vec<i64> {
+        let automatic = self.automatic_chapter_issues.value().into_iter().flatten();
+        let reported = self.reported_chapter_issues.value().into_iter().flatten();
+        automatic
+            .map(|issue| issue.chapter_id)
+            .chain(reported.map(|issue| issue.chapter_id))
             .collect()
     }
 
@@ -664,13 +667,54 @@ impl Caches {
                 Finish::Done
             }
             Err(error) => {
+                let key = error.key();
                 for id in asked {
-                    self.issue_chapters.remove(id);
+                    if let Some(load) = self.issue_chapters.get_mut(id) {
+                        load.fail(&key);
+                    }
                 }
                 Finish::Failed(error)
             }
         }
     }
+
+    /// The lists of issues and problems the features turn on, together, and the chapters they are about: these only
+    /// tell when they could not be had, the issues are shown without them.
+    fn issues_stage(&self) -> Stage<()> {
+        let features = match self.features.stage() {
+            Stage::Ready(features) => features,
+            Stage::Failed(key) => return Stage::Failed(key),
+            Stage::Loading => return Stage::Loading,
+        };
+        let on = |feature| features.get(&feature) == Some(&true);
+        let mut stage = Stage::Ready(());
+        if on(FeatureType::AutomaticIssues) {
+            let lists = (self.automatic_chapter_issues.stage()).and(self.automatic_serie_issues.stage());
+            stage = stage.and(lists).map(|_| ());
+        }
+        if on(FeatureType::ReportedIssues) {
+            let lists = (self.reported_chapter_issues.stage()).and(self.reported_serie_issues.stage());
+            let problems = self.chapter_problems.stage().and(self.serie_problems.stage());
+            stage = stage.and(lists.and(problems)).map(|_| ());
+        }
+        let failed = self.chapters_with_issues().iter().find_map(|id| {
+            let stage = self.issue_chapters.get(id)?.stage().map(|_| ());
+            matches!(stage, Stage::Failed(_)).then_some(stage)
+        });
+        stage.and(failed.unwrap_or(Stage::Ready(()))).map(|_| ())
+    }
+}
+
+/// As the chapters of a serie are cached.
+fn by_number(mut chapters: Vec<ChapterDto>) -> Rc<[ChapterDto]> {
+    chapters.sort_by_key(|chapter| chapter.number);
+    chapters.into()
+}
+
+/// As the volumes of a serie are cached.
+fn by_start(mut volumes: Vec<VolumeDto>) -> Rc<[VolumeDto]> {
+    volumes.sort_by_key(|volume| volume.start_index);
+    volumes.into()
 }
 
 type Subscriber = Box<dyn Fn(&Rc<App>, &Change) -> bool>;
@@ -841,7 +885,12 @@ impl Store {
 
     /// Tells the store the server took this rank (or none) for the serie.
     pub fn rank_given(&self, app: &Rc<App>, serie_id: i64, rank: Option<i64>) {
-        let changed = self.caches.borrow_mut().give_rank(serie_id, rank).is_some();
+        let changed = {
+            let mut caches = self.caches.borrow_mut();
+            let before = caches.my_ranks.value().map(|given| given.get(&serie_id).copied());
+            caches.set_rank(serie_id, rank);
+            before.is_some_and(|before| before != rank)
+        };
         if changed {
             self.dispatch(app, &[Change::MyRanks]);
         }
@@ -1073,6 +1122,11 @@ impl Store {
         self.caches.borrow().serie_problems.value().cloned()
     }
 
+    /// Where the issues and problems the features turn on stand, all together.
+    pub fn issues_stage(&self) -> Stage<()> {
+        self.caches.borrow().issues_stage()
+    }
+
     /// The issues of the loaded lists.
     pub fn issue_count(&self) -> usize {
         let caches = self.caches.borrow();
@@ -1122,6 +1176,8 @@ impl Store {
             );
             self.ensure_problems(app);
         }
+        // Those that could not be had are asked again.
+        self.fetch_issue_chapters(app);
     }
 
     /// Loads the problems a chapter or a serie can be reported for, when the user may read them and the feature is
@@ -1196,7 +1252,11 @@ impl Store {
     /// The visible series, once loaded.
     pub fn series(&self) -> Option<Vec<Rc<SerieDto>>> {
         let caches = self.caches.borrow();
-        caches.series.value().map(|series| series.values().cloned().collect())
+        caches.series.values()
+    }
+
+    pub fn series_stage(&self) -> Stage<Vec<Rc<SerieDto>>> {
+        self.caches.borrow().series.list()
     }
 
     pub fn serie(&self, id: i64) -> Option<Rc<SerieDto>> {
@@ -1208,8 +1268,14 @@ impl Store {
         self.caches.borrow().chapters.get(&serie_id)?.value().cloned()
     }
 
+    pub fn chapters_stage(&self, serie_id: i64) -> Stage<Rc<[ChapterDto]>> {
+        let caches = self.caches.borrow();
+        let load = caches.chapters.get(&serie_id);
+        load.map_or(Stage::Loading, |load| load.stage().map(Rc::clone))
+    }
+
     pub fn read(&self, chapter_id: i64) -> Option<ReadDto> {
-        self.caches.borrow().reads.get(&chapter_id).cloned()
+        self.caches.borrow().reads.get(&chapter_id).cloned().flatten()
     }
 
     /// Whether `read` can be trusted for the chapters of a serie: its reads arrived, failed to, or may not be seen.
@@ -1226,10 +1292,6 @@ impl Store {
     /// The volumes of a serie by first chapter, once loaded.
     pub fn volumes(&self, serie_id: i64) -> Option<Rc<[VolumeDto]>> {
         self.caches.borrow().volumes.get(&serie_id)?.value().cloned()
-    }
-
-    pub fn features_loaded(&self) -> bool {
-        self.caches.borrow().features.value().is_some()
     }
 
     /// Off until the features are loaded.
@@ -1261,13 +1323,7 @@ impl Store {
             app,
             move |c| c.volumes.entry(serie_id).or_default().start(false),
             move |api| async move { api.serie_volumes(serie_id).await },
-            move |c, result| {
-                let sorted = |mut volumes: Vec<VolumeDto>| {
-                    volumes.sort_by_key(|volume| volume.start_index);
-                    Rc::from(volumes)
-                };
-                c.volumes.entry(serie_id).or_default().finish(result.map(sorted))
-            },
+            move |c, result| c.volumes.entry(serie_id).or_default().finish(result.map(by_start)),
             move |app, failure| {
                 let change = match failure {
                     None => Change::Volumes(serie_id),
@@ -1360,14 +1416,7 @@ impl Store {
                 let ids = api.serie_chapter_ids(serie_id).await?;
                 api.chapters(&ids).await
             },
-            move |c, result| {
-                // Forgotten meanwhile: its chapters must not be indexed.
-                if !c.chapters.get(&serie_id).is_some_and(Load::is_loading) {
-                    return Finish::Dropped;
-                }
-                let result = result.map(|chapters| c.index_chapters(serie_id, chapters));
-                c.chapters.entry(serie_id).or_default().finish(result)
-            },
+            move |c, result| c.finish_chapters(serie_id, result),
             move |app, failure| {
                 let change = match failure {
                     None => Change::Chapters(serie_id),
@@ -1536,7 +1585,8 @@ pub fn refresh_later<P: 'static, T>(
     });
 }
 
-/// Fetches entries the server only gives one by one, a few at a time; the order is not kept.
+/// Fetches entries the server only gives one by one, a few at a time; the order is not kept. One deleted since its id
+/// was listed is left out.
 async fn fetch_each<T, F>(ids: Vec<i64>, fetch: impl Fn(i64) -> F) -> Result<Vec<T>, ApiError>
 where
     T: Send + 'static,
@@ -1554,7 +1604,11 @@ where
     }
     let mut items = Vec::with_capacity(tasks.len());
     while let Some(item) = tasks.join_next().await {
-        items.push(item.expect("fetch task panicked")?);
+        match item.expect("fetch task panicked") {
+            Ok(item) => items.push(item),
+            Err(error) if error.status() == Some(StatusCode::NOT_FOUND) => {}
+            Err(error) => return Err(error),
+        }
     }
     Ok(items)
 }
@@ -1623,8 +1677,8 @@ mod tests {
             series: Load::loaded([serie(1, "A"), serie(2, "B")].map(|s| (s.id, s.into())).into()),
             ..Caches::default()
         };
-        let chapters = caches.index_chapters(1, vec![chapter(12, 1, 2), chapter(11, 1, 1)]);
-        caches.chapters.insert(1, Load::loaded(chapters));
+        caches.chapters.entry(1).or_default().start(false);
+        caches.finish_chapters(1, Ok(vec![chapter(12, 1, 2), chapter(11, 1, 1)]));
         caches
     }
 
@@ -1711,9 +1765,9 @@ mod tests {
             changes(&mut caches, Notification::ReadCreated(read)),
             [Change::Read(11)]
         );
-        assert_eq!(caches.reads[&11].page, 3);
+        assert_eq!(caches.reads[&11].as_ref().unwrap().page, 3);
         assert_eq!(changes(&mut caches, Notification::ReadDeleted(11)), [Change::Read(11)]);
-        assert!(caches.reads.is_empty());
+        assert!(caches.reads[&11].is_none());
     }
 
     #[test]
@@ -2028,7 +2082,7 @@ mod tests {
         let mut caches = loaded();
         caches.reads.insert(
             11,
-            serde_json::from_value(serde_json::json!({
+            serde_json::from_value::<Option<ReadDto>>(serde_json::json!({
                 "chapterId": 11, "page": 1, "date": "2026-12-09T10:20:30Z", "userId": 1
             }))
             .unwrap(),
@@ -2261,15 +2315,120 @@ mod tests {
     }
 
     #[test]
-    fn a_rank_given_before_the_load_ends_loads_again() {
+    fn a_rank_given_before_the_load_ends_is_kept() {
         let mut caches = Caches::default();
         assert!(caches.my_ranks.start(false));
-        assert_eq!(caches.give_rank(1, Some(10)), None);
-        assert!(matches!(caches.my_ranks.finish(Ok(HashMap::new())), Finish::Again));
-        assert!(matches!(
-            caches.my_ranks.finish(Ok(HashMap::from([(1, 10)]))),
-            Finish::Done
-        ));
+        caches.set_rank(1, Some(10));
+        assert_eq!(
+            caches.give_rank(2, Some(10)),
+            None,
+            "not sent before the ranks are known"
+        );
+        assert!(matches!(caches.my_ranks.finish(Ok(HashMap::new())), Finish::Done));
+        assert_eq!(caches.my_ranks.value(), Some(&HashMap::from([(1, 10)])));
+    }
+
+    /// The server answers a load with what it read before the changes, which the events told meanwhile.
+    #[test]
+    fn events_during_a_first_load_are_not_lost() {
+        let tag = |id: i64, name: &str| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "colorArgb": 0, "ageRatingId": null, "serieIds": []
+            }))
+            .unwrap()
+        };
+        let volume = |id: i64, start: u32| VolumeDto {
+            id,
+            serie_id: 1,
+            start_index: start,
+            end_index: start,
+            title: String::new(),
+        };
+        let mut caches = Caches::default();
+        caches.series.start(false);
+        caches.tags.start(false);
+        caches.chapters.entry(1).or_default().start(false);
+        caches.volumes.entry(1).or_default().start(false);
+        for event in [
+            Notification::SerieUpdated(Box::new(serie(1, "Renamed"))),
+            Notification::SerieDeleted(2),
+            Notification::TagCreated(tag(3, "New")),
+            Notification::TagDeleted(4),
+            Notification::ChapterAdded(chapter(13, 1, 3)),
+            Notification::ChapterRemoved(11),
+            Notification::VolumeCreated(volume(6, 1)),
+            Notification::VolumeDeleted(5),
+        ] {
+            caches.apply(event);
+        }
+
+        let series = [serie(1, "A"), serie(2, "B")].map(|s| (s.id, s.into())).into();
+        caches.series.finish(Ok(series));
+        caches.tags.finish(Ok([(4, std::rc::Rc::new(tag(4, "Old")))].into()));
+        caches.finish_chapters(1, Ok(vec![chapter(11, 1, 1), chapter(12, 1, 2)]));
+        let volumes = caches.volumes.get_mut(&1).unwrap();
+        volumes.finish(Ok(vec![volume(5, 9)].into()));
+
+        let series = caches.series.value().unwrap();
+        assert_eq!((series.len(), series[&1].title.as_str()), (1, "Renamed"));
+        assert_eq!(caches.tags.values().unwrap()[0].name, "New");
+        assert_eq!(caches.tags.values().unwrap().len(), 1);
+        assert_eq!(numbers(&caches, 1), [12, 13]);
+        assert_eq!(caches.chapter_series, HashMap::from([(12, 1), (13, 1)]));
+        let volumes = caches.volumes[&1].value().unwrap();
+        assert_eq!(volumes.iter().map(|v| v.id).collect::<Vec<_>>(), [6]);
+    }
+
+    #[test]
+    fn a_read_deleted_during_the_load_stays_deleted() {
+        let read: ReadDto = serde_json::from_value(serde_json::json!({
+            "chapterId": 11, "page": 3, "date": "2026-12-09T10:20:30Z", "userId": 1
+        }))
+        .unwrap();
+        let mut caches = Caches::default();
+        changes(&mut caches, Notification::ReadDeleted(11));
+        caches.merge_reads(vec![read.clone()]);
+        assert!(caches.reads[&11].is_none());
+        changes(&mut caches, Notification::ReadCreated(read));
+        assert!(caches.reads[&11].is_some());
+    }
+
+    #[test]
+    fn the_issues_are_as_far_as_the_lists_turned_on() {
+        use manax_library::dto::feature::FeatureType;
+        let mut caches = Caches::default();
+        assert_eq!(caches.issues_stage(), Stage::Loading);
+        caches.features = Load::loaded(HashMap::from([(FeatureType::AutomaticIssues, true)]));
+        caches.automatic_chapter_issues = Load::loaded(Vec::new());
+        assert_eq!(caches.issues_stage(), Stage::Loading);
+
+        caches.automatic_serie_issues.start(false);
+        caches.automatic_serie_issues.finish(Err(ApiError::Timeout));
+        assert_eq!(caches.issues_stage(), Stage::Failed("Timeout".to_owned()));
+        caches.automatic_serie_issues.start(false);
+        caches.automatic_serie_issues.finish(Ok(Vec::new()));
+        assert_eq!(caches.issues_stage(), Stage::Ready(()), "the error goes with it");
+    }
+
+    #[test]
+    fn chapters_of_issues_that_could_not_be_had_are_asked_again() {
+        use manax_library::dto::feature::FeatureType;
+        let issue = serde_json::from_value(serde_json::json!({
+            "createdAt": "2026-12-09T10:20:30Z", "chapterId": 5, "problem": 0
+        }))
+        .unwrap();
+        let mut caches = Caches {
+            features: Load::loaded(HashMap::from([(FeatureType::AutomaticIssues, true)])),
+            automatic_chapter_issues: Load::loaded(vec![issue]),
+            automatic_serie_issues: Load::loaded(Vec::new()),
+            ..Caches::default()
+        };
+        assert_eq!(caches.start_issue_chapters(), [5]);
+        caches.finish_issue_chapters(&[5], Err(ApiError::Timeout));
+        assert_eq!(caches.issues_stage(), Stage::Failed("Timeout".to_owned()));
+        assert_eq!(caches.start_issue_chapters(), [5]);
+        caches.finish_issue_chapters(&[5], Ok(vec![chapter(5, 1, 1)]));
+        assert_eq!(caches.issues_stage(), Stage::Ready(()));
     }
 
     #[test]

@@ -25,7 +25,7 @@ use crate::browse::full_name;
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
-use crate::store::{Change, Store};
+use crate::store::{Change, Stage, Store};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
 use crate::{
@@ -58,8 +58,6 @@ struct SerieState {
     scroll: f32,
     /// Kept for the reader when the serie is not in the store.
     title: String,
-    /// The key of the error when the chapters could not be loaded.
-    error: Option<String>,
     rows: Rc<VecModel<SeriePageRow>>,
     other_titles: Rc<VecModel<OtherTitle>>,
     tags: Rc<VecModel<TagChip>>,
@@ -253,7 +251,6 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriePage>) {
 
 /// Asks the store for what the page shows; it does nothing for what it already has.
 fn load(app: &Rc<App>, page: &Rc<SeriePage>) {
-    page.state.borrow_mut().error = None;
     let store = app.store();
     store.ensure_series(app);
     store.ensure_catalogs(app);
@@ -464,7 +461,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| to_ui(volumes.len())));
     set_continue(store, &data, page.serie_id, chapters.as_deref());
 
-    let rows = page_rows(store, page.serie_id, &state, removed, chapters.as_deref());
+    let rows = page_rows(store, page.serie_id, &state, removed);
     patch(&state.rows, rows, |row| (row.kind, row.id));
     drop(state);
 
@@ -534,13 +531,7 @@ fn set_continue(store: &Store, data: &SerieData, serie_id: i64, chapters: Option
 }
 
 /// The rows of the list: the hero and the tabs, then what the tab shows.
-fn page_rows(
-    store: &Store,
-    serie_id: i64,
-    state: &SerieState,
-    removed: bool,
-    chapters: Option<&[ChapterDto]>,
-) -> Vec<SeriePageRow> {
+fn page_rows(store: &Store, serie_id: i64, state: &SerieState, removed: bool) -> Vec<SeriePageRow> {
     let status = |key: &str| SeriePageRow {
         title: key.into(),
         ..row(SerieRowKind::Status, 0)
@@ -553,13 +544,12 @@ fn page_rows(
         PERSONS => rows.push(row(SerieRowKind::Persons, 0)),
         RELATIONS => rows.push(row(SerieRowKind::Relations, 0)),
         SIMILAR => rows.push(row(SerieRowKind::Similar, 0)),
-        _ => match chapters {
-            Some([]) => rows.push(status("NoChapters")),
-            Some(chapters) => {
+        _ => match store.chapters_stage(serie_id) {
+            Stage::Ready(chapters) if !chapters.is_empty() => {
                 let volumes = store.volumes(serie_id).unwrap_or_default();
-                rows.extend(chapter_rows(chapters, &volumes, |id| store.read(id)));
+                rows.extend(chapter_rows(&chapters, &volumes, |id| store.read(id)));
             }
-            None => rows.push(status(state.error.as_deref().unwrap_or("Loading"))),
+            stage => rows.push(status(&stage.status(|_| "NoChapters"))),
         },
     }
     rows
@@ -635,9 +625,6 @@ impl View for SeriePage {
             Change::Poster(_) if forgotten => render(app, page),
             Change::Permissions | Change::Features if !app.store().feature(FeatureType::Banners) => {
                 page.state.borrow_mut().pictures.forget(Picture::Banner(page.serie_id));
-            }
-            Change::ChaptersFailed(id, key) if *id == page.serie_id => {
-                page.state.borrow_mut().error = Some(key.clone());
             }
             // A chapter added to a serie not loaded yet.
             Change::Chapters(id) if *id == page.serie_id && page.shown() => {
