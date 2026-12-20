@@ -115,6 +115,16 @@ impl<T> Load<T> {
         self.start(self.value.is_some() || self.is_loading())
     }
 
+    /// The server's value changed: a load in flight may predate that, so it is followed by another. Returns whether there
+    /// was one; without it, nothing is asked yet.
+    pub fn overtake(&mut self) -> bool {
+        let loading = self.is_loading();
+        if loading {
+            self.start(true);
+        }
+        loading
+    }
+
     /// Takes what was fetched. A failure keeps the value there was.
     pub fn finish(&mut self, result: Result<T, ApiError>) -> Finish {
         if !self.is_loading() {
@@ -171,6 +181,19 @@ mod tests {
     use manax_library::api::ApiError;
 
     use super::{Finish, Load, Stage};
+
+    #[test]
+    fn a_change_is_followed_by_another_load_only_during_one() {
+        let mut load = Load::loaded(1);
+        assert!(!load.overtake(), "left to a delayed refresh");
+        assert!(!load.is_loading());
+
+        assert!(load.refresh());
+        assert!(load.overtake());
+        assert!(matches!(load.finish(Ok(2)), Finish::Again));
+        assert!(matches!(load.finish(Ok(3)), Finish::Done));
+        assert_eq!(load.value(), Some(&3));
+    }
 
     #[test]
     fn asking_twice_loads_once() {

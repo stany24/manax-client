@@ -2,7 +2,7 @@
 //! deleted) and the import from one of them ([the importer](crate::source_import)). The state lives in `App`, so an
 //! import keeps running when the tab or the page is left; the window's `SourcesData` global keeps what is shown.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use crate::app::{App, bind};
 use crate::import_run::{ImportRun, Update};
 use crate::source_engine::Engine;
 use crate::source_import::{Answer, Event, Failure, Fields, Matching, Outcome, Overwrite, Plan, Question, SourceJob};
-use crate::store::Change;
+use crate::store::{self, Change, Load};
 use crate::ui_int::to_ui;
 use crate::{
     AppWindow, SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow, SourcesData,
@@ -38,20 +38,29 @@ pub struct Sources {
 
 #[derive(Default)]
 struct State {
-    plugins: Vec<SourcePluginDto>,
-    /// Only the last load started is shown.
-    loads: u64,
+    /// By name.
+    plugins: Load<Vec<SourcePluginDto>>,
     /// A plugin read from a file, and the one it replaces.
     pending: Option<(SourceDefinition, Option<i64>)>,
     confirm_delete: Option<i64>,
     /// The ids behind the names of the combo boxes.
     library_ids: Vec<i64>,
-    categories: Vec<UserCategoryDto>,
+    categories: Load<Vec<UserCategoryDto>>,
     picked: HashSet<i64>,
     plugin_rows: Rc<VecModel<SourcePluginRow>>,
     serie_rows: Rc<VecModel<SourceSerieRow>>,
     candidate_rows: Rc<VecModel<SourceCandidateRow>>,
     result_rows: Rc<VecModel<SourceResultRow>>,
+}
+
+impl State {
+    fn plugins(&self) -> &[SourcePluginDto] {
+        self.plugins.value().map_or(&[], Vec::as_slice)
+    }
+
+    fn categories(&self) -> &[UserCategoryDto] {
+        self.categories.value().map_or(&[], Vec::as_slice)
+    }
 }
 
 fn int(value: usize) -> i32 {
@@ -192,63 +201,47 @@ pub fn reset(app: &Rc<App>) {
 }
 
 fn load_plugins(app: &Rc<App>) {
-    let Some(session) = app.session() else { return };
-    let started = {
-        let mut state = app.sources.state.borrow_mut();
-        state.loads += 1;
-        state.loads
-    };
-    if app.sources.state.borrow().plugins.is_empty() {
-        app.window()
-            .global::<SourcesData>()
-            .set_plugins_status("Loading".into());
-    }
-    let app = app.clone();
-    App::spawn(async move {
-        let Some(result) = session.ask(|api| async move { api.source_plugins().await }).await else {
-            return;
-        };
-        let result = result.map_err(|error| session.failed(&error));
-        let window = app.window();
-        let data = window.global::<SourcesData>();
-        {
-            let mut state = app.sources.state.borrow_mut();
-            if state.loads != started {
-                return;
-            }
-            match result {
-                Ok(mut plugins) => {
-                    plugins
-                        .sort_by(|a, b| collate::compare(&a.definition.name, &b.definition.name).then(a.id.cmp(&b.id)));
-                    state.plugins = plugins;
-                    data.set_plugins_status(if state.plugins.is_empty() {
-                        "NoSourcePlugins".into()
-                    } else {
-                        SharedString::default()
-                    });
-                }
-                Err(key) => data.set_plugins_status(key.into()),
-            }
-        }
-        show_plugins(&app);
-    });
+    store::load_own(
+        app,
+        app,
+        |app| RefMut::map(app.sources.state.borrow_mut(), |state| &mut state.plugins),
+        Load::refresh,
+        |api| async move {
+            let mut plugins = api.source_plugins().await?;
+            plugins.sort_by(|a, b| collate::compare(&a.definition.name, &b.definition.name).then(a.id.cmp(&b.id)));
+            Ok(plugins)
+        },
+        |app, _| {
+            show_plugins_status(app);
+            show_plugins(app);
+        },
+    );
+    show_plugins_status(app);
 }
 
+fn show_plugins_status(app: &App) {
+    let state = app.sources.state.borrow();
+    let status = state
+        .plugins
+        .stage()
+        .status(|plugins| if plugins.is_empty() { "NoSourcePlugins" } else { "" });
+    app.window().global::<SourcesData>().set_plugins_status(status.into());
+}
+
+/// Without the permission, or when they cannot be loaded, no category is offered.
 fn load_categories(app: &Rc<App>) {
     if !app.store().feature(FeatureType::UserCategories) {
-        app.sources.state.borrow_mut().categories = Vec::new();
+        app.sources.state.borrow_mut().categories = Load::default();
         return;
     }
-    let Some(session) = app.session() else { return };
-    let app = app.clone();
-    App::spawn(async move {
-        // Without the permission, no category is offered.
-        let Some(result) = session.ask(|api| async move { api.my_categories().await }).await else {
-            return;
-        };
-        app.sources.state.borrow_mut().categories = result.unwrap_or_default();
-        show_options(&app);
-    });
+    store::load_own(
+        app,
+        app,
+        |app| RefMut::map(app.sources.state.borrow_mut(), |state| &mut state.categories),
+        Load::refresh,
+        |api| async move { api.my_categories().await },
+        |app, _| show_options(app),
+    );
 }
 
 fn show_plugins(app: &Rc<App>) {
@@ -256,7 +249,7 @@ fn show_plugins(app: &Rc<App>) {
     let data = window.global::<SourcesData>();
     let state = app.sources.state.borrow();
     let rows: Vec<SourcePluginRow> = state
-        .plugins
+        .plugins()
         .iter()
         .map(|plugin| SourcePluginRow {
             id: to_ui(plugin.id),
@@ -269,7 +262,7 @@ fn show_plugins(app: &Rc<App>) {
         .collect();
     state.plugin_rows.set_vec(rows);
     let names: Vec<SharedString> = state
-        .plugins
+        .plugins()
         .iter()
         .map(|plugin| plugin.definition.name.as_str().into())
         .collect();
@@ -301,7 +294,7 @@ fn selected_plugin(app: &Rc<App>, data: &SourcesData) -> Option<SourcePluginDto>
     let state = app.sources.state.borrow();
     usize::try_from(data.get_plugin_index())
         .ok()
-        .and_then(|index| state.plugins.get(index).cloned())
+        .and_then(|index| state.plugins().get(index).cloned())
 }
 
 /// The fields the plugin picked can import.
@@ -352,7 +345,7 @@ fn show_options(app: &Rc<App>) {
     let mut state = app.sources.state.borrow_mut();
     state.library_ids = libraries.iter().map(|library| library.id).collect();
     let names: Vec<SharedString> = state
-        .categories
+        .categories()
         .iter()
         .map(|category| category.name.as_str().into())
         .collect();
@@ -421,7 +414,7 @@ fn import_file(app: &Rc<App>) {
                     .sources
                     .state
                     .borrow()
-                    .plugins
+                    .plugins()
                     .iter()
                     .find(|plugin| plugin.definition.key == definition.key)
                     .map(|plugin| plugin.id);
@@ -519,7 +512,7 @@ fn chosen_series(app: &Rc<App>, data: &SourcesData) -> Vec<i64> {
             series.retain(|serie| library.is_some() && serie.library_id == library.copied());
         }
         2 => {
-            let category = index(data.get_category_index()).and_then(|index| state.categories.get(index));
+            let category = index(data.get_category_index()).and_then(|index| state.categories().get(index));
             series.retain(|serie| category.is_some_and(|category| category.serie_ids.contains(&serie.id)));
         }
         3 => series.retain(|serie| state.picked.contains(&serie.id)),

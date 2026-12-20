@@ -16,7 +16,7 @@ use crate::filter::{Choice, Filter, SortMode};
 use crate::models::patch;
 use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
-use crate::store::{Change, Domain};
+use crate::store::{Change, Domain, Load};
 use crate::ui_int::{to_ui, ui_index};
 use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, categories, collate};
 
@@ -35,17 +35,19 @@ pub struct BrowsePage {
 
 enum Kind {
     Home(Rc<Recent>),
-    Categories(RefCell<Categories>),
+    Categories(Rc<Categories>),
 }
 
 /// The categories of the user. The server pushes no event for them: they are loaded when the page opens and after
 /// each change of its own ([`categories::reload`]).
 #[derive(Default)]
-pub struct Categories {
-    /// `None` until loaded.
-    pub list: Option<Vec<UserCategoryDto>>,
-    /// The key of the error when they could not be loaded.
-    pub error: Option<String>,
+pub struct Categories(pub RefCell<Load<Vec<UserCategoryDto>>>);
+
+impl Categories {
+    /// As last loaded; none until then.
+    pub fn list(&self) -> Vec<UserCategoryDto> {
+        self.0.borrow().value().cloned().unwrap_or_default()
+    }
 }
 
 #[derive(Default)]
@@ -82,7 +84,7 @@ impl BrowsePage {
 
     /// The categories page. Follows the store as long as it lives.
     pub fn categories(app: &Rc<App>) -> Rc<Self> {
-        Self::make(app, Kind::Categories(RefCell::default()), RECENT, None)
+        Self::make(app, Kind::Categories(Rc::default()), RECENT, None)
     }
 
     fn make(app: &Rc<App>, kind: Kind, selected: i64, tag: Option<i64>) -> Rc<Self> {
@@ -106,10 +108,10 @@ impl BrowsePage {
     }
 
     /// The categories of the categories page; `None` on the home page.
-    pub fn with_categories<R>(&self, work: impl FnOnce(&mut Categories) -> R) -> Option<R> {
+    pub fn user_categories(&self) -> Option<Rc<Categories>> {
         match &self.kind {
             Kind::Home(_) => None,
-            Kind::Categories(categories) => Some(work(&mut categories.borrow_mut())),
+            Kind::Categories(categories) => Some(categories.clone()),
         }
     }
 
@@ -306,15 +308,12 @@ fn hide_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
 
 /// The series of this category, as last loaded.
 fn category_source(page: &BrowsePage, id: i64) -> Source {
-    let ids = page.with_categories(|categories| {
-        categories
-            .list
-            .iter()
-            .flatten()
-            .find(|category| category.id == id)
-            .map(|category| category.serie_ids.iter().copied().collect())
+    let ids = page.user_categories().and_then(|categories| {
+        let categories = categories.0.borrow();
+        let category = categories.value()?.iter().find(|category| category.id == id)?;
+        Some(category.serie_ids.iter().copied().collect())
     });
-    Source::Category(ids.flatten().unwrap_or_default())
+    Source::Category(ids.unwrap_or_default())
 }
 
 /// One tab per library, by name, or per category, in the user's order. The tab of a library that is gone gives way
@@ -332,8 +331,8 @@ pub fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
                 .collect()
         }
         Kind::Categories(categories) => {
-            let categories = categories.borrow();
-            let Some(list) = &categories.list else { return };
+            let categories = categories.0.borrow();
+            let Some(list) = categories.value() else { return };
             list.iter()
                 .map(|category| (category.id, category.name.clone()))
                 .collect()
