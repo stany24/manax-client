@@ -35,9 +35,6 @@ const MAX_DOWNLOAD_ATTEMPTS: u32 = 4;
 const MAX_SERIES_PER_REQUEST: usize = 1000;
 const MAX_CHAPTERS_PER_REQUEST: usize = 1000;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
-const CHAPTER_POLL_INTERVAL: Duration = Duration::from_secs(5);
-/// How long the server may go without creating a chapter before the migration stops waiting for the ones it expects.
-const CHAPTER_WAIT_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
@@ -50,7 +47,6 @@ pub enum Step {
     Series,
     FetchingChapters,
     Chapters,
-    WaitingChapters,
     Reads,
 }
 
@@ -67,7 +63,6 @@ impl Step {
             Step::Series => "Series",
             Step::FetchingChapters => "FetchingChapters",
             Step::Chapters => "Chapters",
-            Step::WaitingChapters => "WaitingChapters",
             Step::Reads => "Reads",
         }
     }
@@ -86,13 +81,7 @@ impl Step {
             if persons {
                 steps.extend([Step::PersonRoles, Step::Persons]);
             }
-            steps.extend([
-                Step::Tags,
-                Step::Series,
-                Step::Chapters,
-                Step::WaitingChapters,
-                Step::Reads,
-            ]);
+            steps.extend([Step::Tags, Step::Series, Step::Chapters, Step::Reads]);
         }
         steps
     }
@@ -297,7 +286,6 @@ impl Migrator {
 
         let serie_map = self.create_series(&series, &books, &roles).await?;
         let reads = self.upload_chapters(&series, &books, &serie_map).await?;
-        self.wait_for_chapters(&reads).await?;
         self.migrate_reads(&reads).await
     }
 
@@ -745,57 +733,6 @@ impl Migrator {
         Ok(failed)
     }
 
-    /// An upload is only accepted: the server creates the chapter once it has converted it. Waits for the chapters
-    /// read in Komga for as long as the server keeps creating chapters; one that never comes failed to convert.
-    async fn wait_for_chapters(&self, series: &[SerieReads]) -> Outcome<()> {
-        self.report(Step::WaitingChapters, 0, series.len());
-        let mut waiting: Vec<&SerieReads> = series.iter().collect();
-        let mut chapter_count = None;
-        let mut since_progress = Instant::now();
-        while !waiting.is_empty() {
-            self.check()?;
-            if let Ok(ids) = self.api.chapter_ids().await
-                && chapter_count != Some(ids.len())
-            {
-                chapter_count = Some(ids.len());
-                since_progress = Instant::now();
-                waiting = self.still_waiting(waiting).await?;
-                self.report(Step::WaitingChapters, series.len() - waiting.len(), series.len());
-            }
-            if waiting.is_empty() {
-                break;
-            }
-            if since_progress.elapsed() > CHAPTER_WAIT_TIMEOUT {
-                tracing::warn!(
-                    "stopped waiting for the chapters read in Komga of {} series, the server created none for too long",
-                    waiting.len()
-                );
-                break;
-            }
-            tokio::time::sleep(CHAPTER_POLL_INTERVAL).await;
-        }
-        self.complete(Step::WaitingChapters, series.len());
-        Ok(())
-    }
-
-    async fn still_waiting<'a>(&self, series: Vec<&'a SerieReads>) -> Outcome<Vec<&'a SerieReads>> {
-        let mut waiting = Vec::new();
-        for serie in series {
-            self.check()?;
-            let numbers: HashSet<u32> = self
-                .api
-                .serie_chapter_numbers(serie.serie_id)
-                .await
-                .map_err(|error| api_fail("ChaptersLoadFailed", &serie.serie_title, &error))?
-                .into_iter()
-                .collect();
-            if !serie.progress.keys().all(|number| numbers.contains(number)) {
-                waiting.push(serie);
-            }
-        }
-        Ok(waiting)
-    }
-
     async fn migrate_reads(&self, series: &[SerieReads]) -> Outcome<()> {
         let total: usize = series.iter().map(|serie| serie.progress.len()).sum();
         self.report(Step::Reads, 0, total);
@@ -947,7 +884,7 @@ async fn upload_poster(api: &ManaxApi, komga: &Komga, id: i64, work: &SerieWork)
     }
 }
 
-/// Downloads a chapter from Komga and sends it: sent once the server has it or queued it.
+/// Downloads a chapter from Komga and sends it: sent once the server has it.
 async fn migrate_chapter(
     api: &ManaxApi,
     komga: &Komga,
@@ -976,15 +913,8 @@ async fn migrate_chapter(
     };
     match result {
         Ok(()) => upload_limit::Outcome::Sent(size),
-        // Queued already, by an earlier attempt the server answered too late: waited for like the others.
-        Err(error)
-            if matches!(
-                error.code(),
-                Some(ErrorCode::ChapterAlreadyExists | ErrorCode::ChapterUploadAlreadyQueued)
-            ) =>
-        {
-            upload_limit::Outcome::Sent(size)
-        }
+        // Created by an earlier attempt whose answer was lost.
+        Err(error) if error.code() == Some(ErrorCode::ChapterAlreadyExists) => upload_limit::Outcome::Sent(size),
         Err(error) => {
             tracing::warn!(
                 "failed to upload chapter {number} of {}: {error}",
@@ -1140,9 +1070,9 @@ mod tests {
         assert_eq!(all.first(), Some(&Step::Libraries));
         assert_eq!(all[1], Step::Users);
         assert_eq!(all.last(), Some(&Step::Reads));
-        assert_eq!(Step::all(true, false, true).len(), 10);
+        assert_eq!(Step::all(true, false, true).len(), 9);
         let without_persons = Step::all(true, false, false);
-        assert_eq!(without_persons.len(), 8);
+        assert_eq!(without_persons.len(), 7);
         assert!(!without_persons.contains(&Step::Persons) && !without_persons.contains(&Step::PersonRoles));
     }
 

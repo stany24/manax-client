@@ -1687,9 +1687,6 @@ msgstr "Encore {} h environ"
 msgid "About {} h {} min left"
 msgstr "Encore {} h {} min environ"
 
-msgid "Waiting for the server to process the read chapters"
-msgstr "Attente du traitement des chapitres lus par le serveur"
-
 msgid "Migrating the reading progress"
 msgstr "Migration de la progression de lecture"
 
