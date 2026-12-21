@@ -257,7 +257,6 @@ fn a_migration_brings_over_what_the_server_lacks() {
             (Step::Tags, 2),
             (Step::Series, 3),
             (Step::Chapters, 2),
-            (Step::WaitingChapters, 1),
             (Step::Reads, 2),
         ]
     );
@@ -457,17 +456,16 @@ fn no_more_chapters_than_asked_for_are_on_their_way() {
 }
 
 #[test]
-fn a_chapter_already_queued_counts_as_sent() {
+fn a_chapter_already_there_counts_as_sent() {
     let manax = manax(|request| {
         let upload = request.method == "POST" && request.path == "/api/chapters";
-        upload.then(|| refused(ErrorCode::ChapterUploadAlreadyQueued))
+        upload.then(|| refused(ErrorCode::ChapterAlreadyExists))
     });
     let plan = Plan {
         libraries: plan().libraries,
         concurrent_uploads: Some(0),
         ..plan()
     };
-    // Nothing read, so no wait for a chapter the stand-in never creates.
     let komga = Stub::start(|request| match request.path.as_str() {
         "/api/v2/users/me" => ok(json!({})),
         "/api/v1/series/list?unpaged=true" => ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]})),
