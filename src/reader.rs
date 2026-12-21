@@ -15,12 +15,13 @@ use std::time::{Duration, Instant};
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::{ChapterDto, PageSizeDto};
-use manax_library::dto::read::{ReadCreateDto, is_finished};
+use manax_library::dto::read::{ReadCreateDto, start_page};
+use manax_library::reading::{ReadingMode, spreads};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{App, bind};
 use crate::images::{DecodeError, Pixels, decode_to_width};
-use crate::reader_settings::{self, PageFit, ReadingMode};
+use crate::reader_settings::{self, PageFit};
 use crate::runtime::{compute, page_permits};
 use crate::session::Session;
 use crate::store::Change;
@@ -530,7 +531,7 @@ impl ReaderState {
         let start = if self.from_end {
             last
         } else {
-            start_page(read, number_of_pages).min(last)
+            (start_page(read, number_of_pages) as usize).min(last)
         };
         if self.mode.is_paged() {
             self.current = start;
@@ -690,31 +691,6 @@ enum Turn {
     NextChapter,
     PreviousChapter,
     Nothing,
-}
-
-/// The pages shown together when paired: the first alone, then two by two, a wide page always alone and the pairing
-/// starting over after it. `shifted` moves it by one, after each wide page too.
-fn spreads(sizes: &[PageSizeDto], shifted: bool) -> Vec<Range<usize>> {
-    let wide = |page: usize| sizes[page].width > sizes[page].height;
-    let mut spreads = Vec::new();
-    let mut page = 0;
-    let mut alone = !shifted;
-    while page < sizes.len() {
-        let pair = !alone && !wide(page) && page + 1 < sizes.len() && !wide(page + 1);
-        let end = page + if pair { 2 } else { 1 };
-        spreads.push(page..end);
-        alone = wide(page) && shifted;
-        page = end;
-    }
-    spreads
-}
-
-/// Where a chapter opens: an unread or finished one starts over.
-fn start_page(read: Option<u32>, number_of_pages: u32) -> usize {
-    match read {
-        Some(page) if !is_finished(page, number_of_pages) => page as usize,
-        _ => 0,
-    }
 }
 
 fn is_current(app: &App, page: &Rc<ReaderPage>) -> bool {
@@ -1454,25 +1430,6 @@ mod tests {
         };
         state.open_at(read, 6);
         state
-    }
-
-    #[test]
-    fn pages_pair_after_the_first_one() {
-        let narrow = sizes(&[500; 6]);
-        assert_eq!(spreads(&narrow, false), [0..1, 1..3, 3..5, 5..6]);
-        assert_eq!(spreads(&narrow, true), [0..2, 2..4, 4..6]);
-        assert!(spreads(&[], false).is_empty());
-    }
-
-    #[test]
-    fn a_wide_page_is_alone() {
-        // The third and sixth are wide.
-        let pages = sizes(&[500, 500, 1500, 500, 500, 1500, 500]);
-        assert_eq!(spreads(&pages, false), [0..1, 1..2, 2..3, 3..5, 5..6, 6..7]);
-        // The shift holds after a wide page too.
-        assert_eq!(spreads(&pages, true), [0..2, 2..3, 3..4, 4..5, 5..6, 6..7]);
-        // An unknown size is not wide.
-        assert_eq!(spreads(&sizes(&[500, 0, 0]), false), [0..1, 1..3]);
     }
 
     #[test]
