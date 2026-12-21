@@ -16,7 +16,7 @@ use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::read::{ChapterProgress, ReadCreateDto, ReadDto, is_finished, last_page, reading_position};
 use manax_library::dto::serie::SerieDto;
-use manax_library::dto::volume::VolumeDto;
+use manax_library::dto::volume::{VolumeDto, volume_range};
 use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
@@ -278,58 +278,55 @@ fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
 }
 
 /// The chapters by number, a header starting each run of chapters of one volume, or of none, when the serie has
-/// volumes. `volumes` are by first chapter and do not overlap.
+/// volumes (the library's `volume_range::runs`). `volumes` are by first chapter and do not overlap.
 fn chapter_rows(
     chapters: &[ChapterDto],
     volumes: &[VolumeDto],
     read: impl Fn(i64) -> Option<ReadDto>,
 ) -> Vec<SeriePageRow> {
     let mut rows = Vec::with_capacity(chapters.len() + volumes.len());
-    let mut previous = None;
-    // The header of the chapters being added.
-    let mut header: Option<usize> = None;
-    for (index, chapter) in chapters.iter().enumerate() {
+    let numbers: Vec<u32> = chapters.iter().map(|chapter| chapter.number).collect();
+    let ranges: Vec<(u32, u32)> = volumes
+        .iter()
+        .map(|volume| (volume.start_index, volume.end_index))
+        .collect();
+    for run in volume_range::runs(&numbers, &ranges) {
+        let chapters = &chapters[run.chapters];
+        let header = rows.len();
         if !volumes.is_empty() {
-            let before = volumes.partition_point(|volume| volume.start_index <= chapter.number);
-            let volume = volumes[..before]
-                .last()
-                .filter(|volume| chapter.number <= volume.end_index);
-            let id = volume.map(|volume| volume.id);
-            if index == 0 || id != previous {
-                rows.push(match volume {
-                    Some(volume) => SeriePageRow {
-                        title: volume.title.trim().into(),
-                        first: to_ui(volume.start_index),
-                        last: to_ui(volume.end_index),
-                        ..row(SerieRowKind::Volume, volume.id)
-                    },
-                    None => row(SerieRowKind::NoVolume, chapter.id),
-                });
-                header = Some(rows.len() - 1);
+            rows.push(match run.volume.map(|place| &volumes[place]) {
+                Some(volume) => SeriePageRow {
+                    title: volume.title.trim().into(),
+                    first: to_ui(volume.start_index),
+                    last: to_ui(volume.end_index),
+                    ..row(SerieRowKind::Volume, volume.id)
+                },
+                None => row(SerieRowKind::NoVolume, chapters[0].id),
+            });
+            rows[header].count = to_ui(chapters.len());
+        }
+        for chapter in chapters {
+            let read = read(chapter.id);
+            let finished = read
+                .as_ref()
+                .is_some_and(|read| is_finished(read.page, chapter.number_of_pages));
+            if !volumes.is_empty() {
+                rows[header].finished += i32::from(finished);
             }
-            previous = id;
+            rows.push(SeriePageRow {
+                number: to_ui(chapter.number),
+                title: chapter.title.as_deref().unwrap_or_default().into(),
+                pages: to_ui(chapter.number_of_pages),
+                read: match &read {
+                    None => 0,
+                    Some(_) if !finished => 1,
+                    Some(_) => 2,
+                },
+                page: read.map_or(0, |read| to_ui(read.page).saturating_add(1)),
+                date: chapter.creation.format("%Y-%m-%d").to_string().into(),
+                ..row(SerieRowKind::Chapter, chapter.id)
+            });
         }
-        let read = read(chapter.id);
-        let finished = read
-            .as_ref()
-            .is_some_and(|read| is_finished(read.page, chapter.number_of_pages));
-        if let Some(header) = header {
-            rows[header].count += 1;
-            rows[header].finished += i32::from(finished);
-        }
-        rows.push(SeriePageRow {
-            number: to_ui(chapter.number),
-            title: chapter.title.as_deref().unwrap_or_default().into(),
-            pages: to_ui(chapter.number_of_pages),
-            read: match &read {
-                None => 0,
-                Some(_) if !finished => 1,
-                Some(_) => 2,
-            },
-            page: read.map_or(0, |read| to_ui(read.page).saturating_add(1)),
-            date: chapter.creation.format("%Y-%m-%d").to_string().into(),
-            ..row(SerieRowKind::Chapter, chapter.id)
-        });
     }
     rows
 }
