@@ -222,6 +222,7 @@ struct SerieReads {
 }
 
 struct ReadMigration {
+    serie_title: String,
     serie_id: i64,
     number: u32,
     chapter_id: i64,
@@ -359,8 +360,12 @@ impl Migrator {
         for (done, mapping) in users.iter().enumerate() {
             self.check()?;
             self.report(Step::Users, done, total);
-            if let Some((id, _)) = &mapping.target {
-                tracing::info!("mapped a Komga user to {}", LogName::user(*id, ""));
+            if let Some((id, name)) = &mapping.target {
+                tracing::info!(
+                    "mapped the Komga user {} to {}",
+                    LogName::email(&mapping.user.email),
+                    LogName::user(*id, name)
+                );
                 continue;
             }
             let username = mapping.user.email.clone();
@@ -818,7 +823,7 @@ impl Migrator {
                 tracing::warn!(
                     "failed to migrate the read of chapter {} of {}: {error}",
                     read.number,
-                    LogName::serie(read.serie_id, "")
+                    LogName::serie(read.serie_id, read.serie_title)
                 );
             }
         }
@@ -867,6 +872,7 @@ impl Migrator {
                     continue;
                 }
                 reads.push(ReadMigration {
+                    serie_title: title.to_owned(),
                     serie_id: serie.serie_id,
                     number: chapter.number,
                     chapter_id: chapter.id,
@@ -879,7 +885,7 @@ impl Migrator {
             tracing::warn!(
                 "skipped the reads of {} chapters of {} missing on the server",
                 serie.progress.len() - found,
-                LogName::serie(serie.serie_id, "")
+                LogName::serie(serie.serie_id, title)
             );
         }
         Ok(reads)
@@ -982,7 +988,7 @@ async fn migrate_chapter(
         Err(error) => {
             tracing::warn!(
                 "failed to upload chapter {number} of {}: {error}",
-                LogName::serie(chapter.serie_id, "")
+                LogName::serie(chapter.serie_id, &chapter.serie_title)
             );
             let unanswered = matches!(error, ApiError::Timeout | ApiError::Unreachable);
             failure(unanswered || error.status().is_some_and(is_overload))
