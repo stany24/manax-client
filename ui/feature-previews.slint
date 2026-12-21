@@ -443,5 +443,65 @@ export component FeaturePreview inherits Rectangle {
                 lit: true;
             }
         }
+
+        // Web UI: a browser window showing a serie page.
+        if root.key == 10: Rectangle {
+            Rectangle {
+                x: 10px;
+                y: 8px;
+                width: 108px;
+                height: 64px;
+                border-radius: 5px;
+                border-width: 1px;
+                border-color: Theme.colors.field-border;
+                background: Theme.colors.surface;
+                clip: true;
+
+                Rectangle {
+                    y: 0px;
+                    height: 12px;
+                    background: Theme.colors.control;
+
+                    for dot in 3: Rectangle {
+                        x: 5px + dot * 7px;
+                        y: 4px;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.colors.muted;
+                    }
+
+                    Rectangle {
+                        x: 30px;
+                        y: 3px;
+                        width: 70px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.colors.background;
+                    }
+                }
+
+                Cover {
+                    x: 8px;
+                    y: 19px;
+                    width: 26px;
+                    height: 38px;
+                    lit: true;
+                }
+
+                Bar {
+                    x: 42px;
+                    y: 22px;
+                    width: 48px;
+                    tone: Theme.colors.secondary;
+                }
+
+                for line in 3: Bar {
+                    x: 42px;
+                    y: 33px + line * 8px;
+                    width: line == 2 ? 30px : 54px;
+                }
+            }
+        }
     }
 }
