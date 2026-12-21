@@ -2142,6 +2142,9 @@ msgstr "Plugin de source remplacé."
 msgid "Source plugins"
 msgstr "Plugins de source"
 
+msgid "Web UI"
+msgstr "Interface web"
+
 msgid "Sources"
 msgstr "Sources"
 
@@ -2210,6 +2213,9 @@ msgstr "Afficher une large image de bannière en haut des séries"
 
 msgid "Import series metadata from external sources"
 msgstr "Importer les métadonnées des séries depuis des sources externes"
+
+msgid "A web page served by the server at /web, for reading in a browser."
+msgstr "Une page web servie par le serveur à /web, pour lire dans un navigateur."
 
 msgid "The persons feature is off: the authors of the series are not migrated."
 msgstr "La fonctionnalité des personnes est désactivée : les auteurs des séries ne sont pas migrés."
