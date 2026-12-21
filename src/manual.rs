@@ -59,6 +59,7 @@ fn command_of(settings: &UploadSettings, shortcut: &Shortcut, on_image: bool) ->
         .map(|index| commands[index])
 }
 
+#[derive(Clone, PartialEq)]
 struct Image {
     path: PathBuf,
     size: (u32, u32),
@@ -87,6 +88,8 @@ pub struct ManualState {
     generation: Cell<u64>,
     /// The previews of the chapter shown and of the ones before and after it, so going to those shows them at once.
     previews: RefCell<HashMap<PreviewKey, slint::Image>>,
+    /// The images of the same chapters, by folder, as last listed.
+    listings: RefCell<HashMap<PathBuf, Vec<Image>>>,
     /// A merge is running.
     busy: Cell<bool>,
     loaded: Cell<bool>,
@@ -116,6 +119,7 @@ impl ManualState {
             hovered: Cell::new(None),
             generation: Cell::new(0),
             previews: RefCell::default(),
+            listings: RefCell::default(),
             busy: Cell::new(false),
             loaded: Cell::new(false),
         }
@@ -235,20 +239,23 @@ fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
 }
 
 /// Lists the images of the chapter shown, their previews coming as they are decoded. Files that did not change keep
-/// the preview they had. With `rescroll`, the saved scroll position is applied with the new images, not before: the
-/// old chapter would show at that position meanwhile.
+/// the preview they had. With `rescroll`, for a chapter just selected, what is known of it is shown at once, nothing
+/// if it was never listed: listing can be slow, and the images of the chapter left must not stay under its name.
 fn load_images(app: &Rc<App>, page: &Rc<UploadPage>, rescroll: bool) {
     let state = &page.manual;
     let generation = state.generation.get() + 1;
     state.generation.set(generation);
     state.hovered.set(None);
-    let Some(chapter) = state.selected.borrow().clone() else {
-        state.images.borrow_mut().clear();
-        state.rows.set_vec(Vec::new());
-        layout(app, page);
-        if rescroll {
-            apply_scroll(app, page);
-        }
+    let chapter = state.selected.borrow().clone();
+    if rescroll {
+        let known = chapter
+            .as_deref()
+            .map(|chapter| known(state, chapter))
+            .unwrap_or_default();
+        show_images(app, page, generation, known);
+        apply_scroll(app, page);
+    }
+    let Some(chapter) = chapter else {
         return;
     };
     let neighbours: Vec<PathBuf> = [false, true]
@@ -270,37 +277,55 @@ fn load_images(app: &Rc<App>, page: &Rc<UploadPage>, rescroll: bool) {
             tracing::warn!(%error, "could not list a chapter");
             Vec::new()
         });
-        // Only the previews of this chapter and its neighbours are kept.
-        state.previews.borrow_mut().retain(|(path, _), _| {
-            std::iter::once(&chapter)
-                .chain(&neighbours)
-                .any(|kept| path.parent() == Some(kept.as_path()))
-        });
-        let mut missing = Vec::new();
-        let rows: Vec<CleanupImage> = images
-            .iter()
-            .enumerate()
-            .map(|(row, image)| {
-                let source = cached(state, image);
-                if source.is_none() {
-                    missing.push((row, image.path.clone(), image.stamp));
-                }
-                CleanupImage {
-                    name: chapters::name_of(&image.path).into(),
-                    source: source.unwrap_or_default(),
-                    ..Default::default()
-                }
-            })
-            .collect();
-        state.images.replace(images);
-        state.rows.set_vec(rows);
-        layout(&app, &page);
-        if rescroll {
-            apply_scroll(&app, &page);
+        // Only the previews and the listings of this chapter and its neighbours are kept.
+        let kept = |folder: &Path| std::iter::once(&chapter).chain(&neighbours).any(|kept| kept == folder);
+        state
+            .previews
+            .borrow_mut()
+            .retain(|(path, _), _| path.parent().is_some_and(kept));
+        state.listings.borrow_mut().retain(|folder, _| kept(folder));
+        state.listings.borrow_mut().insert(chapter, images.clone());
+        // Nothing to show again when what was known still holds.
+        if !rescroll || *state.images.borrow() != images {
+            show_images(&app, &page, generation, images);
         }
-        decode_rows(&page, generation, missing);
         decode_neighbours(&page, generation, neighbours);
     });
+}
+
+/// The images of a chapter as last listed, none if it was not.
+fn known(state: &ManualState, chapter: &Path) -> Vec<Image> {
+    state.listings.borrow().get(chapter).cloned().unwrap_or_default()
+}
+
+/// Replaces the images shown and decodes the previews missing.
+fn show_images(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, images: Vec<Image>) {
+    let missing = replace_rows(&page.manual, images);
+    layout(app, page);
+    decode_rows(page, generation, missing);
+}
+
+/// Returns the rows without a preview.
+fn replace_rows(state: &ManualState, images: Vec<Image>) -> Vec<Missing> {
+    let mut missing = Vec::new();
+    let rows: Vec<CleanupImage> = images
+        .iter()
+        .enumerate()
+        .map(|(row, image)| {
+            let source = cached(state, image);
+            if source.is_none() {
+                missing.push((row, image.path.clone(), image.stamp));
+            }
+            CleanupImage {
+                name: chapters::name_of(&image.path).into(),
+                source: source.unwrap_or_default(),
+                ..Default::default()
+            }
+        })
+        .collect();
+    state.images.replace(images);
+    state.rows.set_vec(rows);
+    missing
 }
 
 /// A row without preview: its place, its file and the file's stamp.
@@ -327,9 +352,18 @@ fn decode_neighbours(page: &Rc<UploadPage>, generation: u64, neighbours: Vec<Pat
     for neighbour in neighbours {
         let page = page.clone();
         App::spawn(async move {
-            let Ok(images) = compute(move || list(&neighbour)).await else {
+            let listed = compute({
+                let neighbour = neighbour.clone();
+                move || list(&neighbour)
+            })
+            .await;
+            let Ok(images) = listed else {
                 return;
             };
+            if page.manual.generation.get() != generation {
+                return;
+            }
+            page.manual.listings.borrow_mut().insert(neighbour, images.clone());
             for image in images {
                 if page.manual.generation.get() != generation {
                     return;
@@ -728,7 +762,9 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{Command, columns_for, command_of, grid, neighbour, within};
+    use slint::Model;
+
+    use super::{Command, Image, ManualState, columns_for, command_of, grid, known, neighbour, replace_rows, within};
     use crate::chapters::SerieFolder;
     use crate::upload_settings::{Button, Shortcut, UploadSettings};
 
@@ -757,6 +793,28 @@ mod tests {
         assert_eq!(command_of(&settings, &right, false), None);
         let next = Shortcut::Key("Right".into());
         assert_eq!(command_of(&settings, &next, false), Some(Command::NextChapter));
+    }
+
+    #[test]
+    fn a_chapter_not_listed_yet_does_not_keep_the_images_of_the_one_left() {
+        let state = ManualState::new(1);
+        let image = |path: &str| Image {
+            path: path.into(),
+            size: (2, 3),
+            stamp: None,
+        };
+        let listings = [("a/1", image("a/1/first.png")), ("a/2", image("a/2/second.png"))];
+        for (chapter, image) in listings {
+            state.listings.borrow_mut().insert(chapter.into(), vec![image]);
+        }
+        let names = |chapter: &str| {
+            replace_rows(&state, known(&state, Path::new(chapter)));
+            assert_eq!(state.images.borrow().len(), state.rows.row_count());
+            state.rows.iter().map(|row| row.name.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(names("a/1"), ["first.png"]);
+        assert_eq!(names("a/2"), ["second.png"]);
+        assert!(names("a/3").is_empty());
     }
 
     #[test]
