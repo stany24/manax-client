@@ -127,7 +127,7 @@ async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: NewChapterDto) -> Re
         .map_err(|error| failed(error.to_string()))?
         .map_err(|error| failed(error.to_string()))?;
     let archive = prepare::chapter(&api, archive).await?;
-    api.replace_chapter(&chapter, &archive).await?;
+    api.replace_chapter(&chapter, archive).await?;
     if let Err(error) = fs::remove_dir_all(&folder) {
         tracing::warn!(%error, "could not delete the folder of the replaced chapter");
     }

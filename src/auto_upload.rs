@@ -359,7 +359,7 @@ async fn upload_chapter(
     let uploader = api.clone();
     background(async move {
         let archive = prepare::chapter(&uploader, archive).await?;
-        uploader.upload_chapter(&chapter, &archive).await
+        uploader.upload_chapter(&chapter, archive).await
     })
     .await
     .map_err(|error| error_of("Upload", name.clone(), session.failed(&error)))?;

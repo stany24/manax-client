@@ -970,8 +970,8 @@ async fn migrate_chapter(
         last_modification: chapter.book.last_modified,
     };
     let result = match prepare::chapter(api, data).await {
-        Ok(data) if chapter.replace => api.replace_chapter(&dto, &data).await,
-        Ok(data) => api.upload_chapter(&dto, &data).await,
+        Ok(data) if chapter.replace => api.replace_chapter(&dto, data).await,
+        Ok(data) => api.upload_chapter(&dto, data).await,
         Err(error) => Err(error),
     };
     match result {
