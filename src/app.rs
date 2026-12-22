@@ -27,8 +27,8 @@ use crate::sources;
 use crate::store::{self, LoadedForm, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
-    AppWindow, Screen, about, account, browse, categories, issues, language, person, persons, popup, ranks, reader,
-    reading_history, serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
+    AppWindow, Screen, about, account, browse, categories, issues, language, new_serie, person, persons, popup, ranks,
+    reader, reading_history, serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
 };
 
 /// Wires a Slint callback to the app without owning it: `data.on_x(bind!(app, |app, index| ...))`. The closure
@@ -87,6 +87,7 @@ impl App {
         language::attach(window, &app.local.appearance);
         sidebar::attach(&app, window);
         browse::attach(&app, window);
+        new_serie::attach(&app, window);
         series::attach(&app, window);
         serie_page::attach(&app, window);
         reader::attach(&app, window);

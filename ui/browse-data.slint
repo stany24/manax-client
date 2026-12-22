@@ -9,7 +9,10 @@ export global BrowseData {
     in property <int> selected;
     // A key of `Texts`.
     in property <string> status;
+    // Whether the user may create a serie: a button beside the tabs of the home page.
+    in property <bool> can-create-serie;
     callback select-tab(int);
+    callback create-serie();
 
     in-out property <string> search;
     // By `Status` number: 0 off, 1 included, 2 excluded.

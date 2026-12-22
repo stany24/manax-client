@@ -19,7 +19,7 @@ use crate::tags::TagsPage;
 use crate::ui_int::to_ui;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
-use crate::{AppWindow, Section, SidebarAccess};
+use crate::{AppWindow, Section, SidebarAccess, new_serie};
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     window.on_go_back(bind!(app, |app| {
@@ -93,6 +93,7 @@ pub fn show(app: &Rc<App>) {
     let access = access(&store.permissions(), |feature| store.feature(feature));
     app.window().set_sidebar_access(access);
     show_issue_count(app);
+    new_serie::show(app);
 }
 
 /// The issues open on the server, beside the issues entry.

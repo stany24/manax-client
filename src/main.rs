@@ -37,6 +37,7 @@ mod migration;
 mod migrator;
 mod models;
 mod navigation;
+mod new_serie;
 mod notices;
 mod onboarding;
 mod open_chapter;
