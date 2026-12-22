@@ -736,32 +736,36 @@ impl Migrator {
     async fn migrate_reads(&self, series: &[SerieReads]) -> Outcome<()> {
         let total: usize = series.iter().map(|serie| serie.progress.len()).sum();
         self.report(Step::Reads, 0, total);
-        let mut reads = Vec::new();
+        // Serie by serie, so the progress moves while the reads are resolved too.
+        let mut done = 0;
+        let mut failed = 0;
+        let mut count = 0;
         for serie in series {
             self.check()?;
-            reads.extend(self.resolve_reads(serie).await?);
-        }
-
-        let skipped = total - reads.len();
-        let mut failed = 0;
-        let count = reads.len();
-        for (index, read) in reads.into_iter().enumerate() {
-            self.check()?;
-            self.report(Step::Reads, skipped + index, total);
-            let create = ReadCreateDto {
-                chapter_id: read.chapter_id,
-                page: read.page,
-                date: Some(read.date),
-                seconds: 0,
-                mark: true,
-            };
-            if let Err(error) = self.api.mark_as_read(&create).await {
-                failed += 1;
-                tracing::warn!(
-                    "failed to migrate the read of chapter {} of {}: {error}",
-                    read.number,
-                    LogName::serie(read.serie_id, read.serie_title)
-                );
+            let reads = self.resolve_reads(serie).await?;
+            let skipped = serie.progress.len() - reads.len();
+            done += skipped;
+            count += reads.len();
+            self.report(Step::Reads, done, total);
+            for read in reads {
+                self.check()?;
+                let create = ReadCreateDto {
+                    chapter_id: read.chapter_id,
+                    page: read.page,
+                    date: Some(read.date),
+                    seconds: 0,
+                    mark: true,
+                };
+                if let Err(error) = self.api.mark_as_read(&create).await {
+                    failed += 1;
+                    tracing::warn!(
+                        "failed to migrate the read of chapter {} of {}: {error}",
+                        read.number,
+                        LogName::serie(read.serie_id, read.serie_title)
+                    );
+                }
+                done += 1;
+                self.report(Step::Reads, done, total);
             }
         }
         if failed > 0 {
