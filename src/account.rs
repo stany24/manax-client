@@ -1,4 +1,4 @@
-//! The account of the signed-in user on the UI settings page: changing the password.
+//! The account of the signed-in user on the settings page: changing the password.
 
 use std::rc::Rc;
 

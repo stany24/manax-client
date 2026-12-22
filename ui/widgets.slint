@@ -32,7 +32,7 @@ export component Poster inherits Rectangle {
     }
 }
 
-/// The language of the texts, on the sign-in screen and the UI settings page.
+/// The language of the texts, on the sign-in screen and the settings page.
 export component LanguagePicker inherits InkComboBox {
     // Picking breaks the binding of `current-index`: the language is followed by hand, as the other picker changes it.
     property <int> source: Languages.current-index;

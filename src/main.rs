@@ -1,6 +1,7 @@
 // A release build opens no console beside the window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod account;
 mod app;
 mod archives;

@@ -20,6 +20,7 @@ import { PasswordChecks } from "password.slint";
 import { SerieEditData } from "serie-edit.slint";
 import { UsersData, UsersView } from "users.slint";
 import { AccountData, SettingsView } from "settings.slint";
+import { AboutData, AboutView, LicenseGroup, LicenseText } from "about.slint";
 import { ServerSettingsData, ServerSettingsTab, ServerSettingsView } from "server-settings.slint";
 import { ShortcutRow, UploadData, UploadError, UploadSettingsData, AutoSerie, SerieLinkRow, UploadSource, UploadTab, UploadView } from "upload.slint";
 import { CleanupImage, CleanupSerie, ManualData } from "manual-cleanup.slint";
@@ -165,6 +166,9 @@ export {
     UserFormData,
     UsersData,
     AccountData,
+    AboutData,
+    LicenseGroup,
+    LicenseText,
     PasswordChecks,
     PermissionRow,
     SplitRow,
@@ -490,6 +494,10 @@ export component AppWindow inherits Window {
 
             ServerSettingsView {
                 visible: root.screen == Screen.server-settings;
+            }
+
+            AboutView {
+                visible: root.screen == Screen.about;
             }
 
             UploadView {

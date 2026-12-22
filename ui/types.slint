@@ -1,7 +1,7 @@
-export enum Screen { login, onboarding, browse, serie, reader, tags, persons, person, users, settings, server-settings, upload, issues, ranks, user-stats, server-stats, history }
+export enum Screen { login, onboarding, browse, serie, reader, tags, persons, person, users, settings, server-settings, upload, issues, ranks, user-stats, server-stats, history, about }
 
 /// The sidebar entries. `none` for the pages that have none (serie, reader).
-export enum Section { none, home, issues, users, ranks, categories, tags, upload, persons, server-settings, app-settings, user-stats, server-stats, history }
+export enum Section { none, home, issues, users, ranks, categories, tags, upload, persons, server-settings, settings, about, user-stats, server-stats, history }
 
 /// Which permission-gated sidebar entries the user can see.
 export struct SidebarAccess {
@@ -325,8 +325,11 @@ export global Sections {
         if section == Section.server-settings {
             return @tr("Server settings");
         }
-        if section == Section.app-settings {
-            return @tr("UI settings");
+        if section == Section.settings {
+            return @tr("Settings");
+        }
+        if section == Section.about {
+            return @tr("About");
         }
         if section == Section.user-stats {
             return @tr("My stats");

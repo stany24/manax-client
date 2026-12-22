@@ -72,7 +72,7 @@ export global UploadData {
     callback upload();
 }
 
-/// The upload section of the UI settings.
+/// The upload section of the settings.
 export global UploadSettingsData {
     in property <[string]> sources;
     in property <string> processing-folder;
@@ -512,7 +512,7 @@ component Chips inherits Rectangle {
     }
 }
 
-// The cards of the upload settings, on the UI settings page.
+// The cards of the upload settings, on the settings page.
 export component UploadFoldersCard inherits InkCard {
     title: @tr("Upload folders");
     VerticalLayout {

@@ -45,7 +45,8 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::UserStats => Page::UserStats(UserStatsPage::new(&app)),
             Section::ServerStats => Page::ServerStats(ServerStatsPage::new(&app)),
             Section::ServerSettings => Page::ServerSettings(ServerSettingsPage::new(&app)),
-            Section::AppSettings => Page::Settings,
+            Section::Settings => Page::Settings,
+            Section::About => Page::About,
             Section::Upload => Page::Upload(UploadPage::new(&app)),
         };
         app.open_page(page);
