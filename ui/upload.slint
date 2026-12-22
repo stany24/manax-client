@@ -678,7 +678,7 @@ export component ShortcutsCard inherits InkCard {
     title: @tr("Manual cleanup shortcuts");
     description: @tr("The chapter shortcuts also move between the images of the editor.");
     VerticalLayout {
-        for label[index] in [@tr("Merge with the next image"), @tr("Delete the image"), @tr("Delete up to the image"), @tr("Edit the image"), @tr("Next chapter"), @tr("Previous chapter"), @tr("Go to the top"), @tr("Go to the bottom")]: ShortcutPicker {
+        for label[index] in [@tr("Merge with the next image"), @tr("Delete the image"), @tr("Delete up to the image"), @tr("Edit the image"), @tr("Next chapter"), @tr("Previous chapter"), @tr("Go to the top"), @tr("Go to the bottom"), @tr("Switch the editor tool")]: ShortcutPicker {
             name: label;
             index: index;
         }

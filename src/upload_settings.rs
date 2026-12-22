@@ -81,6 +81,8 @@ pub struct Shortcuts {
     pub previous_chapter: Shortcut,
     pub move_up: Shortcut,
     pub move_down: Shortcut,
+    /// Turns from the pencil to the crop and back in the image editor.
+    pub switch_tool: Shortcut,
 }
 
 impl Default for Shortcuts {
@@ -94,13 +96,14 @@ impl Default for Shortcuts {
             previous_chapter: Shortcut::Key("Left".into()),
             move_up: Shortcut::Key("Up".into()),
             move_down: Shortcut::Key("Down".into()),
+            switch_tool: Shortcut::Key("Q".into()),
         }
     }
 }
 
 impl Shortcuts {
     /// In the order the settings list them.
-    pub fn all(&self) -> [&Shortcut; 8] {
+    pub fn all(&self) -> [&Shortcut; 9] {
         [
             &self.merge,
             &self.delete,
@@ -110,6 +113,7 @@ impl Shortcuts {
             &self.previous_chapter,
             &self.move_up,
             &self.move_down,
+            &self.switch_tool,
         ]
     }
 
@@ -123,6 +127,7 @@ impl Shortcuts {
             &mut self.previous_chapter,
             &mut self.move_up,
             &mut self.move_down,
+            &mut self.switch_tool,
         ]
         .into_iter()
         .nth(index)
