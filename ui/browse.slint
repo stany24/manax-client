@@ -81,6 +81,7 @@ export component BrowseView inherits Rectangle {
     in property <string> status;
     out property <int> columns: grid.columns;
     out property <length> row-height: grid.row-height;
+    out property <length> visible-height: grid.visible-height;
     in-out property <length> content-y <=> grid.content-y;
     callback open-serie(int);
     callback columns-changed(int);
