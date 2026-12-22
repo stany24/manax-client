@@ -174,6 +174,15 @@ pub struct Editor {
 }
 
 impl Editor {
+    /// The crop tool, else the pencil.
+    fn select_tool(&mut self, crop: bool) {
+        self.crop_tool = crop;
+        self.interaction = Interaction::None;
+        if !crop {
+            self.crop = None;
+        }
+    }
+
     fn image(&self) -> Option<&EditableImage> {
         self.entries.get(self.selected)?.image.as_ref()
     }
@@ -792,15 +801,32 @@ fn leave(app: &Rc<App>, page: &Rc<UploadPage>) {
     manual::images_edited(app, page);
 }
 
-/// The previous and next images are walked with the shortcuts that change chapter.
-fn walk(app: &App, shortcut: &Shortcut) -> Option<bool> {
+/// What a shortcut of the manual cleanup does in the editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    /// To the next image, or the previous one.
+    Step(bool),
+    SwitchTool,
+}
+
+/// The previous and next images are walked with the shortcuts that change chapter; the tool has a shortcut of its own.
+fn action_of(app: &App, shortcut: &Shortcut) -> Option<Action> {
     let shortcuts = app.local.upload.read(|settings| settings.shortcuts.clone());
     if *shortcut == shortcuts.previous_chapter {
-        Some(false)
+        Some(Action::Step(false))
     } else if *shortcut == shortcuts.next_chapter {
-        Some(true)
+        Some(Action::Step(true))
+    } else if *shortcut == shortcuts.switch_tool {
+        Some(Action::SwitchTool)
     } else {
         None
+    }
+}
+
+fn act(app: &Rc<App>, page: &Rc<UploadPage>, action: Action) {
+    match action {
+        Action::Step(forward) => step(app, page, forward),
+        Action::SwitchTool => with(app, page, |editor| editor.select_tool(!editor.crop_tool)),
     }
 }
 
@@ -887,11 +913,11 @@ fn attach_pointer(app: &Rc<App>, data: &EditorData) {
     data.on_pressed(bind!(app, |app, x, y, button, shift, control| {
         let Some(page) = current(&app) else { return };
         if let Some(button) = button_of(button) {
-            let walked = (!matches!(button, Button::Left | Button::Middle))
-                .then(|| walk(&app, &Shortcut::Button(button)))
+            let action = (!matches!(button, Button::Left | Button::Middle))
+                .then(|| action_of(&app, &Shortcut::Button(button)))
                 .flatten();
-            match walked {
-                Some(forward) => step(&app, &page, forward),
+            match action {
+                Some(action) => act(&app, &page, action),
                 None => with(&app, &page, |editor| editor.press(x, y, button, shift, control)),
             }
         }
@@ -934,13 +960,7 @@ fn attach_pointer(app: &Rc<App>, data: &EditorData) {
 fn attach_tools(app: &Rc<App>, data: &EditorData) {
     data.on_select_tool(bind!(app, |app, crop| {
         let Some(page) = current(&app) else { return };
-        with(&app, &page, |editor| {
-            editor.crop_tool = crop;
-            editor.interaction = Interaction::None;
-            if !crop {
-                editor.crop = None;
-            }
-        })
+        with(&app, &page, |editor| editor.select_tool(crop))
     }));
     data.on_set_rectangle(bind!(app, |app, rectangle| {
         let Some(page) = current(&app) else { return };
@@ -1028,8 +1048,8 @@ fn attach_keys(app: &Rc<App>, data: &EditorData) {
             (true, "S") if shift => data.invoke_save_all(),
             (true, "S") => data.invoke_save(),
             (false, "Enter") if data.get_crop_tool() => with(&app, &page, Editor::commit_crop),
-            (false, _) => match walk(&app, &Shortcut::Key(key)) {
-                Some(forward) => step(&app, &page, forward),
+            (false, _) => match action_of(&app, &Shortcut::Key(key)) {
+                Some(action) => act(&app, &page, action),
                 None => return false,
             },
             _ => return false,

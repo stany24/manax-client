@@ -1315,6 +1315,9 @@ msgstr "Aller en haut"
 msgid "Go to the bottom"
 msgstr "Aller en bas"
 
+msgid "Switch the editor tool"
+msgstr "Changer d'outil dans l'éditeur"
+
 msgid "Change"
 msgstr "Changer"
 
