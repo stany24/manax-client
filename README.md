@@ -36,6 +36,11 @@ starting point.
 The upload page works on folders of **your computer**, sent over the network. Set them in Settings › Upload: one or
 more **source folders**, where your new chapters arrive, and a **processing folder**, where the client prepares them.
 
+> [!WARNING]
+> The upload **moves** your files out of the source folders, converts them in place and, once the server has them,
+> deletes them: only the converted chapters on the server remain. Point it at copies, never at your only copy of a
+> collection.
+
 Lay out a source folder one folder per series, and in it one chapter per folder of images or per archive:
 
 ```
@@ -66,7 +71,9 @@ The steps, each on its own tab:
    series named after the folder. The link is remembered for the next uploads.
 
 **Image conversion.** The server stores pages in one format, WebP at quality 94 and at most 800 px wide unless the
-owner changes it in Server settings › Storage (JPEG, PNG or WebP, quality, widths). A page already in that format, no
+owner changes it in Server settings › Storage (JPEG, PNG or WebP, quality, widths up to 8000 px). 800 px can look soft
+on high-resolution screens: choose before the first upload, as pages already stored are never converted again, short
+of replacing each chapter (its menu on the series page, Replace file…). A page already in that format, no
 wider and of no higher quality is kept as it is. Any other page is re-encoded, which is lossy except to PNG, at the
 server's quality or the page's own if lower, and scaled down to the width if wider. JPEG XL pages are always
 re-encoded.
