@@ -34,6 +34,14 @@ targets = [
 # Manax's own crates.
 private = { ignore = true }
 
+# The C code of libwebp is built in, under its own license.
+[libwebp-sys.clarify]
+license = "MIT AND BSD-3-Clause"
+[[libwebp-sys.clarify.files]]
+path = "vendor/COPYING"
+license = "BSD-3-Clause"
+checksum = "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+
 # The Slint crates. Their license file is in LICENSES/, where cargo-about does not look. The file is named another
 # license: cargo-about 0.9.3 drops the text of a `LicenseRef-` whose file names that same license (an inverted test).
 [i-slint-backend-linuxkms.clarify]
