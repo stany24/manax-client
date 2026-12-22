@@ -127,6 +127,18 @@ export component BrowseView inherits Rectangle {
                 }
             }
 
+            if BrowseData.home && BrowseData.can-create-serie: VerticalLayout {
+                alignment: center;
+                padding-right: Theme.page-padding;
+                InkButton {
+                    text: @tr("New serie");
+                    primary: true;
+                    clicked => {
+                        BrowseData.create-serie();
+                    }
+                }
+            }
+
             if !BrowseData.home && CategoriesData.can-write: VerticalLayout {
                 alignment: center;
                 padding-right: Theme.page-padding;

@@ -2464,3 +2464,15 @@ msgstr[1] "{n} projets"
 
 msgid "Free software under the MIT or Apache 2.0 license, at your choice."
 msgstr "Logiciel libre sous licence MIT ou Apache 2.0, au choix."
+
+msgid "New serie"
+msgstr "Nouvelle série"
+
+msgid "Create the serie “{}”"
+msgstr "Créer la série « {} »"
+
+msgid "Create and link"
+msgstr "Créer et lier"
+
+msgid "Create"
+msgstr "Créer"

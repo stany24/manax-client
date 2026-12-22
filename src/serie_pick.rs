@@ -1,12 +1,13 @@
 //! The popup picking the serie of an upload folder, which saves the link, and the links of the upload settings.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use manax_library::dto::permission::Permission;
-use manax_library::dto::serie::SerieDto;
+use manax_library::dto::serie::{SerieCreateDto, SerieDto};
 use manax_library::dto::serie_link::{SerieLinkCandidateDto, SerieLinkDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokio::sync::mpsc;
@@ -32,6 +33,15 @@ pub enum About {
     Link(String),
 }
 
+/// What `SeriePickData.picked` is for a new serie.
+const NEW_SERIE: i32 = -2;
+
+/// The serie picked: one that exists, or a new one of this title.
+enum Choice {
+    Existing(i64),
+    New(String),
+}
+
 /// The serie an upload folder goes to.
 struct PickForm {
     directory: String,
@@ -42,7 +52,20 @@ struct PickForm {
 }
 
 impl PickForm {
+    /// The last part of the folder's path.
+    fn folder_name(&self) -> String {
+        Path::new(&self.directory)
+            .file_name()
+            .map(|name| name.to_string_lossy().trim().to_owned())
+            .unwrap_or_default()
+    }
+
     fn search(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<SeriePickData>();
+        let typed = data.get_search().trim().to_owned();
+        let title = if typed.is_empty() { self.folder_name() } else { typed };
+        data.set_new_title(title.into());
         let canceled = Arc::new(AtomicBool::new(false));
         self.loading.replace(canceled.clone()).store(true, Ordering::Relaxed);
         show_options(app, &self.candidates, canceled);
@@ -50,12 +73,13 @@ impl PickForm {
 }
 
 impl Form for Rc<PickForm> {
-    type Value = i64;
+    type Value = Choice;
 
     fn fill(&self, app: &Rc<App>) {
         let window = app.window();
         let data = window.global::<SeriePickData>();
         data.set_folder(self.directory.as_str().into());
+        data.set_can_create(app.store().can(Permission::WriteSeries));
         data.set_current(Default::default());
         match &self.about {
             About::Folder { chapters, first, last } => {
@@ -81,9 +105,18 @@ impl Form for Rc<PickForm> {
         }));
     }
 
-    fn read(&self, app: &Rc<App>) -> Option<i64> {
-        let picked = app.window().global::<SeriePickData>().get_picked();
-        Some(i64::from(picked)).filter(|id| *id >= 0)
+    fn read(&self, app: &Rc<App>) -> Option<Choice> {
+        let window = app.window();
+        let data = window.global::<SeriePickData>();
+        match data.get_picked() {
+            NEW_SERIE => {
+                let title = data.get_new_title().to_string();
+                let offered = data.get_can_create() && matches!(self.about, About::Folder { .. });
+                (offered && !title.is_empty()).then_some(Choice::New(title))
+            }
+            id if id >= 0 => Some(Choice::Existing(i64::from(id))),
+            _ => None,
+        }
     }
 }
 
@@ -98,10 +131,26 @@ pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<
         loading: RefCell::default(),
     });
     let linked = directory.to_owned();
+    // The serie created by a try whose link failed: the next try links it rather than creating another.
+    let created: Arc<Mutex<Option<(String, i64)>>> = Arc::default();
     // Cancelling drops the popup, and the sender with it.
-    let popup = Popup::new(PopupKind::PickSerie, form, move |api, serie_id| {
-        let (sender, directory) = (sender.clone(), linked.clone());
+    let popup = Popup::new(PopupKind::PickSerie, form, move |api, choice| {
+        let (sender, directory, created) = (sender.clone(), linked.clone(), created.clone());
         async move {
+            let serie_id = match choice {
+                Choice::Existing(id) => id,
+                Choice::New(title) => {
+                    let earlier = created.lock().unwrap().clone();
+                    match earlier {
+                        Some((earlier, id)) if earlier == title => id,
+                        _ => {
+                            let id = api.create_serie(&SerieCreateDto { title: title.clone() }).await?;
+                            *created.lock().unwrap() = Some((title, id));
+                            id
+                        }
+                    }
+                }
+            };
             api.set_serie_link(&SerieLinkDto { directory, serie_id }).await?;
             let _ = sender.send(serie_id);
             Ok(())
@@ -142,7 +191,8 @@ fn show_options(app: &Rc<App>, candidates: &[SerieLinkCandidateDto], canceled: A
             ..Default::default()
         })
         .collect();
-    if !options.iter().any(|option| option.id == data.get_picked()) {
+    let picked = data.get_picked();
+    if picked != NEW_SERIE && !options.iter().any(|option| option.id == picked) {
         data.set_picked(-1);
     }
     let options = Rc::new(VecModel::from(options));
