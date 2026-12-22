@@ -19,8 +19,8 @@ use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, account, browse, issues, person, persons, popup, ranks, reader, reading_history, serie_page,
-    server_settings, stats, tags, upload, users,
+    Screen, Section, about, account, browse, issues, person, persons, popup, ranks, reader, reading_history,
+    serie_page, server_settings, stats, tags, upload, users,
 };
 
 #[derive(Clone)]
@@ -42,8 +42,9 @@ pub enum Page {
     Users(Rc<UsersPage>),
     ServerSettings(Rc<ServerSettingsPage>),
     Upload(Rc<UploadPage>),
-    /// The UI settings: only the account's and the upload's for now.
+    /// The settings: only the account's and the upload's for now.
     Settings,
+    About,
 }
 
 impl Page {
@@ -65,6 +66,7 @@ impl Page {
             Page::ServerSettings(_) => Screen::ServerSettings,
             Page::Upload(_) => Screen::Upload,
             Page::Settings => Screen::Settings,
+            Page::About => Screen::About,
         }
     }
 
@@ -84,7 +86,8 @@ impl Page {
             Page::Users(_) => Section::Users,
             Page::ServerSettings(_) => Section::ServerSettings,
             Page::Upload(_) => Section::Upload,
-            Page::Settings => Section::AppSettings,
+            Page::Settings => Section::Settings,
+            Page::About => Section::About,
         }
     }
 
@@ -111,6 +114,7 @@ impl Page {
                 account::load_rules(app);
                 upload::show_settings(app);
             }
+            Page::About => about::opened(app),
         }
     }
 
@@ -135,6 +139,7 @@ impl Page {
             Page::Upload(_) => {}
             // No typed password stays behind.
             Page::Settings => account::clear(app),
+            Page::About => {}
         }
     }
 
@@ -156,6 +161,7 @@ impl Page {
             Page::ServerSettings(_) => "server-settings",
             Page::Upload(_) => "upload",
             Page::Settings => "settings",
+            Page::About => "about",
         }
     }
 }

@@ -22,7 +22,8 @@ component SidebarEntry inherits Rectangle {
         : self.section == Section.user-stats ? @image-url("icons/bars.svg")
         : self.section == Section.server-stats ? @image-url("icons/trend.svg")
         : self.section == Section.history ? @image-url("icons/history.svg")
-        : self.section == Section.app-settings ? @image-url("icons/sliders.svg")
+        : self.section == Section.settings ? @image-url("icons/sliders.svg")
+        : self.section == Section.about ? @image-url("icons/info.svg")
         : @image-url("icons/server.svg");
 
     height: 32px;
@@ -370,7 +371,7 @@ export component Sidebar inherits Rectangle {
                     label: @tr("Settings");
                 }
                 SidebarEntry {
-                    section: Section.app-settings;
+                    section: Section.settings;
                     selected: root.selected == self.section;
                     clicked => {
                         root.open-section(self.section);
@@ -378,6 +379,13 @@ export component Sidebar inherits Rectangle {
                 }
                 if root.access.server-settings: SidebarEntry {
                     section: Section.server-settings;
+                    selected: root.selected == self.section;
+                    clicked => {
+                        root.open-section(self.section);
+                    }
+                }
+                SidebarEntry {
+                    section: Section.about;
                     selected: root.selected == self.section;
                     clicked => {
                         root.open-section(self.section);

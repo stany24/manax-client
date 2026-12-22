@@ -2,6 +2,7 @@
 name = "manax-client-ui"
 version = "0.1.0"
 edition = "2024"
+publish = false
 description = "Slint views of the Manax client"
 
 [lib]

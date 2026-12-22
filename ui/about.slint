@@ -1,0 +1,164 @@
+import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { Section, Sections } from "types.slint";
+import { Columns, InkCard, InkHeading, InkMuted, InkRow, InkText, PageHeader } from "ink.slint";
+import { Theme } from "theme.slint";
+
+/// One license text and the dependencies under it.
+export struct LicenseText {
+    // Their names and versions, one line.
+    crates: string,
+    text: string,
+}
+
+/// A license and its texts: they differ by their copyright lines.
+export struct LicenseGroup {
+    name: string,
+    // How many dependencies are under it.
+    count: int,
+    texts: [LicenseText],
+}
+
+export global AboutData {
+    in property <string> version;
+    in property <[LicenseGroup]> licenses;
+}
+
+export component AboutView inherits Rectangle {
+    // The license open, and the text shown within it; -1 for none.
+    property <int> group: -1;
+    property <int> shown: -1;
+
+    VerticalLayout {
+        PageHeader {
+            title: Sections.label(Section.about);
+        }
+
+        scroll := ScrollView {
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                x: 0px;
+                width: columns.width + 2 * Theme.page-padding;
+                padding: Theme.page-padding;
+                padding-top: Theme.spacing-large;
+                alignment: start;
+
+                columns := Columns {
+                    available: scroll.visible-width - 2 * Theme.page-padding;
+                    has-second: true;
+                    first-height: first.preferred-height;
+                    second-height: second.preferred-height;
+
+                    first := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
+                        alignment: start;
+
+                        InkCard {
+                            HorizontalLayout {
+                                spacing: Theme.spacing-large;
+                                Image {
+                                    width: 64px;
+                                    height: 64px;
+                                    source: @image-url("icon.svg");
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    InkHeading {
+                                        text: "Manax";
+                                    }
+
+                                    InkMuted {
+                                        text: @tr("Version {}", AboutData.version);
+                                    }
+
+                                    InkText {
+                                        text: @tr("A client for your Manax manga library.");
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+
+                        InkCard {
+                            title: @tr("Built with Slint");
+                            AboutSlint { }
+                        }
+                    }
+
+                    second := VerticalLayout {
+                        x: columns.second-x;
+                        y: columns.second-y;
+                        width: columns.column-width;
+                        height: self.preferred-height;
+                        spacing: Theme.spacing-large;
+                        alignment: start;
+
+                        InkCard {
+                            title: @tr("Open-source licenses");
+                            description: @tr("Manax is built on these open-source projects. Open a license to see the projects under it.");
+                            VerticalLayout {
+                                for license[index] in AboutData.licenses: VerticalLayout {
+                                    InkRow {
+                                        clickable: true;
+                                        selected: root.group == index;
+                                        label: license.name;
+                                        clicked => {
+                                            root.group = root.group == index ? -1 : index;
+                                            root.shown = -1;
+                                        }
+                                        InkText {
+                                            text: license.name;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                        }
+
+                                        InkMuted {
+                                            text: @tr("{n} project" | "{n} projects" % license.count);
+                                        }
+                                    }
+
+                                    if root.group == index: VerticalLayout {
+                                        padding-left: Theme.spacing;
+                                        for text[position] in license.texts: VerticalLayout {
+                                            InkRow {
+                                                clickable: true;
+                                                selected: root.shown == position;
+                                                label: text.crates;
+                                                clicked => {
+                                                    root.shown = root.shown == position ? -1 : position;
+                                                }
+                                                InkText {
+                                                    text: text.crates;
+                                                    horizontal-stretch: 1;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+
+                                            if root.shown == position: Rectangle {
+                                                background: Theme.colors.background;
+                                                border-radius: Theme.radius-small;
+                                                VerticalLayout {
+                                                    padding: Theme.spacing;
+                                                    InkMuted {
+                                                        text: text.text;
+                                                        wrap: word-wrap;
+                                                        font-size: Theme.font-size-small;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

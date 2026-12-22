@@ -1,4 +1,4 @@
-//! The upload page and its tabs, and the upload settings of the UI settings page.
+//! The upload page and its tabs, and the upload settings of the settings page.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -414,7 +414,7 @@ fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
     });
 }
 
-/// Fills the upload section of the UI settings.
+/// Fills the upload section of the settings.
 pub fn show_settings(app: &Rc<App>) {
     serie_pick::load_links(app);
     bind_settings(app, &app.local.upload.get());

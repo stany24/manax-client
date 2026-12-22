@@ -340,9 +340,6 @@ msgstr "Personnes"
 msgid "Server settings"
 msgstr "Paramètres serveur"
 
-msgid "UI settings"
-msgstr "Apparence"
-
 msgid "My stats"
 msgstr "Mes statistiques"
 
@@ -2441,3 +2438,26 @@ msgstr "Jours de journaux conservés, au prochain démarrage"
 
 msgid "Space left free when moving series (MB)"
 msgstr "Espace laissé libre lors du déplacement des séries (Mo)"
+
+msgid "About"
+msgstr "À propos"
+
+msgid "Version {}"
+msgstr "Version {}"
+
+msgid "A client for your Manax manga library."
+msgstr "Un client pour votre bibliothèque de mangas Manax."
+
+msgid "Built with Slint"
+msgstr "Conçu avec Slint"
+
+msgid "Open-source licenses"
+msgstr "Licences open source"
+
+msgid "Manax is built on these open-source projects. Open a license to see the projects under it."
+msgstr "Manax repose sur ces projets open source. Ouvrez une licence pour voir les projets qui l’utilisent."
+
+msgid "{n} project"
+msgid_plural "{n} projects"
+msgstr[0] "{n} projet"
+msgstr[1] "{n} projets"

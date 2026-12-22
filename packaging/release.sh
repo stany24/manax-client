@@ -78,6 +78,13 @@ if (($# == 0)); then
     fi
 fi
 
+# The About page shows the licenses built in: they must be those of Cargo.lock, and committed.
+packaging/licenses.sh
+git diff --quiet -- packaging/third-party-licenses.json || {
+    echo "the licenses changed: commit packaging/third-party-licenses.json" >&2
+    exit 1
+}
+
 for system in "$@"; do
     case $system in
         linux | windows | macos) "$system" ;;

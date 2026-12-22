@@ -27,7 +27,7 @@ use crate::sources;
 use crate::store::{self, LoadedForm, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
-    AppWindow, Screen, account, browse, categories, issues, language, person, persons, popup, ranks, reader,
+    AppWindow, Screen, about, account, browse, categories, issues, language, person, persons, popup, ranks, reader,
     reading_history, serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
 };
 
@@ -102,6 +102,7 @@ impl App {
         serie_edit::attach(&app, window);
         users::attach(&app, window);
         account::attach(&app, window);
+        about::attach(window);
         upload::attach(&app, window);
         server_settings::attach(&app, window);
         migration::attach(&app, window);
