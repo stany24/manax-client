@@ -693,10 +693,6 @@ msgid "Read features"
 msgstr "Voir les fonctionnalités"
 
 msgctxt "permission"
-msgid "Write features"
-msgstr "Modifier les fonctionnalités"
-
-msgctxt "permission"
 msgid "Read people"
 msgstr "Voir les personnes"
 
