@@ -55,6 +55,8 @@ pub struct Appearance {
     pub preview_title_lines: u8,
     /// The code of the language picked; none follows the one of the OS.
     pub language: Option<String>,
+    /// Whether the serie page lists the chapters from the last one, rather than from the first.
+    pub chapters_newest_first: bool,
 }
 
 impl Default for Appearance {
@@ -67,6 +69,7 @@ impl Default for Appearance {
             preview_title_over_cover: false,
             preview_title_lines: 2,
             language: None,
+            chapters_newest_first: true,
         }
     }
 }
@@ -432,6 +435,7 @@ mod tests {
         assert_eq!(appearance.mode, Mode::Dark);
         assert_eq!(appearance.accent, ACCENTS[0]);
         assert_eq!(appearance.language, None);
+        assert!(appearance.chapters_newest_first);
 
         let appearance = Appearance {
             mode: Mode::Light,
@@ -441,6 +445,7 @@ mod tests {
             preview_title_over_cover: true,
             preview_title_lines: 3,
             language: Some("fr".into()),
+            chapters_newest_first: false,
         };
         let text = serde_json::to_string(&appearance).unwrap();
         assert_eq!(serde_json::from_str::<Appearance>(&text).unwrap(), appearance);
