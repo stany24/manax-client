@@ -3,9 +3,10 @@ import { Texts } from "texts.slint";
 import { ColorPicker } from "color-picker.slint";
 import { AutoCleanupCard, ManualCleanupCard, SerieLinksCard, ShortcutsCard, UploadFoldersCard } from "upload.slint";
 import { CardMetrics, Section, Sections } from "types.slint";
-import { Columns, InkButton, InkCard, InkCheckBox, InkError, InkField, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
+import { Columns, InkButton, InkCard, InkCheckBox, InkChoice, InkError, InkField, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { SerieCardView } from "series.slint";
+import { ChapterOrder } from "serie.slint";
 import { LanguagePicker } from "widgets.slint";
 import { PasswordChecklist, PasswordChecks } from "password.slint";
 
@@ -176,6 +177,29 @@ export component SettingsView inherits Rectangle {
                                         Theme.accent-typed(text);
                                         // What was not a colour goes back to the accent.
                                         self.text = Theme.accent-hex;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.tab == SettingsTab.appearance: InkCard {
+                            title: @tr("Chapters");
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                InkChoice {
+                                    text: @tr("Newest first");
+                                    selected: ChapterOrder.newest-first;
+                                    clicked => {
+                                        ChapterOrder.chosen(true);
+                                    }
+                                }
+
+                                InkChoice {
+                                    text: @tr("Oldest first");
+                                    selected: !ChapterOrder.newest-first;
+                                    clicked => {
+                                        ChapterOrder.chosen(false);
                                     }
                                 }
                             }

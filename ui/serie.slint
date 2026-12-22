@@ -6,6 +6,12 @@ import { PersonData } from "person-data.slint";
 import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 
+/// The order of the chapters on the serie page, picked on the settings page and saved in the appearance.
+export global ChapterOrder {
+    in-out property <bool> newest-first: true;
+    callback chosen(newest-first: bool);
+}
+
 /// What the serie page shows.
 export global SerieData {
     // False until the serie is known.

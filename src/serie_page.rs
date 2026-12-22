@@ -29,8 +29,8 @@ use crate::store::{Change, Stage, Store};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
 use crate::{
-    AppWindow, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip, categories, collate,
-    ranks, replace, report, serie_edit,
+    AppWindow, ChapterOrder, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip,
+    categories, collate, ranks, replace, report, serie_edit,
 };
 
 /// The sizes of the images, in logical pixels.
@@ -95,6 +95,15 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             return;
         };
         app.open_page(Page::Serie(SeriePage::new(&app, id, title)));
+    }));
+
+    let order = window.global::<ChapterOrder>();
+    order.set_newest_first(app.local.appearance.read(|appearance| appearance.chapters_newest_first));
+    order.on_chosen(bind!(app, |app, newest_first| {
+        app.window().global::<ChapterOrder>().set_newest_first(newest_first);
+        app.local
+            .appearance
+            .change(|appearance| appearance.chapters_newest_first = newest_first);
     }));
 
     let data = window.global::<SerieData>();
@@ -277,11 +286,13 @@ fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
     }
 }
 
-/// The chapters by number, a header starting each run of chapters of one volume, or of none, when the serie has
-/// volumes (the library's `volume_range::runs`). `volumes` are by first chapter and do not overlap.
+/// The chapters by number, from the last one when `newest_first`, a header starting each run of chapters of one
+/// volume, or of none, when the serie has volumes (the library's `volume_range::runs`). `chapters` are by number,
+/// `volumes` by first chapter and do not overlap.
 fn chapter_rows(
     chapters: &[ChapterDto],
     volumes: &[VolumeDto],
+    newest_first: bool,
     read: impl Fn(i64) -> Option<ReadDto>,
 ) -> Vec<SeriePageRow> {
     let mut rows = Vec::with_capacity(chapters.len() + volumes.len());
@@ -290,7 +301,11 @@ fn chapter_rows(
         .iter()
         .map(|volume| (volume.start_index, volume.end_index))
         .collect();
-    for run in volume_range::runs(&numbers, &ranges) {
+    let mut runs = volume_range::runs(&numbers, &ranges);
+    if newest_first {
+        runs.reverse();
+    }
+    for run in runs {
         let chapters = &chapters[run.chapters];
         let header = rows.len();
         if !volumes.is_empty() {
@@ -305,7 +320,11 @@ fn chapter_rows(
             });
             rows[header].count = to_ui(chapters.len());
         }
-        for chapter in chapters {
+        let mut ordered: Vec<&ChapterDto> = chapters.iter().collect();
+        if newest_first {
+            ordered.reverse();
+        }
+        for chapter in ordered {
             let read = read(chapter.id);
             let finished = read
                 .as_ref()
@@ -458,7 +477,8 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     data.set_volume_count(store.volumes(page.serie_id).map_or(0, |volumes| to_ui(volumes.len())));
     set_continue(store, &data, page.serie_id, chapters.as_deref());
 
-    let rows = page_rows(store, page.serie_id, &state, removed);
+    let newest_first = app.local.appearance.read(|appearance| appearance.chapters_newest_first);
+    let rows = page_rows(store, page.serie_id, &state, removed, newest_first);
     patch(&state.rows, rows, |row| (row.kind, row.id));
     drop(state);
 
@@ -528,7 +548,7 @@ fn set_continue(store: &Store, data: &SerieData, serie_id: i64, chapters: Option
 }
 
 /// The rows of the list: the hero and the tabs, then what the tab shows.
-fn page_rows(store: &Store, serie_id: i64, state: &SerieState, removed: bool) -> Vec<SeriePageRow> {
+fn page_rows(store: &Store, serie_id: i64, state: &SerieState, removed: bool, newest_first: bool) -> Vec<SeriePageRow> {
     let status = |key: &str| SeriePageRow {
         title: key.into(),
         ..row(SerieRowKind::Status, 0)
@@ -544,7 +564,7 @@ fn page_rows(store: &Store, serie_id: i64, state: &SerieState, removed: bool) ->
         _ => match store.chapters_stage(serie_id) {
             Stage::Ready(chapters) if !chapters.is_empty() => {
                 let volumes = store.volumes(serie_id).unwrap_or_default();
-                rows.extend(chapter_rows(&chapters, &volumes, |id| store.read(id)));
+                rows.extend(chapter_rows(&chapters, &volumes, newest_first, |id| store.read(id)));
             }
             stage => rows.push(status(&stage.status(|_| "NoChapters"))),
         },
@@ -664,7 +684,7 @@ mod tests {
     #[test]
     fn a_header_starts_each_run_of_a_volume_or_of_none() {
         let chapters: Vec<ChapterDto> = (1..=6).map(chapter).collect();
-        let rows = chapter_rows(&chapters, &[volume(1, 2, 3), volume(2, 5, 5)], |_| None);
+        let rows = chapter_rows(&chapters, &[volume(1, 2, 3), volume(2, 5, 5)], false, |_| None);
         let rows: Vec<_> = rows.iter().map(|row| (row.kind, row.id)).collect();
         assert_eq!(
             rows,
@@ -680,6 +700,25 @@ mod tests {
                 (Chapter, 105),
                 (NoVolume, 106),
                 (Chapter, 106),
+            ]
+        );
+    }
+
+    #[test]
+    fn newest_first_reverses_the_runs_and_their_chapters() {
+        let chapters: Vec<ChapterDto> = (1..=4).map(chapter).collect();
+        let rows = chapter_rows(&chapters, &[volume(1, 2, 3)], true, |_| None);
+        let rows: Vec<_> = rows.iter().map(|row| (row.kind, row.id)).collect();
+        assert_eq!(
+            rows,
+            [
+                (NoVolume, 104),
+                (Chapter, 104),
+                (Volume, 1),
+                (Chapter, 103),
+                (Chapter, 102),
+                (NoVolume, 101),
+                (Chapter, 101),
             ]
         );
     }
@@ -701,7 +740,7 @@ mod tests {
                 user_id: 1,
             })
         };
-        let rows = chapter_rows(&chapters, &[volume(1, 1, 3)], read);
+        let rows = chapter_rows(&chapters, &[volume(1, 1, 3)], false, read);
         let headers: Vec<_> = rows
             .iter()
             .filter(|row| row.kind != Chapter)
@@ -712,7 +751,7 @@ mod tests {
 
     #[test]
     fn a_serie_without_volumes_has_no_header() {
-        let rows = chapter_rows(&[chapter(1), chapter(2)], &[], |_| None);
+        let rows = chapter_rows(&[chapter(1), chapter(2)], &[], false, |_| None);
         assert!(rows.iter().all(|row| row.kind == Chapter));
     }
 
@@ -731,7 +770,7 @@ mod tests {
                 user_id: 1,
             })
         };
-        let rows = chapter_rows(&[chapter(1), chapter(2), chapter(3)], &[], read);
+        let rows = chapter_rows(&[chapter(1), chapter(2), chapter(3)], &[], false, read);
         let states: Vec<_> = rows.iter().map(|row| (row.read, row.page)).collect();
         assert_eq!(states, [(1, 4), (2, 10), (0, 0)]);
     }
