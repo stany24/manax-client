@@ -2461,3 +2461,6 @@ msgid "{n} project"
 msgid_plural "{n} projects"
 msgstr[0] "{n} projet"
 msgstr[1] "{n} projets"
+
+msgid "Free software under the MIT or Apache 2.0 license, at your choice."
+msgstr "Logiciel libre sous licence MIT ou Apache 2.0, au choix."

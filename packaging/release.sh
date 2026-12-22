@@ -18,6 +18,7 @@ stage() {
     name="manax-client-$version-$1"
     rm -rf "dist/$name" "dist/$name.tar.gz" "dist/$name.zip"
     mkdir -p "dist/$name"
+    cp LICENSE-MIT LICENSE-APACHE "dist/$name/"
 }
 
 linux() {
