@@ -592,13 +592,14 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     if !shown {
         data.set_tab(ServerSettingsTab::General);
     }
-    data.set_can_write_features(can(Permission::WriteFeatures));
     data.set_can_write_libraries(can(Permission::WriteLibraries));
     data.set_can_delete_libraries(can(Permission::DeleteLibraries));
     data.set_show_age_ratings(store.allows(Permission::ReadAgeRatings));
     data.set_can_write_age_ratings(can(Permission::WriteAgeRatings));
     data.set_can_delete_age_ratings(can(Permission::DeleteAgeRatings));
     let owner = app.role() == UserRole::Owner;
+    // Turning features on and off is the owner's alone, as are the backup, the limits and the save points.
+    data.set_can_write_features(owner);
     data.set_show_backup(owner);
     data.set_show_limits(owner);
     data.set_show_save_points(owner);
