@@ -273,6 +273,9 @@ pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
         }
         window.set_series_viewport_y(state.scroll);
         state.offset = -state.scroll;
+        // The list reports its height only when it changes, and every grid shares it: a page bound for the first
+        // time would load a single screen row.
+        state.height = window.get_series_viewport_height();
         matches!(state.load, Load::NotStarted)
     };
     if first {

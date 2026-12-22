@@ -166,6 +166,8 @@ export component SeriesView inherits Rectangle {
     property <length> column-spacing: CardMetrics.column-gap(self.cards-width);
     property <length> card-height: CardMetrics.height(self.card-width);
     out property <length> row-height: self.card-height + CardMetrics.spacing;
+    // Read when a page binds the grid: the list only reports a height that changes, and tabs share the list.
+    out property <length> visible-height: list.visible-height;
     in-out property <length> content-y <=> list.content-y;
     callback open-serie(int);
     callback columns-changed(int);
