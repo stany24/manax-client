@@ -22,9 +22,23 @@ stage() {
 }
 
 linux() {
-    cargo build --release --locked
+    need docker objdump
+    local image=manax-client-linux-build out newest
+    mkdir -p "$target/linux-release/cargo"
+    out=$(realpath "$target/linux-release")
+    # In a container with an old glibc: a binary needs at least the version it was linked with.
+    docker build -t "$image" --build-arg "RUST_VERSION=$(rustc --version | cut -d ' ' -f 2)" - <packaging/linux.Dockerfile
+    docker run --rm --user "$(id -u):$(id -g)" \
+        -v "$PWD:/src/manax-client:ro" -v "$(realpath ../manax-library):/src/manax-library:ro" -v "$out:/out" \
+        -e CARGO_BUILD_JOBS -e HOME=/tmp -e CARGO_HOME=/out/cargo -e CARGO_TARGET_DIR=/out -w /src/manax-client \
+        "$image" cargo build --release --locked
+    newest=$(objdump -T "$out/release/manax-client" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+    [[ $(printf '%s\n' "$newest" GLIBC_2.28 | sort -V | tail -n 1) == GLIBC_2.28 ]] || {
+        echo "the Linux binary needs $newest, newer than GLIBC_2.28" >&2
+        exit 1
+    }
     stage linux-x86_64
-    cp "$target/release/manax-client" packaging/manax-client.desktop "dist/$name/"
+    cp "$out/release/manax-client" packaging/manax-client.desktop "dist/$name/"
     cp ui/icon.svg "dist/$name/manax-client.svg"
     tar -C dist -czf "dist/$name.tar.gz" "$name"
 }

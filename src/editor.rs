@@ -13,7 +13,7 @@ use crate::local_settings::Stored;
 use crate::navigation::Page;
 use crate::runtime::compute;
 use crate::ui_int::{from_ui, to_ui, ui_index};
-use crate::upload::UploadPage;
+use crate::upload::{UploadPage, page_quality};
 use crate::upload_settings::{BrushShape, Button, Pencil, Shortcut, UploadSettings, key_name};
 use crate::{EditorData, EditorEntry, UploadTab, chapters, manual, notices};
 
@@ -621,10 +621,11 @@ fn save(app: &Rc<App>, page: &Rc<UploadPage>, all: bool, leaving: bool) {
     let Some(pending) = pending else { return };
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {
+        let quality = page_quality(&app).await;
         let written = compute(move || {
             pending
                 .into_iter()
-                .map(|save| (save.path.clone(), save.write()))
+                .map(|save| (save.path.clone(), save.write(quality)))
                 .collect::<Vec<_>>()
         })
         .await;

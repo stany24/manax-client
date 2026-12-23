@@ -4,6 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use manax_library::dto::setting::SettingsDataDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc;
 
@@ -296,6 +297,20 @@ fn add_error(page: &UploadPage, error: CleanupError) {
             detail: error.detail.into(),
         },
     );
+}
+
+/// The quality the server wants pages in, for a page whose own is unknown; the setting's default when the server does
+/// not tell.
+pub async fn page_quality(app: &App) -> u32 {
+    let default = SettingsDataDto::default().image_quality;
+    let Some(api) = app.api() else { return default };
+    match background(async move { api.server_settings().await }).await {
+        Ok(settings) => settings.image_quality,
+        Err(error) => {
+            tracing::warn!(%error, "could not load the server's page quality, the default is used");
+            default
+        }
+    }
 }
 
 /// Cleans the processing folder with the server's settings; goes on to the manual cleanup without an error.

@@ -54,7 +54,8 @@ pub struct EditableImage {
     format: Option<ImageFormat>,
     alpha: bool,
     gray: bool,
-    quality: u32,
+    /// `None` when the file does not tell.
+    quality: Option<u32>,
     modified: bool,
     /// Grows with each change of the pixels.
     version: u64,
@@ -72,13 +73,15 @@ pub struct PendingSave {
     format: Option<ImageFormat>,
     alpha: bool,
     gray: bool,
-    quality: u32,
+    /// `None` when the file does not tell.
+    quality: Option<u32>,
     version: u64,
 }
 
 impl PendingSave {
-    /// Written next to the file first, so a failed write leaves the original untouched. Returns the version written.
-    pub fn write(self) -> Result<u64, SaveError> {
+    /// Written next to the file first, so a failed write leaves the original untouched. At the file's own quality, the
+    /// server's when unknown. Returns the version written.
+    pub fn write(self, server_quality: u32) -> Result<u64, SaveError> {
         let format = self.format.ok_or(SaveError::Format)?;
         // A gray image stays gray unless colour was painted on it.
         let gray = self.gray
@@ -96,7 +99,8 @@ impl PendingSave {
             (false, false) => DynamicImage::ImageRgb8(image.into_rgb8()),
             (false, true) => DynamicImage::ImageLuma8(image.into_luma8()),
         };
-        let bytes = pictures::encode(&image, format, self.quality).map_err(SaveError::Write)?;
+        let quality = self.quality.unwrap_or(server_quality);
+        let bytes = pictures::encode(&image, format, quality).map_err(SaveError::Write)?;
         let written = temporary(&self.path);
         fs::write(&written, bytes)
             .and_then(|()| fs::rename(&written, &self.path))
@@ -202,7 +206,7 @@ impl EditableImage {
     /// Saves on the spot, for the tests.
     #[cfg(test)]
     pub fn save(&mut self) -> Result<(), SaveError> {
-        let version = self.pending_save().write()?;
+        let version = self.pending_save().write(94)?;
         self.saved(version);
         Ok(())
     }
