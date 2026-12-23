@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
 use crate::cleanup::{self, CleanupError, Event};
+use crate::conflict::{self, ConflictState};
 use crate::editor::{self, Editor};
 use crate::manual::{self, ManualState};
 use crate::navigation::Page;
@@ -17,8 +18,8 @@ use crate::store::Uploads;
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
-    AppWindow, AutoSerie, EditorData, ManualData, ShortcutRow, UploadData, UploadError, UploadSettingsData,
-    UploadSource, UploadTab, auto_upload, fetch, serie_pick,
+    AppWindow, AutoSerie, ConflictData, EditorData, ManualData, ShortcutRow, UploadData, UploadError,
+    UploadSettingsData, UploadSource, UploadTab, auto_upload, fetch, serie_pick,
 };
 
 /// The progress of the auto upload.
@@ -45,6 +46,7 @@ pub struct UploadPage {
     errors: Rc<VecModel<UploadError>>,
     pub manual: ManualState,
     pub editor: RefCell<Option<Editor>>,
+    pub conflict: ConflictState,
 }
 
 impl UploadPage {
@@ -74,6 +76,7 @@ impl UploadPage {
             errors: Rc::default(),
             manual: ManualState::new(settings.zoom_columns),
             editor: RefCell::default(),
+            conflict: ConflictState::default(),
         })
     }
 
@@ -108,6 +111,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     attach_tabs(app, window.global::<UploadData>());
     manual::attach(app, window.global::<ManualData>());
     editor::attach(app, window.global::<EditorData>());
+    conflict::attach(app, window.global::<ConflictData>());
     serie_pick::attach_links(app, window.global::<UploadSettingsData>());
     attach_shortcuts(app, &window.global::<UploadSettingsData>());
     attach_settings(app, &window.global::<UploadSettingsData>());
@@ -263,6 +267,7 @@ pub(crate) fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     match page.tab.get() {
         UploadTab::ManualCleanup => manual::show(app, page),
         UploadTab::ImageEditor => editor::show(app, page),
+        UploadTab::AutoUpload => conflict::show(app, page),
         _ => {}
     }
 }

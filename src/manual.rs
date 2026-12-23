@@ -19,11 +19,11 @@ use crate::upload::UploadPage;
 use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures, storage};
 
-const MAX_COLUMNS: u32 = 20;
+pub const MAX_COLUMNS: u32 = 20;
 const SPACING: f32 = 8.0;
 /// The file name under each image.
 const NAME_HEIGHT: f32 = 20.0;
-const PREVIEW_WIDTH: u32 = 300;
+pub const PREVIEW_WIDTH: u32 = 300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
@@ -437,7 +437,7 @@ async fn decode(
 }
 
 /// Where each image goes: a grid of equal columns, each row as high as its highest image, the others centered in it.
-fn grid(sizes: &[(u32, u32)], columns: u32, width: f32) -> (Vec<(f32, f32, f32, f32)>, f32) {
+pub fn grid(sizes: &[(u32, u32)], columns: u32, width: f32) -> (Vec<(f32, f32, f32, f32)>, f32) {
     let columns = columns.max(1) as usize;
     let cell = ((width - SPACING * (columns - 1) as f32) / columns as f32).max(1.0);
     let mut places = Vec::with_capacity(sizes.len());
@@ -455,13 +455,13 @@ fn grid(sizes: &[(u32, u32)], columns: u32, width: f32) -> (Vec<(f32, f32, f32, 
 }
 
 /// How many images of about `image_width` fit side by side.
-fn columns_for(width: f32, image_width: u32) -> u32 {
+pub fn columns_for(width: f32, image_width: u32) -> u32 {
     let columns = ((width + SPACING) / (image_width as f32 + SPACING)).round();
     (columns as u32).clamp(1, MAX_COLUMNS)
 }
 
 /// The scroll position closest to `scroll` that leaves no blank under the last row.
-fn within(scroll: f32, view: f32, content: f32) -> f32 {
+pub fn within(scroll: f32, view: f32, content: f32) -> f32 {
     scroll.clamp((view - content).min(0.0), 0.0)
 }
 

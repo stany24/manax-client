@@ -13,6 +13,7 @@ mod categories;
 mod chapters;
 mod cleanup;
 mod collate;
+mod conflict;
 mod creation;
 mod editable;
 mod editor;

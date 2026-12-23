@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Texts } from "texts.slint";
 import { ManualCleanupTab } from "manual-cleanup.slint";
+import { ConflictData, ConflictView } from "conflict.slint";
 import { ImageEditorTab } from "image-editor.slint";
 import { InkButton, InkCard, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
@@ -345,7 +346,8 @@ export component UploadView inherits Rectangle {
             }
         }
         if UploadData.tab == UploadTab.image-editor: ImageEditorTab { }
-        if UploadData.tab == UploadTab.auto-upload: AutoUploadTab { }
+        if UploadData.tab == UploadTab.auto-upload && !ConflictData.open: AutoUploadTab { }
+        if UploadData.tab == UploadTab.auto-upload && ConflictData.open: ConflictView { }
     }
 }
 

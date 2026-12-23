@@ -1212,6 +1212,21 @@ msgstr "Ajouter"
 msgid "Merge"
 msgstr "Fusionner"
 
+msgid "{}: choose the chapter to keep."
+msgstr "{} : choisissez le chapitre à garder."
+
+msgid "Current chapter"
+msgstr "Chapitre actuel"
+
+msgid "New chapter"
+msgstr "Nouveau chapitre"
+
+msgid "Keep the current chapter"
+msgstr "Garder le chapitre actuel"
+
+msgid "Replace with the new chapter"
+msgstr "Remplacer par le nouveau chapitre"
+
 msgid "Series folders"
 msgstr "Dossiers des séries"
 
