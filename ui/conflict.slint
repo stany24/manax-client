@@ -1,0 +1,171 @@
+import { ScrollView } from "std-widgets.slint";
+import { InkButton, InkHeading, InkMuted, InkText, PageHeader } from "ink.slint";
+import { CleanupImage } from "manual-cleanup.slint";
+import { Texts } from "texts.slint";
+import { Theme } from "theme.slint";
+
+/// A chapter of the auto upload the server already has, filled by `src/conflict.rs`.
+export global ConflictData {
+    in property <bool> open;
+    // The serie folder and the file.
+    in property <string> name;
+    in property <[CleanupImage]> current-images;
+    in property <[CleanupImage]> new-images;
+    // Keys of `Texts`, empty once the pages are there.
+    in property <string> current-status;
+    in property <string> new-status;
+    in property <length> current-content-height;
+    in property <length> new-content-height;
+    in-out property <length> current-scroll-y;
+    in-out property <length> new-scroll-y;
+    // Of either chapter: both have the same size.
+    in-out property <length> view-width;
+    in-out property <length> view-height;
+    in property <length> scroll-step;
+    callback resized();
+    // Fewer images per row.
+    callback zoom(bool);
+    // True for the new chapter.
+    callback choose(bool);
+}
+
+component ChapterPane inherits VerticalLayout {
+    in property <string> title;
+    in property <string> action;
+    in property <string> status;
+    in property <[CleanupImage]> images;
+    in property <length> content-height;
+    in-out property <length> scroll-y;
+    callback chosen();
+    callback resized(length, length);
+
+    horizontal-stretch: 1;
+    min-width: 200px;
+    preferred-width: 200px;
+    spacing: 8px;
+
+    InkHeading {
+        text: root.title;
+    }
+
+    if root.status != "": InkMuted {
+        text: Texts.text(root.status);
+        wrap: word-wrap;
+    }
+
+    scroller := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: root.content-height;
+        content-y <=> root.scroll-y;
+        changed visible-width => {
+            root.resized(self.visible-width, self.visible-height);
+        }
+        changed visible-height => {
+            root.resized(self.visible-width, self.visible-height);
+        }
+        init => {
+            root.resized(self.visible-width, self.visible-height);
+        }
+
+        TouchArea {
+            x: 0;
+            y: 0;
+            width: scroller.visible-width;
+            height: max(root.content-height, scroller.visible-height);
+            scroll-event(event) => {
+                if event.modifiers.control {
+                    if event.delta-y != 0 {
+                        ConflictData.zoom(event.delta-y > 0);
+                    }
+                } else {
+                    // A wheel step is 60 logical pixels.
+                    root.scroll-y = clamp(root.scroll-y + ConflictData.scroll-step * (event.delta-y / 60px), min(0px, scroller.visible-height - root.content-height), 0px);
+                }
+                accept
+            }
+
+            for item in root.images: Rectangle {
+                x: item.x;
+                y: item.y;
+                width: item.width;
+                height: item.height;
+
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height - 20px;
+                    source: item.source;
+                    image-fit: contain;
+                }
+
+                InkText {
+                    y: parent.height - 18px;
+                    width: parent.width;
+                    text: item.name;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    InkButton {
+        text: root.action;
+        clicked => {
+            root.chosen();
+        }
+    }
+}
+
+export component ConflictView inherits VerticalLayout {
+    PageHeader {
+        title: Texts.text("ChapterAlreadyExists");
+    }
+
+    VerticalLayout {
+        padding: Theme.page-padding;
+        padding-top: Theme.spacing;
+        spacing: Theme.spacing;
+
+        InkText {
+            text: @tr("{}: choose the chapter to keep.", ConflictData.name);
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.spacing;
+
+            ChapterPane {
+                title: @tr("Current chapter");
+                action: @tr("Keep the current chapter");
+                status: ConflictData.current-status;
+                images: ConflictData.current-images;
+                content-height: ConflictData.current-content-height;
+                scroll-y <=> ConflictData.current-scroll-y;
+                chosen => {
+                    ConflictData.choose(false);
+                }
+            }
+
+            ChapterPane {
+                title: @tr("New chapter");
+                action: @tr("Replace with the new chapter");
+                status: ConflictData.new-status;
+                images: ConflictData.new-images;
+                content-height: ConflictData.new-content-height;
+                scroll-y <=> ConflictData.new-scroll-y;
+                resized(width, height) => {
+                    ConflictData.view-width = width;
+                    ConflictData.view-height = height;
+                    ConflictData.resized();
+                }
+                chosen => {
+                    ConflictData.choose(true);
+                }
+            }
+        }
+    }
+}

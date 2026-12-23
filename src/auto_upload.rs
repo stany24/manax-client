@@ -9,12 +9,14 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use manax_library::ErrorCode;
 use manax_library::dto::chapter::NewChapterDto;
 use slint::{Model, SharedString};
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::chapters::{self, name_of};
+use crate::conflict::{self, Choice};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
@@ -38,6 +40,28 @@ impl SerieFolder {
     fn numbers(&self) -> impl Iterator<Item = u32> {
         self.chapters.iter().filter_map(|file| number_of(file))
     }
+}
+
+/// A chapter the server has already.
+struct Conflict {
+    file: PathBuf,
+    number: u32,
+    error: UploadError,
+}
+
+/// A serie whose conflicts are asked about once everything else is uploaded.
+struct Conflicts<'a> {
+    row: usize,
+    serie: &'a SerieFolder,
+    serie_id: i64,
+    /// Another of its chapters failed.
+    failed: bool,
+    chapters: Vec<Conflict>,
+}
+
+enum Refusal {
+    Exists(Conflict),
+    Failed(UploadError),
 }
 
 fn number_of(file: &Path) -> Option<u32> {
@@ -212,15 +236,19 @@ async fn run(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session) -> Result<
         .map(|link| (link.directory, link.serie_id))
         .collect();
 
+    let mut conflicts = Vec::new();
     for (row, serie) in series.iter().enumerate() {
         if let Some(&serie_id) = links.get(&serie.name) {
-            upload_serie(app, page, session, row, serie, serie_id).await;
+            conflicts.extend(upload_serie(app, page, session, row, serie, serie_id).await);
         }
     }
     for (row, serie) in series.iter().enumerate() {
         if !links.contains_key(&serie.name) {
-            link_and_upload(app, page, session, row, serie).await;
+            conflicts.extend(link_and_upload(app, page, session, row, serie).await);
         }
+    }
+    for conflicts in conflicts {
+        resolve(app, page, session, conflicts).await;
     }
     Ok(())
 }
@@ -265,7 +293,13 @@ fn set_status(page: &UploadPage, row: usize, status: &'static str) {
     update(page, row, |serie| serie.status = SharedString::from(status));
 }
 
-async fn link_and_upload(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, row: usize, serie: &SerieFolder) {
+async fn link_and_upload<'a>(
+    app: &Rc<App>,
+    page: &Rc<UploadPage>,
+    session: &Session,
+    row: usize,
+    serie: &'a SerieFolder,
+) -> Option<Conflicts<'a>> {
     let first = serie.numbers().min();
     let mut serie_id = None;
     if is_current(app, page) {
@@ -298,36 +332,106 @@ async fn link_and_upload(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session
                 .processed
                 .set((done, total.saturating_sub(serie.chapters.len())));
             upload::show(app, page);
+            None
         }
     }
 }
 
-async fn upload_serie(
+/// Returns the chapters the server has already, if any: the serie is not finished before a choice is made for them.
+async fn upload_serie<'a>(
     app: &Rc<App>,
     page: &Rc<UploadPage>,
     session: &Session,
     row: usize,
-    serie: &SerieFolder,
+    serie: &'a SerieFolder,
     serie_id: i64,
-) {
+) -> Option<Conflicts<'a>> {
     let title = serie_pick::title_of(app, serie_id);
     update(page, row, |shown| {
         shown.title = title.into();
         shown.status = "Uploading".into();
     });
     let mut failed = false;
+    let mut chapters = Vec::new();
     for file in &serie.chapters {
         match upload_chapter(app, session, serie, file, serie_id).await {
             Ok(()) => update(page, row, |shown| shown.uploaded += 1),
-            Err(error) => {
+            // Counted once a choice is made.
+            Err(Refusal::Exists(conflict)) => {
+                chapters.push(conflict);
+                continue;
+            }
+            Err(Refusal::Failed(error)) => {
                 failed = true;
                 page.auto.errors.push(error);
             }
         }
-        let (done, total) = page.auto.processed.get();
-        page.auto.processed.set((done + 1, total));
-        upload::show(app, page);
+        processed(app, page);
     }
+    if chapters.is_empty() {
+        finish(page, row, serie, failed);
+        return None;
+    }
+    set_status(page, row, "WaitingForUser");
+    Some(Conflicts {
+        row,
+        serie,
+        serie_id,
+        failed,
+        chapters,
+    })
+}
+
+fn processed(app: &Rc<App>, page: &Rc<UploadPage>) {
+    let (done, total) = page.auto.processed.get();
+    page.auto.processed.set((done + 1, total));
+    upload::show(app, page);
+}
+
+/// Asks which chapter to keep, for each one the server has already. Not over another page: the files stay then.
+async fn resolve(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, conflicts: Conflicts<'_>) {
+    let Conflicts {
+        row,
+        serie,
+        serie_id,
+        mut failed,
+        chapters,
+    } = conflicts;
+    for Conflict { file, number, error } in chapters {
+        let choice = if is_current(app, page) {
+            let name = format!("{}/{}", serie.name, name_of(&file));
+            conflict::ask(app, page, session, name, &file, (serie_id, number)).await
+        } else {
+            None
+        };
+        let outcome = match choice {
+            Some(Choice::New) => {
+                set_status(page, row, "Uploading");
+                let sent = send(app, session, serie, &file, (serie_id, number), true).await;
+                if sent.is_ok() {
+                    update(page, row, |shown| shown.uploaded += 1);
+                }
+                sent.map_err(|refusal| match refusal {
+                    Refusal::Exists(conflict) => conflict.error,
+                    Refusal::Failed(error) => error,
+                })
+            }
+            // The new one is not needed any more.
+            Some(Choice::Current) => discard(app, session, serie, &file, (serie_id, number)).await,
+            None => Err(error),
+        };
+        if let Err(error) = outcome {
+            failed = true;
+            page.auto.errors.push(error);
+        }
+        set_status(page, row, "WaitingForUser");
+        processed(app, page);
+    }
+    finish(page, row, serie, failed);
+    upload::show(app, page);
+}
+
+fn finish(page: &UploadPage, row: usize, serie: &SerieFolder, failed: bool) {
     set_status(page, row, if failed { "Failed" } else { "Uploaded" });
     if !failed {
         // Only removed when nothing is left in it.
@@ -341,17 +445,30 @@ async fn upload_chapter(
     serie: &SerieFolder,
     file: &Path,
     serie_id: i64,
-) -> Result<(), UploadError> {
-    let name = format!("{}/{}", serie.name, name_of(file));
+) -> Result<(), Refusal> {
     let Some(number) = number_of(file) else {
-        return Err(error_of("NoChapterNumber", name, String::new()));
+        let name = format!("{}/{}", serie.name, name_of(file));
+        return Err(Refusal::Failed(error_of("NoChapterNumber", name, String::new())));
     };
+    send(app, session, serie, file, (serie_id, number), false).await
+}
+
+/// Uploads the chapter, over the one of the server with `replace`.
+async fn send(
+    app: &Rc<App>,
+    session: &Session,
+    serie: &SerieFolder,
+    file: &Path,
+    (serie_id, number): (i64, u32),
+    replace: bool,
+) -> Result<(), Refusal> {
+    let name = format!("{}/{}", serie.name, name_of(file));
     let (api, path) = (session.api(), file.to_path_buf());
     let archive = compute(move || fs::read(path)).await.map_err(|error| {
         tracing::warn!(%error, "could not read a chapter to upload");
-        error_of("Upload", name.clone(), error.to_string())
+        Refusal::Failed(error_of("Upload", name.clone(), error.to_string()))
     })?;
-    let chapter = NewChapterDto {
+    let mut chapter = NewChapterDto {
         number,
         serie_id,
         ..Default::default()
@@ -359,15 +476,48 @@ async fn upload_chapter(
     let uploader = api.clone();
     background(async move {
         let archive = prepare::chapter(&uploader, archive).await?;
-        uploader.upload_chapter(&chapter, archive).await
+        if replace {
+            // A replacement without a title would erase the one it has.
+            chapter.title = conflict::existing(&uploader, serie_id, number).await?.title;
+            uploader.replace_chapter(&chapter, archive).await
+        } else {
+            uploader.upload_chapter(&chapter, archive).await
+        }
     })
     .await
-    .map_err(|error| error_of("Upload", name.clone(), session.failed(&error)))?;
+    .map_err(|error| {
+        let exists = error.code() == Some(ErrorCode::ChapterAlreadyExists);
+        let error = error_of("Upload", name, session.failed(&error));
+        if exists {
+            Refusal::Exists(Conflict {
+                file: file.to_path_buf(),
+                number,
+                error,
+            })
+        } else {
+            Refusal::Failed(error)
+        }
+    })?;
+    discard(app, session, serie, file, (serie_id, number))
+        .await
+        .map_err(Refusal::Failed)
+}
+
+/// Moves the file, sent or not wanted, to the upload trash.
+async fn discard(
+    app: &Rc<App>,
+    session: &Session,
+    serie: &SerieFolder,
+    file: &Path,
+    (serie_id, number): (i64, u32),
+) -> Result<(), UploadError> {
+    let name = format!("{}/{}", serie.name, name_of(file));
+    let api = session.api();
     let (trash, path, folder) = (app.trash.clone(), file.to_path_buf(), serie.name.clone());
     compute(move || trash.keep(&api.authority(), &path, &folder, serie_id, number))
         .await
         .map_err(|error| {
-            tracing::warn!(%error, "could not move an uploaded chapter to the trash");
+            tracing::warn!(%error, "could not move a chapter to the trash");
             error_of("Upload", name, error.to_string())
         })
 }

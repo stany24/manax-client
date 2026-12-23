@@ -19,7 +19,7 @@ use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, about, account, browse, issues, person, persons, popup, ranks, reader, reading_history,
+    Screen, Section, about, account, browse, conflict, issues, person, persons, popup, ranks, reader, reading_history,
     serie_page, server_settings, stats, tags, upload, users,
 };
 
@@ -135,8 +135,8 @@ impl Page {
             Page::Person(page) => person::closed(app, page),
             Page::Users(page) => users::closed(app, page),
             Page::ServerSettings(page) => server_settings::closed(app, page),
-            // A fetch goes on, into the page's own models.
-            Page::Upload(_) => {}
+            // A fetch goes on, into the page's own models; a chapter waiting for a choice is left.
+            Page::Upload(page) => conflict::cancel(page),
             // No typed password stays behind.
             Page::Settings => account::clear(app),
             Page::About => {}
