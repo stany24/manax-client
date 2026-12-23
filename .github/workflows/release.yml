@@ -1,0 +1,67 @@
+# Runs on the GitHub mirror. Builds the archives of a release and keeps them as artifacts; publishes nothing.
+name: Release builds
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.100.1"
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, system: linux }
+          - { os: windows-latest, system: windows }
+          - { os: macos-latest, system: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      # Windows runners would turn the line ends into CRLF.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: manax-client
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/manax-library
+          # A release is built with the same tag of its sibling, anything else with its main branch.
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
+          # SIBLINGS_TOKEN is needed only while the sibling is private.
+          token: ${{ secrets.SIBLINGS_TOKEN || github.token }}
+          path: manax-library
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+      - if: matrix.system == 'macos'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      # The licenses are the same for every system: checked once.
+      - if: matrix.system == 'linux'
+        run: cargo install cargo-about --locked --features cli
+      - name: Build
+        working-directory: manax-client
+        env:
+          SKIP_LICENSES: ${{ matrix.system != 'linux' && '1' || '' }}
+        run: packaging/release.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manax-client-${{ matrix.system }}
+          path: |
+            manax-client/dist/*.tar.gz
+            manax-client/dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
