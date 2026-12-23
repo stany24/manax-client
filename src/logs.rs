@@ -87,6 +87,9 @@ mod tests {
     fn a_failed_call_is_logged_without_the_server_address() {
         let folder = std::env::temp_dir().join(format!("manax-client-logs-test-{}", std::process::id()));
         let subscriber = tracing_subscriber::registry().with(files(&folder).unwrap());
+        // With a single subscriber alive, tracing asks only that of the thread first to reach a log line whether anyone
+        // wants it: another test's failed call, made meanwhile, would silence the line for this one too.
+        let _second = tracing::Dispatch::new(tracing_subscriber::registry());
         // A port nothing listens on: the call cannot reach it.
         let address = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
