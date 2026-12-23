@@ -136,11 +136,19 @@ impl Edits {
         outcome
     }
 
-    /// Merges `image` with `next`, the page after it, into one file named as `image`.
-    pub fn merge(&mut self, chapter: &Path, image: &Path, next: &Path) -> Result<(), pictures::PictureError> {
+    /// Merges `image` with `next`, the page after it, into one file named as `image`, at the quality of `next`, the
+    /// server's when unknown.
+    pub fn merge(
+        &mut self,
+        chapter: &Path,
+        image: &Path,
+        next: &Path,
+        server_quality: u32,
+    ) -> Result<(), pictures::PictureError> {
         let format = format_of(image).ok_or_else(|| io::Error::other("the format of the page cannot be written"))?;
         let merged = spread(pictures::decode(next)?, pictures::decode(image)?)?;
-        let bytes = pictures::encode(&merged, format, pictures::source_quality(next)?)?;
+        let quality = pictures::source_quality(next)?.unwrap_or(server_quality);
+        let bytes = pictures::encode(&merged, format, quality)?;
         let written = temporary(image);
         fs::write(&written, bytes).inspect_err(|_| {
             let _ = fs::remove_file(&written);
@@ -238,7 +246,7 @@ mod tests {
         let mut edits = Edits::new(trash.clone());
 
         edits.delete(&chapter, &pages[2..]).unwrap();
-        edits.merge(&chapter, &pages[0], &pages[1]).unwrap();
+        edits.merge(&chapter, &pages[0], &pages[1], 94).unwrap();
         assert_eq!(images(&chapter).unwrap(), [pages[0].clone()]);
         // 12 pixels wide shrunk to the widest page, the next page on the left.
         let merged = pictures::decode(&pages[0]).unwrap().into_rgb8();

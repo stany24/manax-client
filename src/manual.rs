@@ -15,7 +15,7 @@ use crate::app::{App, bind};
 use crate::navigation::Page;
 use crate::runtime::{compute, page_permits};
 use crate::ui_int::{to_ui, ui_index};
-use crate::upload::UploadPage;
+use crate::upload::{UploadPage, page_quality};
 use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures, storage};
 
@@ -573,11 +573,12 @@ fn run(app: &Rc<App>, page: &Rc<UploadPage>, command: Command, image: Option<usi
             let edits = state.edits.clone();
             let (app, page) = (app.clone(), page.clone());
             App::spawn(async move {
+                let quality = page_quality(&app).await;
                 let merged = compute(move || {
                     edits
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .merge(&chapter, &path, &next)
+                        .merge(&chapter, &path, &next, quality)
                 })
                 .await;
                 page.manual.busy.set(false);

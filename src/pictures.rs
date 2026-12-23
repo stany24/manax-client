@@ -189,17 +189,17 @@ pub fn fits(bytes: &[u8], format: ImageFormat, max_width: u32) -> bool {
     })
 }
 
-/// The quality a file was written with, 0 when it does not tell: only JPEG (estimated from its tables) and lossless
-/// WebP do.
-pub fn source_quality(path: &Path) -> Result<u32, PictureError> {
+/// The quality a file was written with, `None` when it does not tell: only JPEG (estimated from its tables) and lossless
+/// WebP do. The server's is used then.
+pub fn source_quality(path: &Path) -> Result<Option<u32>, PictureError> {
     let start = start_of(path)?;
     if start.starts_with(&[0xFF, 0xD8]) {
-        return Ok(jpeg_quality(&std::fs::read(path)?));
+        return Ok(Some(jpeg_quality(&std::fs::read(path)?)).filter(|quality| *quality > 0));
     }
     if start.starts_with(b"RIFF") && start.get(8..) == Some(b"WEBP") && is_lossless_webp(&std::fs::read(path)?) {
-        return Ok(100);
+        return Ok(Some(100));
     }
-    Ok(0)
+    Ok(None)
 }
 
 fn is_lossless_webp(data: &[u8]) -> bool {

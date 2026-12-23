@@ -171,11 +171,16 @@ fn part_count(width: u32, height: u32) -> u32 {
     (f64::from(height) / f64::from(SPLIT_HEIGHT)).round_ties_even() as u32
 }
 
-/// Writes an image in the server's format and width, split when too tall. Left as it is when it already fits.
+/// Writes an image in the server's format and width, split when too tall. Left as it is when it already fits. At the
+/// server's quality, or the image's own if known and lower.
 fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> {
-    let quality = pictures::source_quality(file)?;
+    let source = pictures::source_quality(file)?;
+    let quality = source.map_or(settings.image_quality, |source| source.min(settings.image_quality));
     let extension = settings.image_format.extension();
-    if !has_extension(file, &["jxl"]) && has_extension(file, &[extension]) && quality <= settings.image_quality {
+    if !has_extension(file, &["jxl"])
+        && has_extension(file, &[extension])
+        && source.is_none_or(|source| source <= settings.image_quality)
+    {
         let (width, height) = pictures::dimensions(file)?;
         if part_count(width, height) == 1 && width <= settings.max_chapter_width {
             return Ok(());
@@ -190,12 +195,6 @@ fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> 
     if image.color().has_alpha() {
         image = DynamicImage::ImageRgb8(image.into_rgb8());
     }
-    let quality = if quality >= settings.image_quality {
-        settings.image_quality
-    } else {
-        quality
-    };
-
     let part_height = image.height() / parts;
     let mut encoded = Vec::new();
     for part in 0..parts {
@@ -284,7 +283,7 @@ fn replace(original: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result<(), PictureE
 fn merge_small_images(options: &Options, report: &(impl Fn(Event) + Sync)) -> io::Result<()> {
     for serie in entries(&options.processing)?.into_iter().filter(|path| path.is_dir()) {
         for chapter in entries(&serie)?.into_iter().filter(|path| path.is_dir()) {
-            if let Err(failure) = merge_chapter(&chapter, options.small_image_height) {
+            if let Err(failure) = merge_chapter(&chapter, options.small_image_height, options.settings.image_quality) {
                 report(error(options, "MergeImages", &chapter, failure.to_string()));
             }
         }
@@ -293,7 +292,7 @@ fn merge_small_images(options: &Options, report: &(impl Fn(Event) + Sync)) -> io
 }
 
 /// Appends each run of short images to the one before them.
-fn merge_chapter(chapter: &Path, small_height: u32) -> Result<(), PictureError> {
+fn merge_chapter(chapter: &Path, small_height: u32, server_quality: u32) -> Result<(), PictureError> {
     let mut images: Vec<PathBuf> = entries(chapter)?
         .into_iter()
         .filter(|file| file.is_file() && has_extension(file, &IMAGE_EXTENSIONS))
@@ -306,15 +305,16 @@ fn merge_chapter(chapter: &Path, small_height: u32) -> Result<(), PictureError> 
             end += 1;
         }
         if end - start > 1 {
-            merge(&images[start..end])?;
+            merge(&images[start..end], server_quality)?;
         }
         start = end;
     }
     Ok(())
 }
 
-/// One below the other, left aligned on white, into the first, decoding and encoding each page once.
-fn merge(images: &[PathBuf]) -> Result<(), PictureError> {
+/// One below the other, left aligned on white, into the first, decoding and encoding each page once. At the quality of
+/// the first, the server's when unknown.
+fn merge(images: &[PathBuf], server_quality: u32) -> Result<(), PictureError> {
     let target = &images[0];
     let format = match target.extension().map(OsStr::to_ascii_lowercase) {
         Some(extension) if extension == "png" => ImageFormat::Png,
@@ -322,7 +322,7 @@ fn merge(images: &[PathBuf]) -> Result<(), PictureError> {
         Some(extension) if extension == "jpg" || extension == "jpeg" => ImageFormat::Jpeg,
         _ => return Err(io::Error::other("this format cannot be written").into()),
     };
-    let quality = pictures::source_quality(target)?;
+    let quality = pictures::source_quality(target)?.unwrap_or(server_quality);
     let pages = images
         .iter()
         .map(|image| pictures::decode(image))
@@ -547,6 +547,25 @@ mod tests {
         for name in ["broken.cbz", "broken.png", "same.png", "same.jpg"] {
             assert!(chapter.join(name).is_file(), "{name}");
         }
+    }
+
+    /// PNG, like HEIF, AVIF, JPEG XL and lossy WebP, tells no quality.
+    #[test]
+    fn a_page_of_unknown_quality_is_written_at_the_servers() {
+        let folder = TestFolder::new();
+        let chapter = folder.path().join("Serie/Chapter");
+        fs::create_dir_all(&chapter).unwrap();
+        let image = DynamicImage::ImageRgb8(RgbImage::from_fn(200, 200, |x, y| {
+            [(x * 37 % 256) as u8, (y * 91 % 256) as u8, (x * y % 256) as u8].into()
+        }));
+        fs::write(chapter.join("1.png"), encode(&image, ImageFormat::Png, 0).unwrap()).unwrap();
+
+        assert_eq!(run(folder.path()), []);
+
+        let quality = SettingsDataDto::default().image_quality;
+        let expected = encode(&image, ImageFormat::Webp, quality).unwrap();
+        assert_ne!(expected, encode(&image, ImageFormat::Webp, 0).unwrap());
+        assert!(fs::read(chapter.join("1.webp")).unwrap() == expected);
     }
 
     #[test]
