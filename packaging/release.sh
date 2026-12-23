@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Builds releases into dist/ from Linux, cross-compiling the other systems.
+# Builds releases into dist/ from Linux, cross-compiling the other systems. On Windows (Git Bash) and macOS, builds that
+# system's own, with its own tools.
 # Usage: packaging/release.sh [linux] [windows] [macos]
+# SKIP_LICENSES=1 leaves out the check of the licenses, which needs cargo-about and jq.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,22 +46,28 @@ linux() {
 }
 
 windows() {
-    need cargo-xwin clang lld-link llvm-rc cmake 7z
     local triple=x86_64-pc-windows-msvc
-    # clang-cl, unlike MSVC, refuses libwebp's SSE4.1 code without the flag. Passed through `CL`, as cargo-xwin sets CFLAGS.
     # No Visual C++ redistributable to install, no NASM needed to build the TLS library.
-    RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" AWS_LC_SYS_PREBUILT_NASM=1 \
-        CL="/clang:-msse4.1" \
-        cargo xwin build --release --locked --target "$triple"
+    local -x RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static" AWS_LC_SYS_PREBUILT_NASM=1
+    if [[ $(uname -s) == MINGW* ]]; then
+        need cmake 7z
+        cargo build --release --locked --target "$triple"
+    else
+        need cargo-xwin clang lld-link llvm-rc cmake 7z
+        # clang-cl, unlike MSVC, refuses libwebp's SSE4.1 code without the flag. Passed through `CL`, as cargo-xwin sets
+        # CFLAGS.
+        CL="/clang:-msse4.1" cargo xwin build --release --locked --target "$triple"
+    fi
     stage windows-x86_64
     cp "$target/$triple/release/manax-client.exe" "dist/$name/"
     (cd dist && 7z a -bd "$name.zip" "$name" >/dev/null)
 }
 
-macos() {
+# The two binaries of the macOS release, cross-compiled. Sets $binaries.
+macos_cross() {
     need clang ld64.lld llvm-ar llvm-lipo
     [[ -d ${SDKROOT:-} ]] || { echo "SDKROOT must point at a macOS SDK" >&2; exit 1; }
-    local arch triple var flags binaries=()
+    local arch triple var flags
     for arch in x86_64 arm64; do
         triple="${arch/arm64/aarch64}-apple-darwin"
         var=${triple//-/_}
@@ -70,18 +78,41 @@ macos() {
             cargo build --release --locked --target "$triple"
         binaries+=("$target/$triple/release/manax-client")
     done
+}
+
+# The same on a Mac, with Xcode's tools.
+macos_native() {
+    need lipo codesign
+    local triple
+    for triple in x86_64-apple-darwin aarch64-apple-darwin; do
+        MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --target "$triple"
+        binaries+=("$target/$triple/release/manax-client")
+    done
+}
+
+macos() {
+    local binaries=() lipo=llvm-lipo
+    if [[ $(uname -s) == Darwin ]]; then
+        lipo=lipo
+        macos_native
+    else
+        macos_cross
+    fi
     stage macos-universal
     local app="dist/$name/Manax.app/Contents"
     mkdir -p "$app/MacOS" "$app/Resources"
     # One binary for Intel and Apple Silicon; the linker has signed the latter ad hoc.
-    llvm-lipo -create "${binaries[@]}" -output "$app/MacOS/manax-client"
+    "$lipo" -create "${binaries[@]}" -output "$app/MacOS/manax-client"
     sed "s/@VERSION@/$version/g" packaging/Info.plist >"$app/Info.plist"
     cp packaging/icon.icns "$app/Resources/manax-client.icns"
     # Not notarized: the first start has to be allowed by hand.
-    if command -v rcodesign >/dev/null; then
+    if [[ $(uname -s) == Darwin ]]; then
+        codesign --force --sign - "dist/$name/Manax.app"
+    elif command -v rcodesign >/dev/null; then
         rcodesign sign "dist/$name/Manax.app"
     fi
-    tar -C dist -czf "dist/$name.tar.gz" "$name"
+    # On a Mac, tar would add its own "._" files.
+    COPYFILE_DISABLE=1 tar -C dist -czf "dist/$name.tar.gz" "$name"
 }
 
 if (($# == 0)); then
@@ -94,11 +125,13 @@ if (($# == 0)); then
 fi
 
 # The About page shows the licenses built in: they must be those of Cargo.lock, and committed.
-packaging/licenses.sh
-git diff --quiet -- packaging/third-party-licenses.json || {
-    echo "the licenses changed: commit packaging/third-party-licenses.json" >&2
-    exit 1
-}
+if [[ -z ${SKIP_LICENSES:-} ]]; then
+    packaging/licenses.sh
+    git diff --quiet -- packaging/third-party-licenses.json || {
+        echo "the licenses changed: commit packaging/third-party-licenses.json" >&2
+        exit 1
+    }
+fi
 
 for system in "$@"; do
     case $system in
