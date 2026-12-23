@@ -68,7 +68,9 @@ The steps, each on its own tab:
 3. **Manual cleanup** shows each chapter page by page, to delete, merge or crop pages.
 4. **Auto upload** packs each chapter as a CBZ and uploads it. The first time, each series folder is linked to a
    series on the server: the client offers those with the same name or whose chapters it follows, or creates a new
-   series named after the folder. The link is remembered for the next uploads.
+   series named after the folder. The link is remembered for the next uploads. Folders of a series with the same chapter
+   number, such as 12.1 and 12.2, can be merged into one chapter first. When the server already has a chapter, both are
+   shown side by side at the end, and you keep one.
 
 **Image conversion.** The server stores pages in one format, WebP at quality 94 and at most 800 px wide unless the
 owner changes it in Server settings › Storage (JPEG, PNG or WebP, quality, widths up to 8000 px). 800 px can look soft
@@ -100,12 +102,13 @@ as examples.
 Download the archive for your system from the [releases](https://git.stan-gouvernon.ch/Stany24/manax-client/releases),
 from the same release as your server:
 
-- **Linux** (`linux-x86_64.tar.gz`): the `manax-client` binary, a `.desktop` file and an icon. It needs fontconfig and
-  FreeType, which desktop systems already have. x86_64 only, and no distribution package yet.
+- **Linux** (`linux-x86_64.tar.gz`): the `manax-client` binary, a `.desktop` file and an icon. It needs glibc 2.28
+  or newer (Debian 10, Ubuntu 20.04, Fedora 29 or later; not Alpine), and fontconfig and FreeType, which desktop
+  systems already have. x86_64 only, and no distribution package yet.
 - **Windows** (`windows-x86_64.zip`): `manax-client.exe`, nothing to install. It is not signed: if SmartScreen stops it,
   choose More info › Run anyway.
-- **macOS** (`macos-universal.tar.gz`): `Manax.app`, for Intel and Apple silicon. It is not notarized: the first time,
-  open it with right click › Open, or allow it in System Settings › Privacy & Security.
+- **macOS** (`macos-universal.tar.gz`): `Manax.app`, for Intel and Apple silicon. It is not notarized: macOS
+  refuses it the first time, then allow it in System Settings › Privacy & Security › Open Anyway.
 
 Start it, enter the address of your server (for example `http://your-server:5246`) and sign in. On a new server, it
 asks you to create the owner account.
@@ -131,14 +134,19 @@ cargo run --release
 ```
 
 `cargo test` runs the test suite. `packaging/release.sh` builds the release archives from Linux, cross-compiling
-Windows and macOS. It needs `cargo-about` and `jq`, plus `cargo-xwin`, `clang`, `lld`, `cmake` and `7z` for Windows,
-and a macOS SDK in `SDKROOT` for macOS.
+Windows and macOS. It needs `cargo-about` and `jq`, plus Docker for Linux, `cargo-xwin`, `clang`, `lld`, `cmake` and
+`7z` for Windows, and a macOS SDK in `SDKROOT` for macOS.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome, as issues and pull requests in the repository they concern (see the
-table at the top). When reporting a bug, attach the day's `anonymized-logs` file from the `logs` folder above: it names
-no title, path or address.
+Bug reports, ideas and pull requests are welcome on the GitHub mirror of the repository they concern:
+[server](https://github.com/stany24/manax-server/issues), [client](https://github.com/stany24/manax-client/issues),
+[backup](https://github.com/stany24/manax-backup/issues) or
+[library](https://github.com/stany24/manax-library/issues). Pull requests are merged by hand into the main repository,
+which the mirror follows.
+
+When reporting a bug, attach the day's `anonymized-logs` file from the `logs` folder above. It hides titles, paths and
+addresses, but error messages are written as they are and may still hold some: read it before posting it.
 
 ## License
 
