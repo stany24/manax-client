@@ -1,4 +1,18 @@
+use std::thread;
+
+/// Windows gives the main thread 1 MB, too little for the Slint compiler when it is built unoptimized, as build
+/// scripts are in a release.
+const STACK_SIZE: usize = 64 * 1024 * 1024;
+
 fn main() {
+    let compilation = thread::Builder::new().stack_size(STACK_SIZE).spawn(compile);
+    compilation
+        .expect("no thread to compile Slint in")
+        .join()
+        .expect("Slint build failed");
+}
+
+fn compile() {
     // The `.po` files are compiled in; texts written without a context are looked up without one.
     let config = slint_build::CompilerConfiguration::new()
         .with_bundled_translations("../translations")
