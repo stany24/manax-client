@@ -57,6 +57,8 @@ pub struct Appearance {
     pub language: Option<String>,
     /// Whether the serie page lists the chapters from the last one, rather than from the first.
     pub chapters_newest_first: bool,
+    /// Whether the libraries share one search, filter and order, and the categories another, rather than having one each.
+    pub shared_filters: bool,
 }
 
 impl Default for Appearance {
@@ -70,6 +72,7 @@ impl Default for Appearance {
             preview_title_lines: 2,
             language: None,
             chapters_newest_first: true,
+            shared_filters: true,
         }
     }
 }
@@ -436,6 +439,7 @@ mod tests {
         assert_eq!(appearance.accent, ACCENTS[0]);
         assert_eq!(appearance.language, None);
         assert!(appearance.chapters_newest_first);
+        assert!(appearance.shared_filters);
 
         let appearance = Appearance {
             mode: Mode::Light,
@@ -446,6 +450,7 @@ mod tests {
             preview_title_lines: 3,
             language: Some("fr".into()),
             chapters_newest_first: false,
+            shared_filters: false,
         };
         let text = serde_json::to_string(&appearance).unwrap();
         assert_eq!(serde_json::from_str::<Appearance>(&text).unwrap(), appearance);

@@ -13,6 +13,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::filter::Filter;
+use crate::filter_memory::SharedFilter;
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, SerieCard, SerieRow};
@@ -51,17 +52,20 @@ impl Source {
     }
 }
 
-/// The grid of one library or category. Each one has its own filter, list, posters and scroll position.
+/// The grid of one library or category. Each one has its own list, posters and scroll position; its filter is one of
+/// `App::filters`.
 pub struct SeriesPage {
     source: RefCell<Source>,
+    filter: RefCell<SharedFilter>,
     state: RefCell<SeriesState>,
 }
 
 impl SeriesPage {
     /// Follows the store as long as it lives.
-    pub fn new(app: &Rc<App>, source: Source) -> Rc<Self> {
+    pub fn new(app: &Rc<App>, source: Source, filter: SharedFilter) -> Rc<Self> {
         let page = Rc::new(Self {
             source: RefCell::new(source),
+            filter: RefCell::new(filter),
             state: RefCell::default(),
         });
         app.store().subscribe(&page, changed);
@@ -70,7 +74,8 @@ impl SeriesPage {
 
     /// The filter of the grid; [`refilter`] applies a change to it.
     pub fn with_filter<R>(&self, work: impl FnOnce(&mut Filter) -> R) -> R {
-        work(&mut self.state.borrow_mut().filter)
+        let filter = self.filter.borrow().clone();
+        work(&mut filter.borrow_mut())
     }
 }
 
@@ -85,7 +90,8 @@ enum Load {
 pub struct SeriesState {
     load: Load,
     status: String,
-    filter: Filter,
+    /// The filter the series shown passed.
+    applied: Filter,
     /// The list's `content-y`, saved when the page closes.
     scroll: f32,
     series: Vec<SerieEntry>,
@@ -110,7 +116,7 @@ impl Default for SeriesState {
         Self {
             load: Load::NotStarted,
             status: String::new(),
-            filter: Filter::default(),
+            applied: Filter::default(),
             scroll: 0.0,
             series: Vec::new(),
             positions: HashMap::new(),
@@ -384,8 +390,9 @@ fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
     {
         let mut state = page.state.borrow_mut();
         state.total = series.len();
+        state.applied = page.with_filter(|filter| filter.clone());
         let entries = state
-            .filter
+            .applied
             .apply(series)
             .into_iter()
             .map(|serie| SerieEntry {
@@ -412,6 +419,21 @@ pub fn set_source(app: &Rc<App>, page: &Rc<SeriesPage>, source: Source) {
         return;
     }
     *page.source.borrow_mut() = source;
+    refilter(app, page);
+}
+
+/// Takes this filter, before the grid is shown: another than the one it was last shown with shows it from the top.
+pub fn use_filter(app: &Rc<App>, page: &Rc<SeriesPage>, filter: SharedFilter) {
+    let same = *filter.borrow() == page.state.borrow().applied;
+    *page.filter.borrow_mut() = filter;
+    if same {
+        return;
+    }
+    {
+        let mut state = page.state.borrow_mut();
+        state.scroll = 0.0;
+        state.offset = 0.0;
+    }
     refilter(app, page);
 }
 

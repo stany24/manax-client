@@ -13,6 +13,7 @@ use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::app::{App, bind};
 use crate::filter::{Choice, Filter, SortMode};
+use crate::filter_memory::TabFilters;
 use crate::models::patch;
 use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
@@ -28,8 +29,6 @@ const SUGGESTIONS: usize = 8;
 
 pub struct BrowsePage {
     kind: Kind,
-    /// The tag the grid of each library starts filtered on.
-    tag: Option<i64>,
     state: RefCell<BrowseState>,
 }
 
@@ -54,7 +53,7 @@ impl Categories {
 struct BrowseState {
     /// The library shown, or `RECENT`.
     selected: i64,
-    /// Made when their tab is first shown; each keeps its filter and scroll position.
+    /// Made when their tab is first shown; each keeps its scroll position.
     grids: HashMap<i64, Rc<SeriesPage>>,
     /// A key of `Texts`.
     status: String,
@@ -67,10 +66,10 @@ struct BrowseState {
 impl BrowsePage {
     /// The home page. Follows the store as long as it lives.
     pub fn new(app: &Rc<App>) -> Rc<Self> {
-        Self::make(app, Kind::Home(Recent::new(app)), RECENT, None)
+        Self::make(app, Kind::Home(Recent::new(app)), RECENT)
     }
 
-    /// The home page on the library with the most series of this tag, each library filtered on it.
+    /// The home page on the library with the most series of this tag, each library filtered on it alone from now on.
     pub fn tagged(app: &Rc<App>, tag: i64) -> Rc<Self> {
         let series = app.store().series().unwrap_or_default();
         let library = busiest_library(
@@ -79,18 +78,18 @@ impl BrowsePage {
                 .filter(|serie| serie.tag_ids.contains(&tag))
                 .filter_map(|serie| serie.library_id),
         );
-        Self::make(app, Kind::Home(Recent::new(app)), library.unwrap_or(RECENT), Some(tag))
+        app.filters.only_tag(tag);
+        Self::make(app, Kind::Home(Recent::new(app)), library.unwrap_or(RECENT))
     }
 
     /// The categories page. Follows the store as long as it lives.
     pub fn categories(app: &Rc<App>) -> Rc<Self> {
-        Self::make(app, Kind::Categories(Rc::default()), RECENT, None)
+        Self::make(app, Kind::Categories(Rc::default()), RECENT)
     }
 
-    fn make(app: &Rc<App>, kind: Kind, selected: i64, tag: Option<i64>) -> Rc<Self> {
+    fn make(app: &Rc<App>, kind: Kind, selected: i64) -> Rc<Self> {
         let page = Rc::new(Self {
             kind,
-            tag,
             state: RefCell::new(BrowseState {
                 selected,
                 ..BrowseState::default()
@@ -112,6 +111,14 @@ impl BrowsePage {
         match &self.kind {
             Kind::Home(_) => None,
             Kind::Categories(categories) => Some(categories.clone()),
+        }
+    }
+
+    /// The filters of its tabs.
+    fn filters<'a>(&self, app: &'a App) -> &'a RefCell<TabFilters> {
+        match &self.kind {
+            Kind::Home(_) => &app.filters.libraries,
+            Kind::Categories(_) => &app.filters.categories,
         }
     }
 
@@ -137,6 +144,16 @@ fn busiest_library(libraries: impl Iterator<Item = i64>) -> Option<i64> {
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let data = window.global::<BrowseData>();
     recent::attach(app, window, |app| app.current_browse().and_then(|page| page.recent()));
+
+    data.set_shared_filters(app.local.appearance.read(|appearance| appearance.shared_filters));
+    data.on_share_filters(bind!(app, |app, shared| {
+        app.local
+            .appearance
+            .change(|appearance| appearance.shared_filters = shared);
+        if shared {
+            app.filters.share();
+        }
+    }));
 
     let on = |work: fn(&Rc<App>, &Rc<BrowsePage>, i32)| {
         bind!(app, |app, value| {
@@ -278,19 +295,18 @@ fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
         Some(_) => Source::Library(selected),
         None => category_source(page, selected),
     };
+    forget_gone(app, Domain::Tags);
+    forget_gone(app, Domain::Persons);
+    let shared = app.local.appearance.read(|appearance| appearance.shared_filters);
+    let filter = page.filters(app).borrow_mut().show(selected, shared);
     let grid = page
         .state
         .borrow_mut()
         .grids
         .entry(selected)
-        .or_insert_with(|| {
-            let grid = SeriesPage::new(app, source);
-            if let Some(tag) = page.tag {
-                grid.with_filter(|filter| filter.cycle_tag(tag));
-            }
-            grid
-        })
+        .or_insert_with(|| SeriesPage::new(app, source, filter.clone()))
         .clone();
+    series::use_filter(app, &grid, filter);
     series::opened(app, &grid);
     show_filter(app, page);
 }
@@ -339,6 +355,7 @@ pub fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
         }
     };
     let ids: HashSet<i64> = tabs.iter().map(|(id, _)| *id).collect();
+    page.filters(app).borrow_mut().keep_tabs(|id| ids.contains(&id));
     let grids: Vec<(i64, Rc<SeriesPage>)> = {
         let mut state = page.state.borrow_mut();
         state.grids.retain(|id, _| ids.contains(id));
@@ -473,6 +490,31 @@ pub fn full_name(person: &PersonDto) -> String {
     }
 }
 
+/// A tag or person that is gone no longer filters. `false` until they are loaded.
+fn forget_gone(app: &Rc<App>, domain: Domain) -> bool {
+    let kept: Option<HashSet<i64>> = match domain {
+        Domain::Tags => app.store().tags().map(|tags| tags.iter().map(|tag| tag.id).collect()),
+        _ => app
+            .store()
+            .persons()
+            .map(|persons| persons.iter().map(|person| person.id).collect()),
+    };
+    let Some(kept) = kept else { return false };
+    app.filters.for_each(|filter| match domain {
+        Domain::Tags => filter.tags.retain(|id, _| kept.contains(id)),
+        _ => filter.persons.retain(|id| kept.contains(id)),
+    });
+    true
+}
+
+/// Applies a change of the filters to every grid of the page.
+fn refilter_all(app: &Rc<App>, page: &Rc<BrowsePage>) {
+    let grids: Vec<Rc<SeriesPage>> = page.state.borrow().grids.values().cloned().collect();
+    for grid in grids {
+        series::refilter(app, &grid);
+    }
+}
+
 /// Follows the store: the libraries, and the tags and persons the filters offer.
 fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
     match change {
@@ -489,35 +531,16 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
         }
         Change::CatalogFailed(Domain::Libraries, key) if page.recent().is_some() => set_status(app, page, key.clone()),
         Change::Catalog(domain @ (Domain::Tags | Domain::Persons)) => {
-            // A tag or person that is gone no longer filters.
-            let kept: Option<HashSet<i64>> = match domain {
-                Domain::Tags => app.store().tags().map(|tags| tags.iter().map(|tag| tag.id).collect()),
-                _ => app
-                    .store()
-                    .persons()
-                    .map(|persons| persons.iter().map(|person| person.id).collect()),
-            };
-            let Some(kept) = kept else { return };
-            let grids: Vec<Rc<SeriesPage>> = page.state.borrow().grids.values().cloned().collect();
-            for grid in grids {
-                grid.with_filter(|filter| match domain {
-                    Domain::Tags => filter.tags.retain(|id, _| kept.contains(id)),
-                    _ => filter.persons.retain(|id| kept.contains(id)),
-                });
-                series::refilter(app, &grid);
+            if forget_gone(app, *domain) {
+                refilter_all(app, page);
+                show_filter(app, page);
             }
-            show_filter(app, page);
         }
         Change::Features => {
             // With the person filter gone, no person filters.
             if !persons_on(app) {
-                let grids: Vec<Rc<SeriesPage>> = page.state.borrow().grids.values().cloned().collect();
-                for grid in grids {
-                    if grid.with_filter(|filter| !filter.persons.is_empty()) {
-                        grid.with_filter(|filter| filter.persons.clear());
-                        series::refilter(app, &grid);
-                    }
-                }
+                app.filters.for_each(|filter| filter.persons.clear());
+                refilter_all(app, page);
             }
             show_filter(app, page);
         }

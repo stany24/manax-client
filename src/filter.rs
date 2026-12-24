@@ -53,7 +53,17 @@ impl SortMode {
     }
 }
 
-#[derive(Default)]
+/// A random order, the same as long as it is kept.
+#[derive(Default, Clone)]
+struct Shuffle(RandomState);
+
+impl PartialEq for Shuffle {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.hash_one(0) == other.0.hash_one(0)
+    }
+}
+
+#[derive(Default, Clone, PartialEq)]
 pub struct Filter {
     /// Found in the title or an alternative title.
     pub search: String,
@@ -66,8 +76,7 @@ pub struct Filter {
     pub persons: HashSet<i64>,
     pub sort: SortMode,
     pub descending: bool,
-    /// Keeps the random order of this tab.
-    random: RandomState,
+    random: Shuffle,
 }
 
 impl Filter {
@@ -91,8 +100,10 @@ impl Filter {
     }
 
     pub fn cycle_tag(&mut self, id: i64) {
-        let next = self.tag(id).next();
-        self.tags.insert(id, next);
+        match self.tag(id).next() {
+            Choice::Off => self.tags.remove(&id),
+            next => self.tags.insert(id, next),
+        };
     }
 
     /// Turns off what narrows the series down: the search, statuses, tags and persons. The order stays.
@@ -157,7 +168,7 @@ impl Filter {
         let directed = |order: Ordering| if self.descending { order.reverse() } else { order };
         match self.sort {
             SortMode::Name => directed(title()),
-            SortMode::Random => directed(self.random.hash_one(a.id).cmp(&self.random.hash_one(b.id))),
+            SortMode::Random => directed(self.random.0.hash_one(a.id).cmp(&self.random.0.hash_one(b.id))),
             SortMode::UpdateTime => directed(a.last_modification.cmp(&b.last_modification)).then_with(title),
             SortMode::CreateTime => directed(a.creation.cmp(&b.creation)).then_with(title),
             // Many series share a count: the title keeps their order stable.

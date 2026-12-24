@@ -11,6 +11,7 @@ use slint::ComponentHandle;
 
 use crate::backup;
 use crate::browse::BrowsePage;
+use crate::filter_memory::FilterMemory;
 use crate::folders;
 use crate::history::History;
 use crate::limits;
@@ -64,6 +65,8 @@ pub struct App {
     pub(crate) limits: Rc<LoadedForm<ServerLimitsDto>>,
     /// The settings files of the data folder, read once.
     pub(crate) local: LocalSettings,
+    /// The filters of the libraries and categories.
+    pub(crate) filters: FilterMemory,
 }
 
 impl App {
@@ -83,6 +86,7 @@ impl App {
             backup: Default::default(),
             limits: Default::default(),
             local: LocalSettings::open(),
+            filters: FilterMemory::default(),
         });
         language::attach(window, &app.local.appearance);
         sidebar::attach(&app, window);
@@ -172,6 +176,7 @@ impl App {
         let api = self.current.take()?;
         self.clear_history();
         self.store.clear();
+        self.filters.clear();
         notices::clear(self);
         migration::reset(self);
         sources::reset(self);

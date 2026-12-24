@@ -20,6 +20,7 @@ mod editor;
 mod fetch;
 mod files;
 mod filter;
+mod filter_memory;
 mod folders;
 mod form_bounds;
 mod history;

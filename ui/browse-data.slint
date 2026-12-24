@@ -14,6 +14,11 @@ export global BrowseData {
     callback select-tab(int);
     callback create-serie();
 
+    // Whether all libraries share one filter (and all categories another), picked on the settings page and saved in the
+    // appearance.
+    in-out property <bool> shared-filters: true;
+    callback share-filters(bool);
+
     in-out property <string> search;
     // By `Status` number: 0 off, 1 included, 2 excluded.
     in property <[int]> status-states: [0, 0, 0, 0];
