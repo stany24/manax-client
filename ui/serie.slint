@@ -89,6 +89,7 @@ component Label inherits Rectangle {
             color: Theme.colors.secondary;
             font-size: Theme.font-size;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
 }
@@ -107,6 +108,7 @@ component Credit inherits HorizontalLayout {
         text: root.person.name;
         color: touch.has-hover ? Theme.colors.accent : Theme.colors.foreground;
         font-size: Theme.font-size;
+        overflow: elide;
 
         touch := TouchArea {
             mouse-cursor: pointer;

@@ -206,7 +206,7 @@ component FeaturedSlide inherits Rectangle {
                 spacing: 10px;
                 horizontal-stretch: 1;
 
-                Text {
+                title := Text {
                     text: root.card.title;
                     color: Theme.colors.foreground;
                     font-family: Theme.heading-font;
@@ -223,10 +223,20 @@ component FeaturedSlide inherits Rectangle {
                     }
                 }
 
-                if root.card.tags.length > 0: FlexboxLayout {
-                    spacing: 6px;
-                    for tag in root.card.tags: TagPill {
-                        tag: tag;
+                // The lines of tags that do not fit between the title and the persons are cut.
+                if root.card.tags.length > 0: Rectangle {
+                    property <length> line: 26px;
+                    property <length> room: root.poster-width * 1.5 - title.preferred-height - Theme.control-height - 30px;
+                    height: min(pills.preferred-height, max(1, floor((self.room + 6px) / self.line)) * self.line - 6px);
+                    clip: true;
+
+                    pills := FlexboxLayout {
+                        y: 0px;
+                        width: parent.width;
+                        spacing: 6px;
+                        for tag in root.card.tags: TagPill {
+                            tag: tag;
+                        }
                     }
                 }
 

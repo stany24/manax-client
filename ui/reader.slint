@@ -331,109 +331,125 @@ export component ReaderView inherits Rectangle {
                     x: parent.width - self.width - Theme.spacing;
                     y: Theme.spacing;
                     width: 280px;
-                    height: modes.preferred-height;
+                    height: min(modes.preferred-height, parent.height - 2 * Theme.spacing);
                     border-radius: Theme.radius-large;
                     border-width: 1px;
                     border-color: Theme.colors.border;
                     background: Theme.colors.surface;
 
-                    // Keeps clicks between the choices from turning the page.
-                    TouchArea { }
-
-                    modes := VerticalLayout {
-                        padding: 16px;
-                        spacing: Theme.spacing;
-
-                        InkMuted {
-                            text: @tr("This series");
+                    // Keeps clicks between the choices, and the wheel, from turning the page.
+                    TouchArea {
+                        scroll-event => {
+                            accept
                         }
+                    }
 
-                        InkComboBox {
-                            label: @tr("This series");
-                            model: [
-                                @tr("Default"),
-                                @tr("Auto"),
-                                @tr("Paged, left to right"),
-                                @tr("Paged, right to left"),
-                                @tr("Paged, vertical"),
-                                @tr("Long strip"),
-                                @tr("Long strip with gaps"),
-                            ];
-                            current-index: root.serie-mode;
-                            selected => {
-                                root.serie-mode-picked(self.current-index);
+                    modes-scroll := ScrollView {
+                        content-width: self.visible-width;
+                        content-height: modes.preferred-height;
+
+                        modes := VerticalLayout {
+                            width: modes-scroll.visible-width;
+                            padding: 16px;
+                            spacing: Theme.spacing;
+
+                            InkMuted {
+                                text: @tr("This series");
+                                wrap: word-wrap;
                             }
-                        }
 
-                        InkMuted {
-                            text: @tr("Default for all series");
-                        }
-
-                        InkComboBox {
-                            label: @tr("Default for all series");
-                            model: [
-                                @tr("Auto"),
-                                @tr("Paged, left to right"),
-                                @tr("Paged, right to left"),
-                                @tr("Paged, vertical"),
-                                @tr("Long strip"),
-                                @tr("Long strip with gaps"),
-                            ];
-                            current-index: root.default-mode;
-                            selected => {
-                                root.default-mode-picked(self.current-index);
+                            InkComboBox {
+                                label: @tr("This series");
+                                model: [
+                                    @tr("Default"),
+                                    @tr("Auto"),
+                                    @tr("Paged, left to right"),
+                                    @tr("Paged, right to left"),
+                                    @tr("Paged, vertical"),
+                                    @tr("Long strip"),
+                                    @tr("Long strip with gaps"),
+                                ];
+                                current-index: root.serie-mode;
+                                selected => {
+                                    root.serie-mode-picked(self.current-index);
+                                }
                             }
-                        }
 
-                        if root.paged: InkMuted {
-                            text: @tr("Page fit, this series");
-                        }
-
-                        if root.paged: InkComboBox {
-                            label: @tr("Page fit, this series");
-                            model: [@tr("Default"), @tr("Fit screen"), @tr("Fit width"), @tr("Fit height")];
-                            current-index: root.serie-fit;
-                            selected => {
-                                root.serie-fit-picked(self.current-index);
+                            InkMuted {
+                                text: @tr("Default for all series");
+                                wrap: word-wrap;
                             }
-                        }
 
-                        if root.paged: InkMuted {
-                            text: @tr("Page fit for all series");
-                        }
-
-                        if root.paged: InkComboBox {
-                            label: @tr("Page fit for all series");
-                            model: [@tr("Fit screen"), @tr("Fit width"), @tr("Fit height")];
-                            current-index: root.default-fit;
-                            selected => {
-                                root.default-fit-picked(self.current-index);
+                            InkComboBox {
+                                label: @tr("Default for all series");
+                                model: [
+                                    @tr("Auto"),
+                                    @tr("Paged, left to right"),
+                                    @tr("Paged, right to left"),
+                                    @tr("Paged, vertical"),
+                                    @tr("Long strip"),
+                                    @tr("Long strip with gaps"),
+                                ];
+                                current-index: root.default-mode;
+                                selected => {
+                                    root.default-mode-picked(self.current-index);
+                                }
                             }
-                        }
 
-                        if root.can-pair: InkMuted {
-                            text: @tr("Double page, this series (S shifts the pairs)");
-                        }
-
-                        if root.can-pair: InkComboBox {
-                            label: @tr("Double page, this series (S shifts the pairs)");
-                            model: [@tr("Default"), @tr("Off"), @tr("On")];
-                            current-index: root.serie-double;
-                            selected => {
-                                root.serie-double-picked(self.current-index);
+                            if root.paged: InkMuted {
+                                text: @tr("Page fit, this series");
+                                wrap: word-wrap;
                             }
-                        }
 
-                        if root.can-pair: InkMuted {
-                            text: @tr("Double page for all series");
-                        }
+                            if root.paged: InkComboBox {
+                                label: @tr("Page fit, this series");
+                                model: [@tr("Default"), @tr("Fit screen"), @tr("Fit width"), @tr("Fit height")];
+                                current-index: root.serie-fit;
+                                selected => {
+                                    root.serie-fit-picked(self.current-index);
+                                }
+                            }
 
-                        if root.can-pair: InkComboBox {
-                            label: @tr("Double page for all series");
-                            model: [@tr("Off"), @tr("On")];
-                            current-index: root.default-double;
-                            selected => {
-                                root.default-double-picked(self.current-index);
+                            if root.paged: InkMuted {
+                                text: @tr("Page fit for all series");
+                                wrap: word-wrap;
+                            }
+
+                            if root.paged: InkComboBox {
+                                label: @tr("Page fit for all series");
+                                model: [@tr("Fit screen"), @tr("Fit width"), @tr("Fit height")];
+                                current-index: root.default-fit;
+                                selected => {
+                                    root.default-fit-picked(self.current-index);
+                                }
+                            }
+
+                            if root.can-pair: InkMuted {
+                                text: @tr("Double page, this series (S shifts the pairs)");
+                                wrap: word-wrap;
+                            }
+
+                            if root.can-pair: InkComboBox {
+                                label: @tr("Double page, this series (S shifts the pairs)");
+                                model: [@tr("Default"), @tr("Off"), @tr("On")];
+                                current-index: root.serie-double;
+                                selected => {
+                                    root.serie-double-picked(self.current-index);
+                                }
+                            }
+
+                            if root.can-pair: InkMuted {
+                                text: @tr("Double page for all series");
+                                wrap: word-wrap;
+                            }
+
+                            if root.can-pair: InkComboBox {
+                                label: @tr("Double page for all series");
+                                model: [@tr("Off"), @tr("On")];
+                                current-index: root.default-double;
+                                selected => {
+                                    root.default-double-picked(self.current-index);
+                                }
                             }
                         }
                     }

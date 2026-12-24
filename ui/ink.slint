@@ -1037,6 +1037,27 @@ export component InkTab inherits Rectangle {
     }
 }
 
+/// The tabs over a page, in a row; dragged or turned with the wheel, up and down too, where they do not fit.
+export component TabStrip inherits TouchArea {
+    scroll-event(event) => {
+        if strip.content-width <= strip.width {
+            return reject;
+        }
+        strip.content-x = clamp(strip.content-x + event.delta-x + event.delta-y, strip.width - strip.content-width, 0px);
+        accept
+    }
+
+    strip := Flickable {
+        HorizontalLayout {
+            alignment: start;
+            padding-left: Theme.page-padding;
+            padding-right: Theme.page-padding;
+            spacing: 28px;
+            @children
+        }
+    }
+}
+
 /// The bar of `InkTab`s over a page; it scrolls sideways where they do not fit.
 export component TabBar inherits Rectangle {
     height: 56px;
@@ -1047,14 +1068,8 @@ export component TabBar inherits Rectangle {
         background: Theme.colors.border;
     }
 
-    Flickable {
-        HorizontalLayout {
-            alignment: start;
-            padding-left: Theme.page-padding;
-            padding-right: Theme.page-padding;
-            spacing: 28px;
-            @children
-        }
+    TabStrip {
+        @children
     }
 }
 

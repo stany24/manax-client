@@ -6,7 +6,7 @@ import { SeriesView } from "series.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
 import { CardMetrics, SerieRow } from "types.slint";
-import { InkButton } from "ink.slint";
+import { InkButton, TabStrip } from "ink.slint";
 
 component Tab inherits Rectangle {
     in property <string> text;
@@ -99,39 +99,33 @@ export component BrowseView inherits Rectangle {
     VerticalLayout {
         HorizontalLayout {
             height: 56px;
-            Flickable {
+            TabStrip {
                 horizontal-stretch: 1;
-                HorizontalLayout {
-                    alignment: start;
-                    padding-left: Theme.page-padding;
-                    padding-right: Theme.page-padding;
-                    spacing: 28px;
-                    if BrowseData.home: Tab {
-                        text: @tr("Home");
-                        selected: BrowseData.selected == 0;
-                        clicked => {
-                            BrowseData.select-tab(0);
-                        }
+                if BrowseData.home: Tab {
+                    text: @tr("Home");
+                    selected: BrowseData.selected == 0;
+                    clicked => {
+                        BrowseData.select-tab(0);
                     }
+                }
 
-                    if BrowseData.home: Tab {
-                        text: @tr("All series");
-                        selected: BrowseData.selected == -1;
-                        clicked => {
-                            BrowseData.select-tab(-1);
-                        }
+                if BrowseData.home: Tab {
+                    text: @tr("All series");
+                    selected: BrowseData.selected == -1;
+                    clicked => {
+                        BrowseData.select-tab(-1);
                     }
+                }
 
-                    for tab[index] in BrowseData.tabs: Tab {
-                        text: tab.name;
-                        selected: BrowseData.selected == tab.id;
-                        editable: !BrowseData.home && CategoriesData.can-write;
-                        first: index == 0;
-                        last: index == BrowseData.tabs.length - 1;
-                        id: tab.id;
-                        clicked => {
-                            BrowseData.select-tab(tab.id);
-                        }
+                for tab[index] in BrowseData.tabs: Tab {
+                    text: tab.name;
+                    selected: BrowseData.selected == tab.id;
+                    editable: !BrowseData.home && CategoriesData.can-write;
+                    first: index == 0;
+                    last: index == BrowseData.tabs.length - 1;
+                    id: tab.id;
+                    clicked => {
+                        BrowseData.select-tab(tab.id);
                     }
                 }
             }

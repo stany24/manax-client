@@ -265,6 +265,8 @@ component Canvas inherits Rectangle {
 }
 
 export component ImageEditorTab inherits FocusScope {
+    property <bool> low: self.height < 600px;
+
     capture-key-pressed(event) => {
         EditorData.key(event.text, event.modifiers.shift, event.modifiers.control) ? accept : reject
     }
@@ -273,8 +275,21 @@ export component ImageEditorTab inherits FocusScope {
     }
 
     VerticalLayout {
+        // Placed by hand, so that the page is not sized from it: its height decides what is shown.
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         PageHeader {
             title: EditorData.name;
+            if root.low: InkButton {
+                text: @tr("Back");
+                enabled: !EditorData.saving;
+                clicked => {
+                    EditorData.back();
+                }
+            }
+
             InkButton {
                 text: "◀";
                 enabled: EditorData.selected > 0;
@@ -574,7 +589,29 @@ export component ImageEditorTab inherits FocusScope {
                     }
                 }
 
-                InkButton {
+                // Beside one another in a low window, to leave the tools some room; `Back` is then in the header.
+                if root.low: HorizontalLayout {
+                    spacing: 8px;
+                    InkButton {
+                        text: @tr("Save");
+                        enabled: EditorData.modified && !EditorData.saving;
+                        clicked => {
+                            EditorData.save();
+                            root.focus();
+                        }
+                    }
+
+                    InkButton {
+                        text: EditorData.saving ? @tr("Saving…") : @tr("Save all");
+                        enabled: !EditorData.saving;
+                        clicked => {
+                            EditorData.save-all();
+                            root.focus();
+                        }
+                    }
+                }
+
+                if !root.low: InkButton {
                     text: @tr("Save");
                     enabled: EditorData.modified && !EditorData.saving;
                     clicked => {
@@ -583,7 +620,7 @@ export component ImageEditorTab inherits FocusScope {
                     }
                 }
 
-                InkButton {
+                if !root.low: InkButton {
                     text: EditorData.saving ? @tr("Saving…") : @tr("Save all");
                     enabled: !EditorData.saving;
                     clicked => {
@@ -592,7 +629,7 @@ export component ImageEditorTab inherits FocusScope {
                     }
                 }
 
-                InkButton {
+                if !root.low: InkButton {
                     text: @tr("Back");
                     enabled: !EditorData.saving;
                     clicked => {

@@ -452,7 +452,8 @@ export component PopupLayer inherits Rectangle {
                 }
 
                 ListView {
-                    height: 280px;
+                    // Shorter in a low window, to keep the buttons in sight.
+                    height: clamp(root.height - 330px, 128px, 280px);
                     for option in SeriePickData.options: entry := Rectangle {
                         height: 64px;
                         border-radius: 8px;
