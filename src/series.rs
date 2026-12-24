@@ -38,6 +38,8 @@ struct Cover {
 /// The series a grid holds.
 #[derive(PartialEq)]
 pub enum Source {
+    /// Every serie, in a library or not.
+    All,
     Library(i64),
     /// The series of a category of the user.
     Category(HashSet<i64>),
@@ -46,6 +48,7 @@ pub enum Source {
 impl Source {
     fn holds(&self, serie: &SerieDto) -> bool {
         match self {
+            Source::All => true,
             Source::Library(id) => serie.library_id == Some(*id),
             Source::Category(ids) => ids.contains(&serie.id),
         }

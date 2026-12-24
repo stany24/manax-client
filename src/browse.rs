@@ -1,4 +1,4 @@
-//! The home page: the recent tab, then one tab per library with its filtered grid. The categories page is the same
+//! The home page: the recent tab, then one of every serie and one per library, each with its filtered grid. The categories page is the same
 //! page with one tab per category of the user and no recent tab.
 
 use std::cell::RefCell;
@@ -23,6 +23,8 @@ use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, categorie
 
 /// The tab id of the recent tab, and of no tab on the categories page; library and category ids start at 1.
 const RECENT: i64 = 0;
+/// The tab id of every serie, on the home page; `ui/browse.slint` knows it too.
+const ALL: i64 = -1;
 const SEARCH_DELAY: Duration = Duration::from_millis(250);
 /// Persons offered under the person search.
 const SUGGESTIONS: usize = 8;
@@ -51,7 +53,7 @@ impl Categories {
 
 #[derive(Default)]
 struct BrowseState {
-    /// The library shown, or `RECENT`.
+    /// The library shown, `ALL` or `RECENT`.
     selected: i64,
     /// Made when their tab is first shown; each keeps its scroll position.
     grids: HashMap<i64, Rc<SeriesPage>>,
@@ -69,17 +71,10 @@ impl BrowsePage {
         Self::make(app, Kind::Home(Recent::new(app)), RECENT)
     }
 
-    /// The home page on the library with the most series of this tag, each library filtered on it alone from now on.
+    /// The home page on every serie of this tag, each tab filtered on it alone from now on.
     pub fn tagged(app: &Rc<App>, tag: i64) -> Rc<Self> {
-        let series = app.store().series().unwrap_or_default();
-        let library = busiest_library(
-            series
-                .iter()
-                .filter(|serie| serie.tag_ids.contains(&tag))
-                .filter_map(|serie| serie.library_id),
-        );
         app.filters.only_tag(tag);
-        Self::make(app, Kind::Home(Recent::new(app)), library.unwrap_or(RECENT))
+        Self::make(app, Kind::Home(Recent::new(app)), ALL)
     }
 
     /// The categories page. Follows the store as long as it lives.
@@ -127,18 +122,6 @@ impl BrowsePage {
         let state = self.state.borrow();
         state.grids.get(&state.selected).cloned()
     }
-}
-
-/// The library found the most often, the lowest id among equals.
-fn busiest_library(libraries: impl Iterator<Item = i64>) -> Option<i64> {
-    let mut counts = HashMap::<i64, usize>::new();
-    for library in libraries {
-        *counts.entry(library).or_default() += 1;
-    }
-    counts
-        .into_iter()
-        .max_by_key(|&(library, count)| (count, std::cmp::Reverse(library)))
-        .map(|(library, _)| library)
 }
 
 pub fn attach(app: &Rc<App>, window: &AppWindow) {
@@ -292,6 +275,7 @@ fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
         return;
     }
     let source = match page.recent() {
+        Some(_) if selected == ALL => Source::All,
         Some(_) => Source::Library(selected),
         None => category_source(page, selected),
     };
@@ -354,7 +338,10 @@ pub fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
                 .collect()
         }
     };
-    let ids: HashSet<i64> = tabs.iter().map(|(id, _)| *id).collect();
+    let mut ids: HashSet<i64> = tabs.iter().map(|(id, _)| *id).collect();
+    if page.recent().is_some() {
+        ids.insert(ALL);
+    }
     page.filters(app).borrow_mut().keep_tabs(|id| ids.contains(&id));
     let grids: Vec<(i64, Rc<SeriesPage>)> = {
         let mut state = page.state.borrow_mut();
@@ -545,15 +532,5 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
             show_filter(app, page);
         }
         _ => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_tag_opens_the_library_holding_most_of_its_series() {
-        assert_eq!(super::busiest_library([3, 2, 3, 1].into_iter()), Some(3));
-        assert_eq!(super::busiest_library([2, 1].into_iter()), Some(1));
-        assert_eq!(super::busiest_library([].into_iter()), None);
     }
 }
