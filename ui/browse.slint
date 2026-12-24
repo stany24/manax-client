@@ -74,7 +74,7 @@ component Tab inherits Rectangle {
     }
 }
 
-/// The recent tab and one tab per library, or one tab per category.
+/// The recent tab, the one of every serie and one tab per library, or one tab per category.
 export component BrowseView inherits Rectangle {
     in property <[SerieRow]> rows;
     // A key of `Texts`, about the series of the library shown.
@@ -111,6 +111,14 @@ export component BrowseView inherits Rectangle {
                         selected: BrowseData.selected == 0;
                         clicked => {
                             BrowseData.select-tab(0);
+                        }
+                    }
+
+                    if BrowseData.home: Tab {
+                        text: @tr("All series");
+                        selected: BrowseData.selected == -1;
+                        clicked => {
+                            BrowseData.select-tab(-1);
                         }
                     }
 

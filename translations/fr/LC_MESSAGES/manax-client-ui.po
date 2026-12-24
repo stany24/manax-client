@@ -319,6 +319,9 @@ msgstr "Thème sombre"
 msgid "Home"
 msgstr "Accueil"
 
+msgid "All series"
+msgstr "Toutes les séries"
+
 msgid "Issues"
 msgstr "Problèmes"
 
