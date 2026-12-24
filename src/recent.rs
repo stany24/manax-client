@@ -23,7 +23,7 @@ use crate::open_chapter::OpenChapter;
 use crate::serie_page::tag_chips;
 use crate::store::{self, Change, Load};
 use crate::ui_int::{from_ui, to_ui};
-use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, RecentCard};
+use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, PersonChip, RecentCard};
 
 const CONTINUE_COUNT: u32 = 30;
 const REFRESH_DELAY: Duration = Duration::from_secs(1);
@@ -296,7 +296,7 @@ fn unread_of(app: &App, serie: &SerieDto) -> usize {
         .map_or(0, |progress| unread_badge(progress.get(&serie.id), serie.chapter_count))
 }
 
-/// The cards of the newest series: their credits once each, joined.
+/// The cards of the newest series, each person credited once.
 fn featured_cards(app: &Rc<App>, state: &RecentState, featured: &[Rc<SerieDto>]) -> Vec<FeaturedCard> {
     let persons: HashMap<i64, String> = app
         .store()
@@ -308,20 +308,25 @@ fn featured_cards(app: &Rc<App>, state: &RecentState, featured: &[Rc<SerieDto>])
     featured
         .iter()
         .map(|serie| {
-            let mut names: Vec<&str> = Vec::new();
-            for credit in &serie.persons {
-                if let Some(name) = persons.get(&credit.person_id)
-                    && !names.contains(&name.as_str())
-                {
-                    names.push(name);
-                }
-            }
+            let mut seen = HashSet::new();
+            let credited: Vec<PersonChip> = serie
+                .persons
+                .iter()
+                .filter(|credit| seen.insert(credit.person_id))
+                .filter_map(|credit| {
+                    Some(PersonChip {
+                        id: to_ui(credit.person_id),
+                        name: persons.get(&credit.person_id)?.as_str().into(),
+                        role: Default::default(),
+                    })
+                })
+                .collect();
             FeaturedCard {
                 id: to_ui(serie.id),
                 title: serie.title.as_str().into(),
                 description: serie.description.as_str().into(),
                 tags: ModelRc::new(VecModel::from(tag_chips(app, serie))),
-                persons: names.join(", ").into(),
+                persons: ModelRc::new(VecModel::from(credited)),
                 poster: poster_of(state, serie.id),
                 banner: state
                     .pictures

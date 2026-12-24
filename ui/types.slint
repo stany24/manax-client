@@ -171,8 +171,8 @@ export struct FeaturedCard {
     title: string,
     description: string,
     tags: [TagChip],
-    // Its persons' names, joined.
-    persons: string,
+    // Its persons, once each, without their roles.
+    persons: [PersonChip],
     poster: image,
     // Empty when it has none: the poster stands behind instead.
     banner: image,
