@@ -21,6 +21,8 @@ use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup
 
 pub const MAX_COLUMNS: u32 = 20;
 const SPACING: f32 = 8.0;
+/// The images are not made narrower than this, unless the user zooms out.
+const MIN_IMAGE_WIDTH: f32 = 100.0;
 /// The file name under each image.
 const NAME_HEIGHT: f32 = 20.0;
 pub const PREVIEW_WIDTH: u32 = 300;
@@ -454,6 +456,12 @@ pub fn grid(sizes: &[(u32, u32)], columns: u32, width: f32) -> (Vec<(f32, f32, f
     (places, (top - SPACING).max(0.0))
 }
 
+/// The number of columns asked for, or fewer in a narrow view, whose images would be too small to be read.
+pub fn columns_within(width: f32, columns: u32) -> u32 {
+    let most = ((width + SPACING) / (MIN_IMAGE_WIDTH + SPACING)).floor();
+    columns.min(most as u32).clamp(1, MAX_COLUMNS)
+}
+
 /// How many images of about `image_width` fit side by side.
 pub fn columns_for(width: f32, image_width: u32) -> u32 {
     let columns = ((width + SPACING) / (image_width as f32 + SPACING)).round();
@@ -657,8 +665,11 @@ pub fn attach(app: &Rc<App>, data: ManualData) {
         state.view.set((width, height));
         if widened {
             let settings = app.local.upload.get();
-            if !state.zoomed_by_user.get() && settings.zoom_mode == ZoomMode::Width {
-                state.columns.set(columns_for(width, settings.zoom_image_width));
+            if !state.zoomed_by_user.get() {
+                state.columns.set(match settings.zoom_mode {
+                    ZoomMode::Width => columns_for(width, settings.zoom_image_width),
+                    ZoomMode::Count => columns_within(width, settings.zoom_columns),
+                });
             }
         }
         layout(&app, &page);
@@ -765,7 +776,10 @@ mod tests {
 
     use slint::Model;
 
-    use super::{Command, Image, ManualState, columns_for, command_of, grid, known, neighbour, replace_rows, within};
+    use super::{
+        Command, Image, ManualState, columns_for, columns_within, command_of, grid, known, neighbour, replace_rows,
+        within,
+    };
     use crate::chapters::SerieFolder;
     use crate::upload_settings::{Button, Shortcut, UploadSettings};
 
@@ -777,6 +791,13 @@ mod tests {
         assert_eq!(height, 348.0);
         assert_eq!(columns_for(1000.0, 300), 3);
         assert_eq!(columns_for(10.0, 300), 1);
+    }
+
+    #[test]
+    fn a_narrow_view_has_fewer_columns_than_asked() {
+        assert_eq!(columns_within(1000.0, 4), 4);
+        assert_eq!(columns_within(276.0, 4), 2);
+        assert_eq!(columns_within(10.0, 4), 1);
     }
 
     #[test]

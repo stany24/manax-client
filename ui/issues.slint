@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { IssueRow, NamedRow, Section, Sections, TypeChip } from "types.slint";
 import { Texts } from "texts.slint";
 import { InkCheckBox, InkChoice, InkMuted, InkRow, InkRowButton, InkText, PageHeader, Pill } from "ink.slint";
@@ -109,141 +109,160 @@ component IssueCard inherits InkRow {
 
 export component IssuesView inherits Rectangle {
     VerticalLayout {
+        // Placed by hand, so that the page is not sized from it: its height decides what is shown.
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         PageHeader {
             title: Sections.label(Section.issues);
         }
 
-        VerticalLayout {
-            padding-left: Theme.page-padding;
-            padding-right: Theme.page-padding;
-            padding-top: Theme.spacing-large;
-            padding-bottom: Theme.spacing;
-            spacing: Theme.spacing;
+        // In a low window it scrolls, to leave the issues some room.
+        filters-scroll := ScrollView {
+            height: min(filters.preferred-height, max((root.height - 56px) / 2, root.height - 56px - 260px));
+            content-height: filters.preferred-height;
 
-            FlexboxLayout {
-                flex-wrap: wrap;
-                spacing: 24px;
-                Group {
-                    label: @tr("Sort by");
-                    HorizontalLayout {
-                        spacing: 6px;
-                        InkChoice {
-                            text: @tr("Newest first");
-                            selected: IssuesData.newest-first;
-                            clicked => {
-                                IssuesData.newest-first = true;
-                                IssuesData.filtered();
+            filters := VerticalLayout {
+                width: filters-scroll.visible-width;
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                padding-top: Theme.spacing-large;
+                padding-bottom: Theme.spacing;
+                spacing: Theme.spacing;
+
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 24px;
+                    Group {
+                        label: @tr("Sort by");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            InkChoice {
+                                text: @tr("Newest first");
+                                selected: IssuesData.newest-first;
+                                clicked => {
+                                    IssuesData.newest-first = true;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            InkChoice {
+                                text: @tr("Oldest first");
+                                selected: !IssuesData.newest-first;
+                                clicked => {
+                                    IssuesData.newest-first = false;
+                                    IssuesData.filtered();
+                                }
                             }
                         }
+                    }
 
-                        InkChoice {
-                            text: @tr("Oldest first");
-                            selected: !IssuesData.newest-first;
-                            clicked => {
-                                IssuesData.newest-first = false;
+                    // Sized by hand: a wrapping layout inside another is not given the height of all its lines.
+                    Rectangle {
+                        width: min(libraries.preferred-width, filters.width - 2 * Theme.page-padding);
+                        height: libraries.preferred-height;
+
+                        libraries := Group {
+                            width: parent.width;
+                            label: @tr("Library");
+                            FlexboxLayout {
+                                flex-wrap: wrap;
+                                spacing: 6px;
+                                InkChoice {
+                                    text: @tr("All libraries");
+                                    selected: IssuesData.library < 0;
+                                    clicked => {
+                                        IssuesData.library = -1;
+                                        IssuesData.filtered();
+                                    }
+                                }
+
+                                for library in IssuesData.libraries: InkChoice {
+                                    text: library.name;
+                                    selected: IssuesData.library == library.id;
+                                    clicked => {
+                                        IssuesData.library = library.id;
+                                        IssuesData.filtered();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if IssuesData.show-origin: Group {
+                        label: @tr("Origin");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            InkChoice {
+                                text: @tr("Automatic");
+                                selected: IssuesData.show-automatic;
+                                clicked => {
+                                    IssuesData.show-automatic = !IssuesData.show-automatic;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            InkChoice {
+                                text: @tr("Reported");
+                                selected: IssuesData.show-reported;
+                                clicked => {
+                                    IssuesData.show-reported = !IssuesData.show-reported;
+                                    IssuesData.filtered();
+                                }
+                            }
+                        }
+                    }
+
+                    Group {
+                        label: @tr("Applies to");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            InkChoice {
+                                text: @tr("Chapters");
+                                selected: IssuesData.show-chapters;
+                                clicked => {
+                                    IssuesData.show-chapters = !IssuesData.show-chapters;
+                                    IssuesData.filtered();
+                                }
+                            }
+
+                            InkChoice {
+                                text: @tr("Series");
+                                selected: IssuesData.show-series;
+                                clicked => {
+                                    IssuesData.show-series = !IssuesData.show-series;
+                                    IssuesData.filtered();
+                                }
+                            }
+                        }
+                    }
+
+                    Group {
+                        label: @tr("Filter mode");
+                        InkCheckBox {
+                            text: @tr("Match all filters");
+                            checked <=> IssuesData.match-all;
+                            toggled => {
                                 IssuesData.filtered();
                             }
                         }
                     }
                 }
 
-                Group {
-                    label: @tr("Library");
+                if IssuesData.types.length > 0: Group {
+                    label: @tr("Problem type");
                     FlexboxLayout {
                         flex-wrap: wrap;
                         spacing: 6px;
-                        InkChoice {
-                            text: @tr("All libraries");
-                            selected: IssuesData.library < 0;
+                        for type in IssuesData.types: Pill {
+                            text: type.key != "" ? Texts.text(type.key) : type.name;
+                            // Included, or excluded.
+                            state: type.state;
+                            count: type.count;
                             clicked => {
-                                IssuesData.library = -1;
-                                IssuesData.filtered();
+                                IssuesData.cycle-type(type.id);
                             }
-                        }
-
-                        for library in IssuesData.libraries: InkChoice {
-                            text: library.name;
-                            selected: IssuesData.library == library.id;
-                            clicked => {
-                                IssuesData.library = library.id;
-                                IssuesData.filtered();
-                            }
-                        }
-                    }
-                }
-
-                if IssuesData.show-origin: Group {
-                    label: @tr("Origin");
-                    HorizontalLayout {
-                        spacing: 6px;
-                        InkChoice {
-                            text: @tr("Automatic");
-                            selected: IssuesData.show-automatic;
-                            clicked => {
-                                IssuesData.show-automatic = !IssuesData.show-automatic;
-                                IssuesData.filtered();
-                            }
-                        }
-
-                        InkChoice {
-                            text: @tr("Reported");
-                            selected: IssuesData.show-reported;
-                            clicked => {
-                                IssuesData.show-reported = !IssuesData.show-reported;
-                                IssuesData.filtered();
-                            }
-                        }
-                    }
-                }
-
-                Group {
-                    label: @tr("Applies to");
-                    HorizontalLayout {
-                        spacing: 6px;
-                        InkChoice {
-                            text: @tr("Chapters");
-                            selected: IssuesData.show-chapters;
-                            clicked => {
-                                IssuesData.show-chapters = !IssuesData.show-chapters;
-                                IssuesData.filtered();
-                            }
-                        }
-
-                        InkChoice {
-                            text: @tr("Series");
-                            selected: IssuesData.show-series;
-                            clicked => {
-                                IssuesData.show-series = !IssuesData.show-series;
-                                IssuesData.filtered();
-                            }
-                        }
-                    }
-                }
-
-                Group {
-                    label: @tr("Filter mode");
-                    InkCheckBox {
-                        text: @tr("Match all filters");
-                        checked <=> IssuesData.match-all;
-                        toggled => {
-                            IssuesData.filtered();
-                        }
-                    }
-                }
-            }
-
-            if IssuesData.types.length > 0: Group {
-                label: @tr("Problem type");
-                FlexboxLayout {
-                    flex-wrap: wrap;
-                    spacing: 6px;
-                    for type in IssuesData.types: Pill {
-                        text: type.key != "" ? Texts.text(type.key) : type.name;
-                        // Included, or excluded.
-                        state: type.state;
-                        count: type.count;
-                        clicked => {
-                            IssuesData.cycle-type(type.id);
                         }
                     }
                 }

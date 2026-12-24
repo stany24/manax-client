@@ -47,11 +47,15 @@ export global ManualData {
     callback edit-selected();
 }
 
-component Title inherits InkHeading { }
+component Title inherits InkHeading {
+    wrap: word-wrap;
+}
 
 export component ManualCleanupTab inherits FocusScope {
     // To the auto upload.
     callback next();
+
+    property <bool> narrow: self.width < 760px;
 
     pure function button(button: PointerEventButton) -> int {
         button == PointerEventButton.left ? 0 : button == PointerEventButton.right ? 1 : button == PointerEventButton.middle ? 2 : -1
@@ -66,6 +70,11 @@ export component ManualCleanupTab inherits FocusScope {
     }
 
     VerticalLayout {
+        // Placed by hand, so that the page is not sized from it: its width decides the one of the side columns.
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         PageHeader {
             title: @tr("Manual cleanup");
             InkButton {
@@ -87,9 +96,7 @@ export component ManualCleanupTab inherits FocusScope {
 
             VerticalLayout {
                 // The side columns shrink to leave the pages some room.
-                min-width: 150px;
-                preferred-width: 200px;
-                max-width: 200px;
+                width: root.narrow ? 150px : 200px;
                 spacing: 8px;
                 Title {
                     text: @tr("Series folders");
@@ -267,8 +274,9 @@ export component ManualCleanupTab inherits FocusScope {
                                 }
                             }
 
-                            // On its own surface, to be read over any page.
+                            // On its own surface, to be read over any page. Not on an image too small for it: the shortcut is left.
                             if ManualData.show-merge: Rectangle {
+                                visible: self.width + 8px <= item.width;
                                 x: parent.width - self.width - 4px;
                                 y: 4px;
                                 width: merge.min-width;
@@ -290,9 +298,7 @@ export component ManualCleanupTab inherits FocusScope {
             }
 
             VerticalLayout {
-                min-width: 170px;
-                preferred-width: 250px;
-                max-width: 250px;
+                width: root.narrow ? 170px : 250px;
                 spacing: 8px;
                 Title {
                     text: @tr("To edit");
