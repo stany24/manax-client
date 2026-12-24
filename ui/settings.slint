@@ -1,4 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
+import { BrowseData } from "browse-data.slint";
 import { Texts } from "texts.slint";
 import { ColorPicker } from "color-picker.slint";
 import { AutoCleanupCard, ManualCleanupCard, SerieLinksCard, ShortcutsCard, UploadFoldersCard } from "upload.slint";
@@ -201,6 +202,17 @@ export component SettingsView inherits Rectangle {
                                     clicked => {
                                         ChapterOrder.chosen(false);
                                     }
+                                }
+                            }
+                        }
+
+                        if root.tab == SettingsTab.appearance: InkCard {
+                            title: @tr("Libraries");
+                            InkCheckBox {
+                                text: @tr("Same search, filters and order for all libraries");
+                                checked <=> BrowseData.shared-filters;
+                                toggled => {
+                                    BrowseData.share-filters(self.checked);
                                 }
                             }
                         }
