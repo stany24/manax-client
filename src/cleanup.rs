@@ -54,6 +54,7 @@ pub fn clean(options: &Options, report: impl Fn(Event) + Sync) {
     let run = || -> io::Result<()> {
         move_series_to_root(&options.processing)?;
         extract_archives(options, &report)?;
+        settle_partials(&options.processing)?;
         convert_images(options, &report)?;
         merge_small_images(options, &report)?;
         remove_unwanted(options)
@@ -249,15 +250,63 @@ pub(crate) fn resize(image: DynamicImage, width: u32) -> Result<DynamicImage, Pi
     resized.ok_or_else(|| failed("the resized image has the wrong size".into()))
 }
 
+/// Ends the name, before the extension, of an image being written. Not a name a user would give: such a file may be
+/// deleted.
+const PARTIAL: &str = ".manax-part";
+
 /// The name an image is written under before it replaces the original, the extension kept last.
-fn temporary(file: &Path) -> PathBuf {
+pub fn temporary(file: &Path) -> PathBuf {
     let mut name = file.file_stem().unwrap_or_default().to_owned();
-    name.push(".part");
+    name.push(PARTIAL);
     if let Some(extension) = file.extension() {
         name.push(".");
         name.push(extension);
     }
     file.with_file_name(name)
+}
+
+/// The name the image written under this one was to take; none for a file that is not one.
+fn finished(file: &Path) -> Option<PathBuf> {
+    let mut name = file.file_stem()?.to_str()?.strip_suffix(PARTIAL)?.to_owned();
+    if let Some(extension) = file.extension() {
+        name.push('.');
+        name.push_str(extension.to_str()?);
+    }
+    Some(file.with_file_name(name))
+}
+
+/// Ends the writes that were interrupted. An original goes only once what replaces it is whole: with the original still
+/// there the partial image is deleted, else it is the only copy of the page and takes its name.
+fn settle_partials(processing: &Path) -> io::Result<()> {
+    for file in files_under(processing)? {
+        let Some(page) = finished(&file) else { continue };
+        if has_extension(&file, &IMAGE_EXTENSIONS) && !has_original(&page)? {
+            fs::rename(&file, page)?;
+        } else {
+            fs::remove_file(&file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether what `page` was made from is still there: an image of its name, or the tall one it is a part of (`3` for
+/// `3_001`).
+fn has_original(page: &Path) -> io::Result<bool> {
+    let name = page.file_stem().unwrap_or_default().to_string_lossy();
+    let whole = name
+        .rsplit_once('_')
+        .filter(|(_, part)| part.len() >= 3 && part.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(|(whole, _)| whole);
+    let siblings = entries(page.parent().unwrap_or(Path::new("")))?;
+    Ok(siblings
+        .iter()
+        .filter(|file| file.is_file() && has_extension(file, &IMAGE_EXTENSIONS))
+        .any(|file| {
+            let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+            stem == name
+                || Some(stem.as_ref()) == whole
+                    && pictures::dimensions(file).is_ok_and(|(width, height)| part_count(width, height) > 1)
+        }))
 }
 
 /// The original is replaced only once every new file holds its data.
@@ -348,16 +397,13 @@ fn merge(images: &[PathBuf], server_quality: u32) -> Result<(), PictureError> {
 }
 
 fn remove_unwanted(options: &Options) -> io::Result<()> {
+    settle_partials(&options.processing)?;
     for file in files_under(&options.processing)? {
         let unwanted = options
             .formats_to_delete
             .iter()
             .any(|format| has_extension(&file, &[format]));
-        // What a write that did not end left.
-        let partial = file
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().contains(".part."));
-        if unwanted || partial {
+        if unwanted {
             fs::remove_file(file)?;
         }
     }
@@ -471,7 +517,7 @@ mod tests {
     use image::{DynamicImage, RgbImage};
     use manax_library::dto::setting::{ImageFormat, SettingsDataDto};
 
-    use super::{CleanupError, Event, Options, clean, natural_compare, part_count};
+    use super::{CleanupError, Event, Options, clean, natural_compare, part_count, temporary};
     use crate::pictures::{dimensions, encode};
     use crate::storage::TestFolder;
 
@@ -508,7 +554,7 @@ mod tests {
             ("2.png", page(900, 100, ImageFormat::Png)),
             ("3.jpg", page(100, 5200, ImageFormat::Jpeg)),
             ("info.XML", b"<info/>".to_vec()),
-            ("empty/left.part.txt", Vec::from("half")),
+            ("empty/left.manax-part.txt", Vec::from("half")),
         ] {
             archive.start_file(name, options).unwrap();
             archive.write_all(&content).unwrap();
@@ -546,6 +592,83 @@ mod tests {
         assert_eq!(errors, ["ConvertImage", "ExtractZip", "SameName", "SameName"]);
         for name in ["broken.cbz", "broken.png", "same.png", "same.jpg"] {
             assert!(chapter.join(name).is_file(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_page_named_like_a_partial_write_is_kept() {
+        let folder = TestFolder::new();
+        let chapter = folder.path().join("Serie/Chapter");
+        fs::create_dir_all(&chapter).unwrap();
+        fs::write(chapter.join("ch.part.1.png"), page(10, 200, ImageFormat::Png)).unwrap();
+
+        assert_eq!(run(folder.path()), []);
+
+        assert!(chapter.join("ch.part.1.webp").is_file(), "the page was deleted");
+    }
+
+    /// The original goes before the new page takes its name: stopped in between, only the partial one is left.
+    #[test]
+    fn a_page_whose_replacement_was_interrupted_is_not_lost() {
+        let folder = TestFolder::new();
+        let chapter = folder.path().join("Serie/Chapter");
+        fs::create_dir_all(&chapter).unwrap();
+        let bytes = page(10, 200, ImageFormat::Webp);
+        fs::write(temporary(&chapter.join("1.webp")), &bytes).unwrap();
+
+        run(folder.path());
+
+        let left: Vec<_> = fs::read_dir(&chapter)
+            .map(|entries| entries.map(|entry| fs::read(entry.unwrap().path()).unwrap()).collect())
+            .unwrap_or_default();
+        assert_eq!(left, [bytes], "the only copy of the page was deleted");
+    }
+
+    /// Pages `3_001` and `3_002` are made from the tall page 3.
+    #[test]
+    fn a_partial_page_goes_when_its_original_is_there() {
+        let part = page(100, 2600, ImageFormat::Webp);
+        for (original, partial, left) in [
+            (
+                Some(("1.webp", page(10, 200, ImageFormat::Webp))),
+                "1.webp",
+                vec!["1.webp"],
+            ),
+            (
+                Some(("3.png", page(100, 5200, ImageFormat::Png))),
+                "3_001.webp",
+                vec!["3_001.webp", "3_002.webp"],
+            ),
+            // The first part took its name, and the original is gone.
+            (
+                Some(("3_001.webp", part.clone())),
+                "3_002.webp",
+                vec!["3_001.webp", "3_002.webp"],
+            ),
+            // Not tall: another page.
+            (
+                Some(("3.webp", page(10, 200, ImageFormat::Webp))),
+                "3_001.webp",
+                vec!["3.webp", "3_001.webp"],
+            ),
+            (None, "3_001.webp", vec!["3_001.webp"]),
+        ] {
+            let folder = TestFolder::new();
+            let chapter = folder.path().join("Serie/Chapter");
+            fs::create_dir_all(&chapter).unwrap();
+            if let Some((name, bytes)) = original {
+                fs::write(chapter.join(name), bytes).unwrap();
+            }
+            fs::write(temporary(&chapter.join(partial)), &part).unwrap();
+
+            assert_eq!(run(folder.path()), []);
+
+            let mut names: Vec<_> = fs::read_dir(&chapter)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            assert_eq!(names, left);
         }
     }
 
