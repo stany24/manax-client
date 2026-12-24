@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use image::{DynamicImage, GenericImage, Rgba, RgbaImage};
 use manax_library::dto::setting::ImageFormat;
 
+use crate::cleanup::temporary;
 use crate::files::move_file;
-use crate::{cleanup, pictures};
+use crate::{archives, cleanup, pictures};
 
 pub struct SerieFolder {
     pub name: String,
@@ -39,7 +40,10 @@ pub fn series(processing: &Path) -> io::Result<Vec<SerieFolder>> {
         .map(|folder| {
             Ok(SerieFolder {
                 name: name_of(&folder),
-                chapters: sorted(&folder, true)?,
+                chapters: sorted(&folder, true)?
+                    .into_iter()
+                    .filter(|chapter| !archives::is_partial(chapter))
+                    .collect(),
             })
         })
         .collect()
@@ -48,12 +52,6 @@ pub fn series(processing: &Path) -> io::Result<Vec<SerieFolder>> {
 /// The images of a chapter folder, in reading order.
 pub fn images(chapter: &Path) -> io::Result<Vec<PathBuf>> {
     sorted(chapter, false)
-}
-
-/// The real extension stays last.
-pub fn temporary(file: &Path) -> PathBuf {
-    let extension = file.extension().unwrap_or_default().to_string_lossy();
-    file.with_extension(format!("part.{extension}"))
 }
 
 /// The format a file name asks for, among those that can be written.

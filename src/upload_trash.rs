@@ -129,8 +129,14 @@ fn remove_if_empty(folder: Option<&Path>) {
 #[cfg(test)]
 mod tests {
     use crate::storage::TestFolder;
+    use crate::test_server::{Stub, ok, refused};
     use std::fs;
     use std::path::Path;
+    use std::sync::Arc;
+
+    use manax_library::ErrorCode;
+    use manax_library::api::ManaxApi;
+    use serde_json::json;
 
     use super::UploadTrash;
 
@@ -165,5 +171,37 @@ mod tests {
         assert!(folder.path().join("trash/localhost_5246/7/4/Serie/4.cbz").is_file());
         trash.forget(SERVER, 7, 4);
         assert!(!folder.path().join("trash/localhost_5246/7").exists());
+    }
+
+    /// Serie 7 has chapters 4 and 9; the server cannot tell those of any other.
+    #[test]
+    fn only_the_uploads_the_server_tells_are_chapters_are_forgotten() {
+        let folder = TestFolder::new();
+        let stub = Stub::start(|request| match request.path.as_str() {
+            "/api/auth/login" => ok(json!({
+                "accessToken": "access", "refreshToken": "refresh",
+                "user": {"id": 1, "username": "owner", "role": 3, "ageRatingId": 1, "creation": "2026-01-01T00:00:00Z"}
+            })),
+            "/api/series/7/chapter-numbers" => ok(json!([4, 9])),
+            "/api/series/8/chapter-numbers" => refused(ErrorCode::SerieDoesNotExist),
+            _ => (500, Vec::new()),
+        });
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let api = Arc::new(ManaxApi::new(&stub.address).unwrap());
+        runtime.block_on(api.login("owner", "password")).unwrap();
+        let trash = Arc::new(UploadTrash::new(folder.path().join("trash")));
+        for (serie, number) in [(7, 4), (7, 5), (8, 4), (9, 4)] {
+            let file = folder.path().join("4.cbz");
+            fs::write(&file, "chapter").unwrap();
+            trash.keep(&api.authority(), &file, "Serie", serie, number).unwrap();
+        }
+
+        runtime.block_on(trash.clone().forget_uploaded(api.clone()));
+
+        let left = |serie, number| trash.number_folder(&api.authority(), serie, number).exists();
+        assert!(!left(7, 4));
+        for (serie, number) in [(7, 5), (8, 4), (9, 4)] {
+            assert!(left(serie, number), "{serie}/{number}");
+        }
     }
 }

@@ -7,9 +7,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use manax_library::ErrorCode;
+use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::NewChapterDto;
 use slint::{Model, SharedString};
 use tokio::sync::mpsc;
@@ -23,6 +25,7 @@ use crate::serie_pick::{self, About};
 use crate::session::Session;
 use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
+use crate::upload_trash::UploadTrash;
 use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split};
 
 /// One run at a time, whatever the page: two would upload the same chapters.
@@ -453,6 +456,12 @@ async fn upload_chapter(
     send(app, session, serie, file, (serie_id, number), false).await
 }
 
+/// Why a file was not sent. It is still where it was.
+enum Unsent {
+    File(io::Error),
+    Refused(ApiError),
+}
+
 /// Uploads the chapter, over the one of the server with `replace`.
 async fn send(
     app: &Rc<App>,
@@ -463,10 +472,45 @@ async fn send(
     replace: bool,
 ) -> Result<(), Refusal> {
     let name = format!("{}/{}", serie.name, name_of(file));
-    let (api, path) = (session.api(), file.to_path_buf());
+    let sent = transfer(
+        session.api(),
+        app.trash.clone(),
+        &serie.name,
+        file,
+        (serie_id, number),
+        replace,
+    );
+    sent.await.map_err(|unsent| match unsent {
+        Unsent::File(error) => Refusal::Failed(error_of("Upload", name, error.to_string())),
+        Unsent::Refused(error) => {
+            let exists = error.code() == Some(ErrorCode::ChapterAlreadyExists);
+            let error = error_of("Upload", name, session.failed(&error));
+            if exists {
+                Refusal::Exists(Conflict {
+                    file: file.to_path_buf(),
+                    number,
+                    error,
+                })
+            } else {
+                Refusal::Failed(error)
+            }
+        }
+    })
+}
+
+/// Sends the file, then moves it to the trash: only once the server took it.
+async fn transfer(
+    api: Arc<ManaxApi>,
+    trash: Arc<UploadTrash>,
+    serie_folder: &str,
+    file: &Path,
+    (serie_id, number): (i64, u32),
+    replace: bool,
+) -> Result<(), Unsent> {
+    let path = file.to_path_buf();
     let archive = compute(move || fs::read(path)).await.map_err(|error| {
         tracing::warn!(%error, "could not read a chapter to upload");
-        Refusal::Failed(error_of("Upload", name.clone(), error.to_string()))
+        Unsent::File(error)
     })?;
     let mut chapter = NewChapterDto {
         number,
@@ -485,22 +529,10 @@ async fn send(
         }
     })
     .await
-    .map_err(|error| {
-        let exists = error.code() == Some(ErrorCode::ChapterAlreadyExists);
-        let error = error_of("Upload", name, session.failed(&error));
-        if exists {
-            Refusal::Exists(Conflict {
-                file: file.to_path_buf(),
-                number,
-                error,
-            })
-        } else {
-            Refusal::Failed(error)
-        }
-    })?;
-    discard(app, session, serie, file, (serie_id, number))
+    .map_err(Unsent::Refused)?;
+    throw_away(api, trash, serie_folder, file, (serie_id, number))
         .await
-        .map_err(Refusal::Failed)
+        .map_err(Unsent::File)
 }
 
 /// Moves the file, sent or not wanted, to the upload trash.
@@ -509,26 +541,187 @@ async fn discard(
     session: &Session,
     serie: &SerieFolder,
     file: &Path,
-    (serie_id, number): (i64, u32),
+    chapter: (i64, u32),
 ) -> Result<(), UploadError> {
-    let name = format!("{}/{}", serie.name, name_of(file));
-    let api = session.api();
-    let (trash, path, folder) = (app.trash.clone(), file.to_path_buf(), serie.name.clone());
-    compute(move || trash.keep(&api.authority(), &path, &folder, serie_id, number))
+    throw_away(session.api(), app.trash.clone(), &serie.name, file, chapter)
         .await
         .map_err(|error| {
-            tracing::warn!(%error, "could not move a chapter to the trash");
+            let name = format!("{}/{}", serie.name, name_of(file));
             error_of("Upload", name, error.to_string())
         })
+}
+
+async fn throw_away(
+    api: Arc<ManaxApi>,
+    trash: Arc<UploadTrash>,
+    serie_folder: &str,
+    file: &Path,
+    (serie_id, number): (i64, u32),
+) -> io::Result<()> {
+    let (path, folder) = (file.to_path_buf(), serie_folder.to_owned());
+    compute(move || trash.keep(&api.authority(), &path, &folder, serie_id, number))
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "could not move a chapter to the trash"))
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::sync::Mutex;
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
 
-    use super::{chapter_folders, compress_all, find_series};
+    use image::{DynamicImage, RgbImage};
+    use manax_library::ErrorCode;
+    use manax_library::api::ManaxApi;
+    use manax_library::dto::setting::{ImageFormat, SettingsDataDto};
+    use serde_json::json;
+    use zip::write::SimpleFileOptions;
+
+    use super::{Unsent, chapter_folders, compress_all, find_series, transfer};
+    use crate::cleanup::{self, Event};
+    use crate::pictures::encode;
     use crate::storage::TestFolder;
+    use crate::test_server::{Reply, Stub, done, ok, refused};
+    use crate::upload_trash::UploadTrash;
+
+    fn page(shade: u8) -> Vec<u8> {
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(40, 200, [shade; 3].into()));
+        encode(&image, ImageFormat::Webp, 80).unwrap()
+    }
+
+    fn zip_of(pages: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in pages {
+            writer.start_file(*name, stored).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    /// The pages before the damaged one are not a chapter: uploaded, the server would hold it as a whole one.
+    #[test]
+    fn a_damaged_zip_does_not_become_a_shorter_chapter() {
+        let last = page(200);
+        let archive = zip_of(&[("1.webp", page(10)), ("2.webp", last.clone())]);
+        assert_not_uploaded(archive, &last, "Chapter 1.zip", "ExtractZip");
+    }
+
+    #[test]
+    fn a_damaged_rar_does_not_become_a_shorter_chapter() {
+        let last = page(200);
+        let mut archive = rars::Builder::new(rars::ArchiveVersion::Rar50).store(true);
+        for (name, bytes) in [("1.webp", page(10)), ("2.webp", last.clone())] {
+            archive.add_bytes(name.into(), bytes, None, None).unwrap();
+        }
+        assert_not_uploaded(archive.to_bytes().unwrap(), &last, "Chapter 1.rar", "ExtractRar");
+    }
+
+    /// Damages the page `last` of the archive, then cleans up and compresses as the user does before an upload.
+    fn assert_not_uploaded(mut archive: Vec<u8>, last: &[u8], name: &str, key: &str) {
+        let test = TestFolder::new();
+        let serie = test.path().join("Serie");
+        fs::create_dir_all(&serie).unwrap();
+        let at = archive.windows(last.len()).position(|bytes| bytes == last).unwrap();
+        archive[at + last.len() / 2] ^= 0xff;
+        fs::write(serie.join(name), archive).unwrap();
+
+        let errors = Mutex::new(Vec::new());
+        let options = cleanup::Options {
+            processing: test.path().to_path_buf(),
+            settings: SettingsDataDto::default(),
+            small_image_height: 0,
+            formats_to_delete: Vec::new(),
+        };
+        cleanup::clean(&options, |event| {
+            if let Event::Error(error) = event {
+                errors.lock().unwrap().push(error.key);
+            }
+        });
+        assert_eq!(errors.into_inner().unwrap(), [key]);
+        assert!(serie.join(name).is_file());
+
+        compress_all(&chapter_folders(test.path()).unwrap(), |_| {});
+        assert_eq!(
+            find_series(test.path()).unwrap(),
+            [],
+            "an incomplete chapter would be uploaded"
+        );
+    }
+
+    /// A server that has chapter 4 of serie 7, titled "Kept", and gives `upload` to what is sent.
+    fn server(upload: fn() -> Reply) -> Stub {
+        Stub::start(move |request| match (request.method.as_str(), request.path.as_str()) {
+            ("POST", "/api/auth/login") => ok(json!({
+                "accessToken": "access", "refreshToken": "refresh",
+                "user": {"id": 1, "username": "owner", "role": 3, "ageRatingId": 1, "creation": "2026-01-01T00:00:00Z"}
+            })),
+            ("GET", "/api/settings") => ok(serde_json::to_value(SettingsDataDto::default()).unwrap()),
+            ("GET", "/api/series/7/chapters") => ok(json!([12])),
+            ("POST", "/api/chapters/lookup") => ok(json!([{
+                "id": 12, "serieId": 7, "number": 4, "title": "Kept", "numberOfPages": 1,
+                "creation": "2026-01-01T00:00:00Z", "lastModification": "2026-01-01T00:00:00Z"
+            }])),
+            ("POST", "/api/chapters" | "/api/chapters/replacements") => upload(),
+            _ => (500, Vec::new()),
+        })
+    }
+
+    /// Sends `Serie/4.cbz` as chapter 4 of serie 7.
+    fn send(test: &Path, stub: &Stub, replace: bool) -> (Result<(), Unsent>, PathBuf) {
+        let file = test.join("Serie/4.cbz");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, zip_of(&[("1.webp", page(10))])).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let api = Arc::new(ManaxApi::new(&stub.address).unwrap());
+        runtime.block_on(api.login("owner", "password")).unwrap();
+        let trash = Arc::new(UploadTrash::new(test.join("trash")));
+        let sent = runtime.block_on(transfer(api, trash, "Serie", &file, (7, 4), replace));
+        (sent, file)
+    }
+
+    #[test]
+    fn a_refused_upload_stays_in_its_folder() {
+        for code in [ErrorCode::ChapterAlreadyExists, ErrorCode::InvalidChapterData] {
+            let test = TestFolder::new();
+            let stub = match code {
+                ErrorCode::ChapterAlreadyExists => server(|| refused(ErrorCode::ChapterAlreadyExists)),
+                _ => server(|| refused(ErrorCode::InvalidChapterData)),
+            };
+            let (sent, file) = send(test.path(), &stub, false);
+            assert!(matches!(sent, Err(Unsent::Refused(error)) if error.code() == Some(code)));
+            assert_eq!(stub.requests("POST", "/api/chapters").len(), 1);
+            assert!(file.is_file());
+            assert!(!test.path().join("trash").exists());
+        }
+    }
+
+    #[test]
+    fn an_upload_taken_goes_to_the_trash() {
+        let test = TestFolder::new();
+        let stub = server(done);
+        let (sent, file) = send(test.path(), &stub, false);
+        assert!(sent.is_ok());
+        let sent = &stub.requests("POST", "/api/chapters")[0];
+        assert_eq!((sent.field("SerieId"), sent.field("Number")), ("7".into(), "4".into()));
+        assert!(!file.exists());
+        let server = stub.address.trim_start_matches("http://").replace(':', "_");
+        assert!(test.path().join("trash").join(server).join("7/4/Serie/4.cbz").is_file());
+    }
+
+    #[test]
+    fn a_replacement_keeps_the_title_of_the_chapter() {
+        let test = TestFolder::new();
+        let stub = server(done);
+        let (sent, file) = send(test.path(), &stub, true);
+        assert!(sent.is_ok());
+        assert_eq!(
+            stub.requests("POST", "/api/chapters/replacements")[0].field("Title"),
+            "Kept"
+        );
+        assert!(!file.exists());
+    }
 
     #[test]
     fn chapter_folders_become_the_cbz_of_their_serie() {

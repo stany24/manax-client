@@ -4665,6 +4665,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "encoding_rs",
+ "getrandom 0.4.4",
  "hmac",
  "libc",
  "memchr",

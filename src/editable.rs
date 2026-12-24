@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use image::{DynamicImage, RgbaImage};
 use manax_library::dto::setting::ImageFormat;
 
-use crate::chapters::temporary;
+use crate::cleanup::temporary;
 use crate::pictures::{self, PictureError};
 use crate::upload_settings::BrushShape;
 
