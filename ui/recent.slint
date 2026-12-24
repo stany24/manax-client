@@ -2,7 +2,8 @@ import { ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { Theme } from "theme.slint";
 import { InkButton } from "ink.slint";
-import { CardMetrics, ContinueCard, FeaturedCard, TagChip } from "types.slint";
+import { CardMetrics, ContinueCard, FeaturedCard, PersonChip, TagChip } from "types.slint";
+import { PersonData } from "person-data.slint";
 import { SerieCardView } from "series.slint";
 import { Poster } from "widgets.slint";
 
@@ -109,6 +110,35 @@ component TagPill inherits Rectangle {
             font-weight: 600;
             vertical-alignment: center;
         }
+    }
+}
+
+/// A person of a featured serie, with the comma before the next one; their name opens their page.
+component FeaturedPerson inherits HorizontalLayout {
+    in property <PersonChip> person;
+    in property <bool> last;
+
+    Text {
+        text: root.person.name;
+        color: touch.has-hover ? Theme.colors.accent : Theme.colors.foreground;
+        font-size: Theme.font-size-large;
+        font-italic: true;
+        vertical-alignment: center;
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                PersonData.open(root.person.id);
+            }
+        }
+    }
+
+    if !root.last: Text {
+        text: ",";
+        color: Theme.colors.foreground;
+        font-size: Theme.font-size-large;
+        font-italic: true;
+        vertical-alignment: center;
     }
 }
 
@@ -221,14 +251,20 @@ component FeaturedSlide inherits Rectangle {
                 HorizontalLayout {
                     height: Theme.control-height;
                     padding-right: root.controls-width;
-                    Text {
+                    // One line: the persons that do not fit are cut.
+                    Rectangle {
                         horizontal-stretch: 1;
-                        text: root.card.persons;
-                        color: Theme.colors.foreground;
-                        font-size: Theme.font-size-large;
-                        font-italic: true;
-                        overflow: elide;
-                        vertical-alignment: center;
+                        clip: true;
+
+                        HorizontalLayout {
+                            x: 0px;
+                            width: self.preferred-width;
+                            spacing: 5px;
+                            for person[index] in root.card.persons: FeaturedPerson {
+                                person: person;
+                                last: index == root.card.persons.length - 1;
+                            }
+                        }
                     }
                 }
             }
