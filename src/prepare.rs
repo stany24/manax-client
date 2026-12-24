@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::io::{Cursor, Read, Write};
+use std::path::Path;
 
 use image::DynamicImage;
 use manax_library::ErrorCode;
@@ -30,6 +31,11 @@ pub async fn chapter(api: &ManaxApi, archive: Vec<u8>) -> Result<Vec<u8>, ApiErr
         return Ok(archive);
     };
     blocking(ErrorCode::InvalidChapterData, move || fit_chapter(&archive, &settings)).await
+}
+
+/// One cbz of the pages of `current`, then those of `added`, as they are.
+pub async fn joined(current: Vec<u8>, added: Vec<u8>) -> Result<Vec<u8>, ApiError> {
+    blocking(ErrorCode::InvalidChapterData, move || join(&current, &added)).await
 }
 
 /// A poster or banner in the format, and at most the width, of the settings.
@@ -116,8 +122,8 @@ fn on_white(image: &DynamicImage) -> DynamicImage {
     }))
 }
 
-/// The pages, in the natural order of their names, as `0.webp`, `1.webp`…, stored uncompressed.
-pub(crate) fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<Vec<u8>, Failure> {
+/// The names and contents of the pages, in the natural order of their names.
+fn pages_of(archive: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Failure> {
     let mut source = ZipArchive::new(Cursor::new(archive))?;
     let mut pages = Vec::new();
     for index in 0..source.len() {
@@ -128,28 +134,50 @@ pub(crate) fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<
     }
     pages.sort_by(|(_, a), (_, b)| cleanup::natural_compare(a.as_ref(), b.as_ref()));
 
-    // Read in order, then converted on every core: a page takes long to encode.
-    let mut pages_bytes = Vec::with_capacity(pages.len());
-    for (index, _) in pages {
+    let mut read = Vec::with_capacity(pages.len());
+    for (index, name) in pages {
         let mut bytes = Vec::new();
         source.by_index(index)?.read_to_end(&mut bytes)?;
-        pages_bytes.push(bytes);
+        read.push((name, bytes));
     }
+    Ok(read)
+}
+
+/// Pages stored uncompressed, each with its name.
+fn cbz(pages: impl IntoIterator<Item = (String, Vec<u8>)>) -> Result<Vec<u8>, Failure> {
+    let mut target = ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (name, page) in pages {
+        target.start_file(name, stored)?;
+        target.write_all(&page)?;
+    }
+    Ok(target.finish()?.into_inner())
+}
+
+/// Numbered again: both chapters may have a page of the same name.
+fn join(current: &[u8], added: &[u8]) -> Result<Vec<u8>, Failure> {
+    let mut pages = pages_of(current)?;
+    pages.extend(pages_of(added)?);
+    cbz(pages.into_iter().enumerate().map(|(number, (name, bytes))| {
+        let extension = Path::new(&name).extension().and_then(|extension| extension.to_str());
+        let name = extension.map_or_else(|| number.to_string(), |extension| format!("{number}.{extension}"));
+        (name, bytes)
+    }))
+}
+
+/// The pages, in the natural order of their names, as `0.webp`, `1.webp`…, stored uncompressed.
+pub(crate) fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<Vec<u8>, Failure> {
     let format = settings.image_format;
-    let fitted: Vec<Vec<u8>> = pages_bytes
+    // Read in order, then converted on every core: a page takes long to encode.
+    let fitted: Vec<Vec<u8>> = pages_of(archive)?
         .into_par_iter()
-        .map(|bytes| {
+        .map(|(_, bytes)| {
             Ok(fit(&bytes, format, settings.image_quality, Some(settings.max_chapter_width))?.unwrap_or(bytes))
         })
         .collect::<Result<_, Failure>>()?;
 
-    let mut target = ZipWriter::new(Cursor::new(Vec::new()));
-    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    for (number, page) in fitted.into_iter().enumerate() {
-        target.start_file(format!("{number}.{}", format.extension()), stored)?;
-        target.write_all(&page)?;
-    }
-    Ok(target.finish()?.into_inner())
+    let named = |(number, page)| (format!("{number}.{}", format.extension()), page);
+    cbz(fitted.into_iter().enumerate().map(named))
 }
 
 #[cfg(test)]
@@ -161,7 +189,7 @@ mod tests {
     use zip::write::SimpleFileOptions;
     use zip::{ZipArchive, ZipWriter};
 
-    use super::{fit, fit_chapter};
+    use super::{cbz, fit, fit_chapter, join, pages_of};
     use crate::pictures::{decode_bytes, encode};
 
     fn picture(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
@@ -176,6 +204,32 @@ mod tests {
         let image = decode_bytes(&shrunk).unwrap();
         assert_eq!((image.width(), image.height()), (20, 30));
         assert!(fit(b"hello", ImageFormat::Webp, 90, None).is_err());
+    }
+
+    #[test]
+    fn the_added_pages_come_after_the_current_ones() {
+        let chapter = |pages: &[(&str, &str)]| {
+            cbz(pages
+                .iter()
+                .map(|(name, page)| ((*name).to_owned(), page.as_bytes().to_vec())))
+            .unwrap()
+        };
+        let current = chapter(&[("10.webp", "b"), ("1.webp", "a")]);
+        let added = chapter(&[("1.webp", "c"), ("extra/2.png", "d"), ("3", "a")]);
+
+        let pages = pages_of(&join(&current, &added).unwrap()).unwrap();
+
+        let pages: Vec<(&str, &[u8])> = pages.iter().map(|(name, page)| (name.as_str(), &page[..])).collect();
+        let expected: [(&str, &[u8]); 5] = [
+            ("0.webp", b"a"),
+            ("1.webp", b"b"),
+            ("2.webp", b"c"),
+            ("3", b"a"),
+            ("4.png", b"d"),
+        ];
+        assert_eq!(pages, expected);
+        assert!(join(b"no zip", &added).is_err());
+        assert!(join(&current, b"no zip").is_err());
     }
 
     #[test]

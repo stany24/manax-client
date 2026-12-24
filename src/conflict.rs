@@ -1,5 +1,5 @@
 //! The choice the auto upload asks for when the server refuses a chapter with `ChapterAlreadyExists`: the chapter it has
-//! on the left, the new one on the right, and one of them is kept.
+//! on the left, the new one on the right: one of them is kept, or the new one is added to the end of the other.
 
 use std::cell::{Cell, RefCell};
 use std::io::{Cursor, Read};
@@ -22,10 +22,11 @@ use crate::runtime::{compute, page_permits};
 use crate::session::Session;
 use crate::upload::UploadPage;
 use crate::upload_settings::ZoomMode;
-use crate::{CleanupImage, ConflictData, cleanup, pictures};
+use crate::{CleanupImage, ConflictChoice, ConflictData, cleanup, pictures};
 
+/// One of the two chapters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice {
+enum Which {
     Current,
     New,
 }
@@ -48,16 +49,16 @@ pub struct ConflictState {
     columns: Cell<u32>,
     zoomed_by_user: Cell<bool>,
     /// Waited for by the auto upload; dropped without an answer when the page is left.
-    answer: RefCell<Option<oneshot::Sender<Choice>>>,
+    answer: RefCell<Option<oneshot::Sender<ConflictChoice>>>,
     /// Tells the pages of a conflict answered from those of the one shown.
     generation: Cell<u64>,
 }
 
 impl ConflictState {
-    fn side(&self, side: Choice) -> &Side {
-        match side {
-            Choice::Current => &self.current,
-            Choice::New => &self.new,
+    fn side(&self, which: Which) -> &Side {
+        match which {
+            Which::Current => &self.current,
+            Which::New => &self.new,
         }
     }
 }
@@ -79,7 +80,7 @@ fn is_displayed(app: &Rc<App>, page: &Rc<UploadPage>) -> bool {
     displayed(app).is_some_and(|shown| Rc::ptr_eq(&shown, page))
 }
 
-/// Shows both chapters and waits for one to be chosen; `None` when the page is left first.
+/// Shows both chapters and waits for a choice; `None` when the page is left first.
 pub async fn ask(
     app: &Rc<App>,
     page: &Rc<UploadPage>,
@@ -87,7 +88,7 @@ pub async fn ask(
     name: String,
     file: &Path,
     (serie_id, number): (i64, u32),
-) -> Option<Choice> {
+) -> Option<ConflictChoice> {
     let state = &page.conflict;
     let settings = app.local.upload.get();
     let generation = state.generation.get() + 1;
@@ -161,7 +162,7 @@ fn load_current(
             Some(Err(error)) => Err(session.failed(&error)),
             None => return,
         };
-        loaded(&app, &page, generation, Choice::Current, pages);
+        loaded(&app, &page, generation, Which::Current, pages);
     });
 }
 
@@ -188,7 +189,7 @@ fn load_new(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, file: PathBuf
             pages_of(&archive)
         })
         .await;
-        loaded(&app, &page, generation, Choice::New, pages);
+        loaded(&app, &page, generation, Which::New, pages);
     });
 }
 
@@ -228,7 +229,7 @@ fn size_of(bytes: &[u8]) -> (u32, u32) {
         .unwrap_or((2, 3))
 }
 
-fn loaded(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, which: Choice, pages: Result<Vec<PageFile>, String>) {
+fn loaded(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, which: Which, pages: Result<Vec<PageFile>, String>) {
     let state = &page.conflict;
     if state.generation.get() != generation {
         return;
@@ -261,7 +262,7 @@ fn loaded(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, which: Choice, 
     }
 }
 
-fn decode(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, which: Choice, row: usize, bytes: Vec<u8>) {
+fn decode(app: &Rc<App>, page: &Rc<UploadPage>, generation: u64, which: Which, row: usize, bytes: Vec<u8>) {
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {
         let Ok(_permit) = page_permits().acquire_owned().await else {
@@ -338,11 +339,11 @@ fn place(side: &Side, columns: u32, width: f32) -> f32 {
 }
 
 pub fn attach(app: &Rc<App>, data: ConflictData) {
-    data.on_choose(bind!(app, |app, keep_new| {
+    data.on_choose(bind!(app, |app, choice| {
         let Some(page) = displayed(&app) else { return };
         let answer = page.conflict.answer.take();
         if let Some(answer) = answer {
-            let _ = answer.send(if keep_new { Choice::New } else { Choice::Current });
+            let _ = answer.send(choice);
         }
     }));
     data.on_resized(bind!(app, |app| {

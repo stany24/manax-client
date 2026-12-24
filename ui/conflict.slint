@@ -4,6 +4,9 @@ import { CleanupImage } from "manual-cleanup.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
 
+/// What to do with the new chapter: `append` adds its pages to the end of the current one.
+export enum ConflictChoice { keep, replace, append }
+
 /// A chapter of the auto upload the server already has, filled by `src/conflict.rs`.
 export global ConflictData {
     in property <bool> open;
@@ -25,18 +28,20 @@ export global ConflictData {
     callback resized();
     // Fewer images per row.
     callback zoom(bool);
-    // True for the new chapter.
-    callback choose(bool);
+    callback choose(ConflictChoice);
 }
 
 component ChapterPane inherits VerticalLayout {
     in property <string> title;
     in property <string> action;
+    // A second action, below the first; none when empty.
+    in property <string> other-action;
     in property <string> status;
     in property <[CleanupImage]> images;
     in property <length> content-height;
     in-out property <length> scroll-y;
     callback chosen();
+    callback other-chosen();
     callback resized(length, length);
 
     horizontal-stretch: 1;
@@ -117,6 +122,18 @@ component ChapterPane inherits VerticalLayout {
             root.chosen();
         }
     }
+
+    if root.other-action != "": InkButton {
+        text: root.other-action;
+        clicked => {
+            root.other-chosen();
+        }
+    }
+
+    // The pages of both chapters keep the same height.
+    if root.other-action == "": Rectangle {
+        height: Theme.control-height;
+    }
 }
 
 export component ConflictView inherits VerticalLayout {
@@ -130,7 +147,7 @@ export component ConflictView inherits VerticalLayout {
         spacing: Theme.spacing;
 
         InkText {
-            text: @tr("{}: choose the chapter to keep.", ConflictData.name);
+            text: @tr("{}: choose what to do with the new chapter.", ConflictData.name);
             wrap: word-wrap;
         }
 
@@ -146,13 +163,14 @@ export component ConflictView inherits VerticalLayout {
                 content-height: ConflictData.current-content-height;
                 scroll-y <=> ConflictData.current-scroll-y;
                 chosen => {
-                    ConflictData.choose(false);
+                    ConflictData.choose(ConflictChoice.keep);
                 }
             }
 
             ChapterPane {
                 title: @tr("New chapter");
                 action: @tr("Replace with the new chapter");
+                other-action: @tr("Add to the end of the current chapter");
                 status: ConflictData.new-status;
                 images: ConflictData.new-images;
                 content-height: ConflictData.new-content-height;
@@ -163,7 +181,10 @@ export component ConflictView inherits VerticalLayout {
                     ConflictData.resized();
                 }
                 chosen => {
-                    ConflictData.choose(true);
+                    ConflictData.choose(ConflictChoice.replace);
+                }
+                other-chosen => {
+                    ConflictData.choose(ConflictChoice.append);
                 }
             }
         }

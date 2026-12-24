@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::chapters::{self, name_of};
-use crate::conflict::{self, Choice};
+use crate::conflict;
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
@@ -26,7 +26,7 @@ use crate::session::Session;
 use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
 use crate::upload_trash::UploadTrash;
-use crate::{AutoSerie, UploadError, archives, cleanup, fetch, prepare, split};
+use crate::{AutoSerie, ConflictChoice, UploadError, archives, cleanup, fetch, prepare, split};
 
 /// One run at a time, whatever the page: two would upload the same chapters.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -391,7 +391,7 @@ fn processed(app: &Rc<App>, page: &Rc<UploadPage>) {
     upload::show(app, page);
 }
 
-/// Asks which chapter to keep, for each one the server has already. Not over another page: the files stay then.
+/// Asks what to do with the new chapter, for each one the server has already. Not over another page: the files stay then.
 async fn resolve(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, conflicts: Conflicts<'_>) {
     let Conflicts {
         row,
@@ -408,9 +408,14 @@ async fn resolve(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, confli
             None
         };
         let outcome = match choice {
-            Some(Choice::New) => {
+            Some(choice @ (ConflictChoice::Replace | ConflictChoice::Append)) => {
                 set_status(page, row, "Uploading");
-                let sent = send(app, session, serie, &file, (serie_id, number), true).await;
+                let sending = if choice == ConflictChoice::Append {
+                    Sending::Append
+                } else {
+                    Sending::Replace
+                };
+                let sent = send(app, session, serie, &file, (serie_id, number), sending).await;
                 if sent.is_ok() {
                     update(page, row, |shown| shown.uploaded += 1);
                 }
@@ -420,7 +425,7 @@ async fn resolve(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, confli
                 })
             }
             // The new one is not needed any more.
-            Some(Choice::Current) => discard(app, session, serie, &file, (serie_id, number)).await,
+            Some(ConflictChoice::Keep) => discard(app, session, serie, &file, (serie_id, number)).await,
             None => Err(error),
         };
         if let Err(error) = outcome {
@@ -453,7 +458,17 @@ async fn upload_chapter(
         let name = format!("{}/{}", serie.name, name_of(file));
         return Err(Refusal::Failed(error_of("NoChapterNumber", name, String::new())));
     };
-    send(app, session, serie, file, (serie_id, number), false).await
+    send(app, session, serie, file, (serie_id, number), Sending::New).await
+}
+
+/// What a file becomes on the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sending {
+    New,
+    /// Takes the place of the chapter of this number.
+    Replace,
+    /// Its pages are added to the end of the chapter of this number.
+    Append,
 }
 
 /// Why a file was not sent. It is still where it was.
@@ -462,14 +477,14 @@ enum Unsent {
     Refused(ApiError),
 }
 
-/// Uploads the chapter, over the one of the server with `replace`.
+/// Uploads the chapter as `sending` tells.
 async fn send(
     app: &Rc<App>,
     session: &Session,
     serie: &SerieFolder,
     file: &Path,
     (serie_id, number): (i64, u32),
-    replace: bool,
+    sending: Sending,
 ) -> Result<(), Refusal> {
     let name = format!("{}/{}", serie.name, name_of(file));
     let sent = transfer(
@@ -478,7 +493,7 @@ async fn send(
         &serie.name,
         file,
         (serie_id, number),
-        replace,
+        sending,
     );
     sent.await.map_err(|unsent| match unsent {
         Unsent::File(error) => Refusal::Failed(error_of("Upload", name, error.to_string())),
@@ -505,7 +520,7 @@ async fn transfer(
     serie_folder: &str,
     file: &Path,
     (serie_id, number): (i64, u32),
-    replace: bool,
+    sending: Sending,
 ) -> Result<(), Unsent> {
     let path = file.to_path_buf();
     let archive = compute(move || fs::read(path)).await.map_err(|error| {
@@ -519,14 +534,21 @@ async fn transfer(
     };
     let uploader = api.clone();
     background(async move {
-        let archive = prepare::chapter(&uploader, archive).await?;
-        if replace {
-            // A replacement without a title would erase the one it has.
-            chapter.title = conflict::existing(&uploader, serie_id, number).await?.title;
-            uploader.replace_chapter(&chapter, archive).await
-        } else {
-            uploader.upload_chapter(&chapter, archive).await
+        if sending == Sending::New {
+            let archive = prepare::chapter(&uploader, archive).await?;
+            return uploader.upload_chapter(&chapter, archive).await;
         }
+        let existing = conflict::existing(&uploader, serie_id, number).await?;
+        let archive = if sending == Sending::Append {
+            // Not the one shown: an earlier file of this run may have been added to it since.
+            prepare::joined(uploader.chapter_archive(existing.id).await?, archive).await?
+        } else {
+            archive
+        };
+        let archive = prepare::chapter(&uploader, archive).await?;
+        // A replacement without a title would erase the one it has.
+        chapter.title = existing.title;
+        uploader.replace_chapter(&chapter, archive).await
     })
     .await
     .map_err(Unsent::Refused)?;
@@ -578,7 +600,7 @@ mod tests {
     use serde_json::json;
     use zip::write::SimpleFileOptions;
 
-    use super::{Unsent, chapter_folders, compress_all, find_series, transfer};
+    use super::{Sending, Unsent, chapter_folders, compress_all, find_series, transfer};
     use crate::cleanup::{self, Event};
     use crate::pictures::encode;
     use crate::storage::TestFolder;
@@ -663,13 +685,14 @@ mod tests {
                 "id": 12, "serieId": 7, "number": 4, "title": "Kept", "numberOfPages": 1,
                 "creation": "2026-01-01T00:00:00Z", "lastModification": "2026-01-01T00:00:00Z"
             }])),
+            ("GET", "/api/chapters/12/archive") => (200, zip_of(&[("1.webp", page(200)), ("2.webp", page(100))])),
             ("POST", "/api/chapters" | "/api/chapters/replacements") => upload(),
             _ => (500, Vec::new()),
         })
     }
 
     /// Sends `Serie/4.cbz` as chapter 4 of serie 7.
-    fn send(test: &Path, stub: &Stub, replace: bool) -> (Result<(), Unsent>, PathBuf) {
+    fn send(test: &Path, stub: &Stub, sending: Sending) -> (Result<(), Unsent>, PathBuf) {
         let file = test.join("Serie/4.cbz");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, zip_of(&[("1.webp", page(10))])).unwrap();
@@ -677,7 +700,7 @@ mod tests {
         let api = Arc::new(ManaxApi::new(&stub.address).unwrap());
         runtime.block_on(api.login("owner", "password")).unwrap();
         let trash = Arc::new(UploadTrash::new(test.join("trash")));
-        let sent = runtime.block_on(transfer(api, trash, "Serie", &file, (7, 4), replace));
+        let sent = runtime.block_on(transfer(api, trash, "Serie", &file, (7, 4), sending));
         (sent, file)
     }
 
@@ -689,7 +712,7 @@ mod tests {
                 ErrorCode::ChapterAlreadyExists => server(|| refused(ErrorCode::ChapterAlreadyExists)),
                 _ => server(|| refused(ErrorCode::InvalidChapterData)),
             };
-            let (sent, file) = send(test.path(), &stub, false);
+            let (sent, file) = send(test.path(), &stub, Sending::New);
             assert!(matches!(sent, Err(Unsent::Refused(error)) if error.code() == Some(code)));
             assert_eq!(stub.requests("POST", "/api/chapters").len(), 1);
             assert!(file.is_file());
@@ -701,7 +724,7 @@ mod tests {
     fn an_upload_taken_goes_to_the_trash() {
         let test = TestFolder::new();
         let stub = server(done);
-        let (sent, file) = send(test.path(), &stub, false);
+        let (sent, file) = send(test.path(), &stub, Sending::New);
         assert!(sent.is_ok());
         let sent = &stub.requests("POST", "/api/chapters")[0];
         assert_eq!((sent.field("SerieId"), sent.field("Number")), ("7".into(), "4".into()));
@@ -714,13 +737,40 @@ mod tests {
     fn a_replacement_keeps_the_title_of_the_chapter() {
         let test = TestFolder::new();
         let stub = server(done);
-        let (sent, file) = send(test.path(), &stub, true);
+        let (sent, file) = send(test.path(), &stub, Sending::Replace);
         assert!(sent.is_ok());
         assert_eq!(
             stub.requests("POST", "/api/chapters/replacements")[0].field("Title"),
             "Kept"
         );
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn an_addition_sends_the_current_pages_then_the_new_ones() {
+        let test = TestFolder::new();
+        let stub = server(done);
+        let (sent, file) = send(test.path(), &stub, Sending::Append);
+        assert!(sent.is_ok());
+        let sent = &stub.requests("POST", "/api/chapters/replacements")[0];
+        assert_eq!(sent.field("Title"), "Kept");
+        // The pages fit already: they are sent as they are, uncompressed.
+        let at = [page(200), page(100), page(10)].map(|page| {
+            let found = sent.body.windows(page.len()).position(|bytes| bytes == page);
+            found.expect("the page is sent")
+        });
+        assert!(at.is_sorted(), "{at:?}");
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_refused_addition_stays_in_its_folder() {
+        let test = TestFolder::new();
+        let stub = server(|| refused(ErrorCode::InvalidChapterData));
+        let (sent, file) = send(test.path(), &stub, Sending::Append);
+        assert!(matches!(sent, Err(Unsent::Refused(_))));
+        assert!(file.is_file());
+        assert!(!test.path().join("trash").exists());
     }
 
     #[test]
