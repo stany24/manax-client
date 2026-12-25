@@ -1599,6 +1599,9 @@ msgstr "Sélectionnez au moins une bibliothèque ou un utilisateur."
 msgid "Migration finished."
 msgstr "Migration terminée."
 
+msgid "Migration finished, but the chapter names were not updated."
+msgstr "Migration terminée, mais les noms des chapitres n'ont pas été mis à jour."
+
 msgid "Migration failed."
 msgstr "Échec de la migration."
 
@@ -1653,6 +1656,12 @@ msgstr "Envois simultanés"
 msgid "Override existing chapters"
 msgstr "Remplacer les chapitres existants"
 
+msgid "Import chapter names"
+msgstr "Importer les noms des chapitres"
+
+msgid "When off, names imported by an earlier migration are removed."
+msgstr "Si désactivé, les noms importés par une migration précédente sont supprimés."
+
 msgid "Start"
 msgstr "Démarrer"
 
@@ -1698,6 +1707,9 @@ msgstr "Chargement des chapitres depuis Komga"
 msgid "Uploading chapters"
 msgstr "Envoi des chapitres"
 
+msgid "Updating chapter names"
+msgstr "Mise à jour des noms des chapitres"
+
 msgid "About {} min left"
 msgstr "Encore {} min environ"
 
@@ -1739,6 +1751,12 @@ msgstr "Échec du chargement des chapitres existants de la série '{}' : {}"
 
 msgid "Failed to load the chapters from Komga: {}"
 msgstr "Échec du chargement des chapitres depuis Komga : {}"
+
+msgid "Failed to update the chapter names: {}"
+msgstr "Échec de la mise à jour des noms des chapitres : {}"
+
+msgid "This Manax server is too old to change the names of existing chapters. Update it, then start the migration again."
+msgstr "Ce serveur Manax est trop ancien pour changer les noms des chapitres existants. Mettez-le à jour, puis relancez la migration."
 
 msgid "Failed to upload the poster of serie '{}': {}"
 msgstr "Échec de l'envoi de l'affiche de la série '{}' : {}"

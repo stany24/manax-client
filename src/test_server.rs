@@ -33,6 +33,10 @@ impl Request {
         let (_, rest) = body.split_once(&format!("name=\"{name}\"\r\n\r\n")).unwrap();
         rest.split_once("\r\n").unwrap().0.to_owned()
     }
+
+    pub fn has_field(&self, name: &str) -> bool {
+        String::from_utf8_lossy(&self.body).contains(&format!("name=\"{name}\"\r\n"))
+    }
 }
 
 pub type Reply = (u16, Vec<u8>);

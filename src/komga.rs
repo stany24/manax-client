@@ -149,13 +149,9 @@ pub struct Book {
 }
 
 impl Book {
-    /// What Komga shows: the title, else the file.
-    pub fn title(&self) -> &str {
-        if self.metadata.title.trim().is_empty() {
-            &self.name
-        } else {
-            &self.metadata.title
-        }
+    /// `None` when blank.
+    pub fn title(&self) -> Option<&str> {
+        Some(self.metadata.title.as_str()).filter(|title| !title.trim().is_empty())
     }
 }
 
@@ -372,13 +368,13 @@ mod tests {
             "readProgress": {"page": 4, "completed": false, "readDate": "2024-02-03T04:05:06.5Z"}
         }))
         .unwrap();
-        assert_eq!(book.title(), "Title");
+        assert_eq!(book.title(), Some("Title"));
         assert_eq!(book.series_id, "s1");
         assert_eq!(book.size_bytes, 5);
         assert_eq!(book.created, book.last_modified);
         assert_eq!(book.read_progress.unwrap().page, 4);
         let book: Book = serde_json::from_value(json!({"id": "b2", "created": null})).unwrap();
-        assert!(book.created.is_none() && book.read_progress.is_none());
+        assert!(book.created.is_none() && book.read_progress.is_none() && book.title().is_none());
     }
 
     #[test]

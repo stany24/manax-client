@@ -27,6 +27,8 @@ export global MigrationData {
     in-out property <bool> auto-uploads: true;
     in-out property <int> max-uploads: 6;
     in-out property <bool> override-chapters;
+    // Off removes the names an earlier migration gave.
+    in-out property <bool> chapter-names: true;
     // The `Persons` feature is off: the authors are not migrated.
     in property <bool> persons-off;
     // The open cards: closed by `src/migration.rs` once done with, and by the user's hand.
@@ -150,6 +152,7 @@ export component MigrationTab inherits VerticalLayout {
         if key == "Series" { return @tr("Creating series"); }
         if key == "FetchingChapters" { return @tr("Loading chapters from Komga"); }
         if key == "Chapters" { return @tr("Uploading chapters"); }
+        if key == "ChapterNames" { return @tr("Updating chapter names"); }
         return @tr("Migrating the reading progress");
     }
 
@@ -177,6 +180,8 @@ export component MigrationTab inherits VerticalLayout {
         if row.error == "TagsLoadFailed" { return @tr("Failed to load tags: {}", Texts.text(row.error-second)); }
         if row.error == "SeriesLoadFailed" { return @tr("Failed to load series: {}", Texts.text(row.error-second)); }
         if row.error == "ChaptersFailed" { return @tr("{} of {} chapters could not be migrated", row.error-first, row.error-second); }
+        if row.error == "ChapterNamesFailed" { return @tr("Failed to update the chapter names: {}", Texts.text(row.error-second)); }
+        if row.error == "ChapterNamesUnsupported" { return @tr("This Manax server is too old to change the names of existing chapters. Update it, then start the migration again."); }
         if row.error == "ReadsLoadFailed" { return @tr("Failed to load your reading progress of serie '{}': {}", row.error-first, Texts.text(row.error-second)); }
         if row.error == "ReadsFailed" { return @tr("The reading progress of {} of {} chapters could not be migrated", row.error-first, row.error-second); }
         return "";
@@ -366,6 +371,27 @@ export component MigrationTab inherits VerticalLayout {
                 InkSwitch {
                     label: @tr("Override existing chapters");
                     checked <=> MigrationData.override-chapters;
+                    enabled: !MigrationData.running;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    InkText {
+                        text: @tr("Import chapter names");
+                    }
+
+                    InkMuted {
+                        text: @tr("When off, names imported by an earlier migration are removed.");
+                        wrap: word-wrap;
+                    }
+                }
+
+                InkSwitch {
+                    label: @tr("Import chapter names");
+                    checked <=> MigrationData.chapter-names;
                     enabled: !MigrationData.running;
                 }
             }

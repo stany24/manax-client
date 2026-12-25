@@ -17,7 +17,8 @@ fn komga() -> Stub {
                    "booksMetadata": {"authors": authors}})
         };
         let book = |id: &str, serie: &str, number: i64, created: &str, progress: Value| {
-            json!({"id": id, "seriesId": serie, "number": number, "name": id, "sizeBytes": 10, "created": created,
+            json!({"id": id, "seriesId": serie, "number": number, "name": format!("{id}.cbz"),
+                   "metadata": {"title": id}, "sizeBytes": 10, "created": created,
                    "lastModified": created, "readProgress": progress})
         };
         let read = |page: i64| json!({"page": page, "completed": false, "readDate": DATE});
@@ -149,6 +150,7 @@ fn manax(mut refuse: impl FnMut(&Request) -> Option<Reply> + Send + 'static) -> 
                 }
                 done()
             }
+            ("PUT", "/api/chapters/titles") => done(),
             ("GET", "/api/chapters") => ids(chapters.len()),
             ("GET", path) if path.ends_with("/chapters") => {
                 let ids: Vec<usize> = of_serie(&chapters, path).into_iter().map(|c| c.0).collect();
@@ -197,6 +199,7 @@ fn plan() -> Plan {
         users: Vec::new(),
         concurrent_uploads: Some(2),
         override_existing_chapters: false,
+        chapter_names: true,
         persons: true,
     }
 }
@@ -265,6 +268,7 @@ fn a_migration_brings_over_what_the_server_lacks() {
             (Step::Tags, 2),
             (Step::Series, 3),
             (Step::Chapters, 2),
+            (Step::ChapterNames, 1),
             (Step::Reads, 2),
         ]
     );
@@ -397,6 +401,75 @@ fn chapters_already_there_are_replaced_on_demand() {
     assert!(manax.requests("GET", "/api/persons").is_empty());
     assert!(manax.requests("POST", "/api/person-roles").is_empty());
     assert_eq!(manax.requests("PUT", "/api/series/31")[0].json()["persons"], json!([]));
+}
+
+/// Refuses nothing but answers that chapter 7 of "Two" has this title.
+fn titled(title: Value) -> impl FnMut(&Request) -> Option<Reply> + Send + 'static {
+    move |request| {
+        let two = request.path == "/api/chapters/lookup" && request.json() == json!([1]);
+        two.then(|| {
+            ok(
+                json!([{"id": 1, "serieId": 20, "number": 7, "title": title, "numberOfPages": 10,
+                       "creation": DATE, "lastModification": DATE}]),
+            )
+        })
+    }
+}
+
+/// The titles a migration changes on the chapter already there.
+fn titles_set(title: Value, chapter_names: bool) -> Vec<Value> {
+    let manax = manax(titled(title));
+    let plan = Plan {
+        chapter_names,
+        ..plan()
+    };
+    migrate(&komga(), &manax, plan, false).0.unwrap();
+    let sent = manax.requests("PUT", "/api/chapters/titles");
+    sent.iter().map(Request::json).collect()
+}
+
+#[test]
+fn chapters_already_there_get_or_lose_their_komga_name() {
+    let none: [Value; 0] = [];
+    assert_eq!(titles_set(Value::Null, true), [json!([{"id": 1, "title": "b3"}])]);
+    assert_eq!(titles_set(json!("Mine"), true), none);
+    assert_eq!(titles_set(json!("b3"), false), [json!([{"id": 1, "title": null}])]);
+    assert_eq!(titles_set(json!("b3.cbz"), false), [json!([{"id": 1, "title": null}])]);
+    assert_eq!(titles_set(json!("Mine"), false), none);
+    assert_eq!(titles_set(Value::Null, false), none);
+}
+
+#[test]
+fn without_names_the_chapters_are_sent_without_a_title() {
+    let manax = manax(|_| None);
+    let plan = Plan {
+        chapter_names: false,
+        override_existing_chapters: true,
+        ..plan()
+    };
+
+    migrate(&komga(), &manax, plan, false).0.unwrap();
+
+    let mut sent = manax.requests("POST", "/api/chapters");
+    sent.extend(manax.requests("POST", "/api/chapters/replacements"));
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(|upload| !upload.has_field("Title")));
+    assert!(manax.requests("PUT", "/api/chapters/titles").is_empty());
+}
+
+#[test]
+fn a_server_which_cannot_rename_still_gets_the_reads() {
+    let manax = manax(|request| (request.path == "/api/chapters/titles").then(|| (405, Vec::new())));
+
+    let (outcome, events) = migrate(&komga(), &manax, plan(), false);
+
+    outcome.unwrap();
+    let failed = events.iter().find_map(|event| match event {
+        Event::Failed { step, error } => Some((*step, error.key)),
+        _ => None,
+    });
+    assert_eq!(failed, Some((Step::ChapterNames, "ChapterNamesUnsupported")));
+    assert!(completed(&events).contains(&(Step::Reads, 2)));
 }
 
 #[test]
