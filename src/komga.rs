@@ -30,6 +30,7 @@ pub struct Library {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct User {
+    pub id: String,
     pub email: String,
     pub roles: Vec<String>,
 }
@@ -112,7 +113,7 @@ impl Serie {
     }
 }
 
-/// Of the Komga account the migration is connected with.
+/// Of the Komga account the migration is connected with, or of any user from [its database](crate::komga_db).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadProgress {

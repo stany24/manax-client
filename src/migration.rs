@@ -3,13 +3,14 @@
 //! migration keeps running when the tab or the page is left; the window's `MigrationData` global keeps what is shown.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 use manax_library::api::ManaxApi;
-use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
+use manax_library::dto::user::UserRole;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
@@ -45,9 +46,9 @@ struct State {
     time_left: TimeLeft,
 }
 
-/// Who may start a migration: it creates series and uploads chapters.
+/// Who may start a migration: the owner alone, as it writes the reading progress of other users.
 pub fn allowed(app: &App) -> bool {
-    app.store().allows_action(Action::Migrate)
+    app.role() == UserRole::Owner
 }
 
 /// Warns that the authors are left out while the `Persons` feature is off.
@@ -69,6 +70,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     let on = |work: fn(&Rc<App>)| bind!(app, |app| work(&app));
     data.on_connect(on(connect));
     data.on_start(on(start));
+    data.on_pick_database(on(pick_database));
     data.on_cancel(on(|app| app.migration.run.cancel()));
     data.on_select_libraries(bind!(app, |app, selected| {
         let rows = app.migration.state.borrow().library_rows.clone();
@@ -137,6 +139,7 @@ pub fn reset(app: &Rc<App>) {
     let window = app.window();
     let data = window.global::<MigrationData>();
     data.set_password(Default::default());
+    data.set_database(Default::default());
     data.set_status(Default::default());
     data.set_connecting(false);
     data.set_connected(false);
@@ -268,6 +271,21 @@ fn show_loaded(window: &AppWindow, state: &mut State, loaded: Loaded) {
     state.targets = loaded.targets;
 }
 
+fn pick_database(app: &Rc<App>) {
+    let app = app.clone();
+    App::spawn(async move {
+        let file = rfd::AsyncFileDialog::new()
+            .add_filter("SQLite", &["sqlite", "db"])
+            .pick_file()
+            .await;
+        let Some(file) = file else { return };
+        let path = file.path().to_string_lossy();
+        app.window()
+            .global::<MigrationData>()
+            .set_database(path.as_ref().into());
+    });
+}
+
 fn start(app: &Rc<App>) {
     let Some(api) = app.api() else { return };
     let window = app.window();
@@ -297,7 +315,15 @@ fn start(app: &Rc<App>) {
         })
         .collect();
     let persons = app.store().feature(FeatureType::Persons);
-    let steps = Step::all(!libraries.is_empty(), !users.is_empty(), persons);
+    let database = Some(data.get_database().trim().to_owned())
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from);
+    // The reads of the database go to the users selected, on the chapters of the libraries selected.
+    if database.is_some() && (libraries.is_empty() || users.is_empty()) {
+        data.set_status("MigrationDatabaseNeedsSelection".into());
+        return;
+    }
+    let steps = Step::all(!libraries.is_empty(), !users.is_empty(), persons, database.is_some());
     if steps.is_empty() {
         data.set_status("MigrationNothingSelected".into());
         return;
@@ -334,6 +360,7 @@ fn start(app: &Rc<App>) {
         override_existing_chapters: data.get_override_chapters(),
         chapter_names: data.get_chapter_names(),
         persons,
+        database,
     };
     drop(state);
     tracing::info!("starting the Komga migration");

@@ -29,6 +29,8 @@ export global MigrationData {
     in-out property <bool> override-chapters;
     // Off removes the names an earlier migration gave.
     in-out property <bool> chapter-names: true;
+    // The path of Komga's `database.sqlite`, empty for none.
+    in-out property <string> database;
     // The `Persons` feature is off: the authors are not migrated.
     in property <bool> persons-off;
     // The open cards: closed by `src/migration.rs` once done with, and by the user's hand.
@@ -41,6 +43,7 @@ export global MigrationData {
 
     callback connect();
     callback start();
+    callback pick-database();
     callback cancel();
     callback select-libraries(bool);
     callback select-users(bool);
@@ -143,6 +146,7 @@ export component MigrationTab inherits VerticalLayout {
     }
 
     pure function step-name(key: string) -> string {
+        if key == "Database" { return @tr("Reading the Komga database"); }
         if key == "Libraries" { return @tr("Creating libraries"); }
         if key == "Users" { return @tr("Creating users"); }
         if key == "FetchingSeries" { return @tr("Loading series from Komga"); }
@@ -163,6 +167,9 @@ export component MigrationTab inherits VerticalLayout {
     }
 
     pure function error-text(row: MigrationStepRow) -> string {
+        if row.error == "DatabaseFailed" { return @tr("This file could not be read as a Komga database."); }
+        if row.error == "DatabaseMismatch" { return @tr("This database holds none of the selected users: it is not the one of this Komga server."); }
+        if row.error == "UserReadsUnsupported" { return @tr("This Manax server is too old to take the reading progress of other users. Update it, then start the migration again."); }
         if row.error == "LibraryFailed" { return @tr("Failed to create library '{}': {}", row.error-first, Texts.text(row.error-second)); }
         if row.error == "UserFailed" { return @tr("Failed to create user '{}': {}", row.error-first, Texts.text(row.error-second)); }
         if row.error == "PersonRoleFailed" { return @tr("Failed to create role '{}': {}", row.error-first, Texts.text(row.error-second)); }
@@ -393,6 +400,36 @@ export component MigrationTab inherits VerticalLayout {
                     label: @tr("Import chapter names");
                     checked <=> MigrationData.chapter-names;
                     enabled: !MigrationData.running;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 4px;
+                InkText {
+                    text: @tr("Komga database (optional)");
+                }
+
+                InkMuted {
+                    text: @tr("Choose Komga's database.sqlite file on this computer to also migrate the reading progress of every selected user.");
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    InkField {
+                        horizontal-stretch: 1;
+                        label: @tr("Komga database (optional)");
+                        text <=> MigrationData.database;
+                        enabled: !MigrationData.running;
+                    }
+
+                    InkButton {
+                        text: @tr("Choose…");
+                        enabled: !MigrationData.running;
+                        clicked => {
+                            MigrationData.pick-database();
+                        }
+                    }
                 }
             }
 

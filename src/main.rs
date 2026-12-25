@@ -28,6 +28,7 @@ mod images;
 mod import_run;
 mod issues;
 mod komga;
+mod komga_db;
 mod language;
 mod limits;
 mod local_settings;
