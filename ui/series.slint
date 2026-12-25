@@ -16,7 +16,7 @@ component Caption inherits VerticalLayout {
 
     Text {
         text: root.card.title;
-        max-height: CardMetrics.title-lines * CardMetrics.title-line;
+        max-lines: CardMetrics.title-lines;
         wrap: CardMetrics.title-lines > 1 ? word-wrap : no-wrap;
         overflow: elide;
         color: root.title-color;
