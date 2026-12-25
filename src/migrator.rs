@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::chrono::{DateTime, Utc};
-use manax_library::dto::chapter::NewChapterDto;
+use manax_library::dto::chapter::{ChapterTitleDto, MAX_CHAPTER_TITLES, NewChapterDto};
 use manax_library::dto::library::LibraryCreateDto;
 use manax_library::dto::limits::PasswordRulesDto;
 use manax_library::dto::person_role::PersonRoleDto;
@@ -47,6 +47,7 @@ pub enum Step {
     Series,
     FetchingChapters,
     Chapters,
+    ChapterNames,
     Reads,
 }
 
@@ -63,6 +64,7 @@ impl Step {
             Step::Series => "Series",
             Step::FetchingChapters => "FetchingChapters",
             Step::Chapters => "Chapters",
+            Step::ChapterNames => "ChapterNames",
             Step::Reads => "Reads",
         }
     }
@@ -81,7 +83,13 @@ impl Step {
             if persons {
                 steps.extend([Step::PersonRoles, Step::Persons]);
             }
-            steps.extend([Step::Tags, Step::Series, Step::Chapters, Step::Reads]);
+            steps.extend([
+                Step::Tags,
+                Step::Series,
+                Step::Chapters,
+                Step::ChapterNames,
+                Step::Reads,
+            ]);
         }
         steps
     }
@@ -105,6 +113,11 @@ pub enum Event {
     Completed {
         step: Step,
         total: usize,
+    },
+    /// The step failed and the migration goes on without it.
+    Failed {
+        step: Step,
+        error: StepError,
     },
     /// The chapters are about to be uploaded, of this size in all.
     Uploading {
@@ -155,6 +168,8 @@ pub struct Plan {
     /// The chapters sent at once, `None` to adjust it to the best throughput.
     pub concurrent_uploads: Option<usize>,
     pub override_existing_chapters: bool,
+    /// The chapters take their Komga titles. Off, they have none, and those an earlier migration gave are removed.
+    pub chapter_names: bool,
     /// The `Persons` feature is on: the authors are migrated as persons and credited. Off, they are left out.
     pub persons: bool,
 }
@@ -208,6 +223,13 @@ struct SerieReads {
     serie_title: String,
     serie_id: i64,
     progress: HashMap<u32, ReadProgress>,
+}
+
+/// The Komga books of the chapters a serie already had, by number.
+struct SerieNames {
+    serie_title: String,
+    serie_id: i64,
+    books: HashMap<u32, Book>,
 }
 
 struct ReadMigration {
@@ -285,7 +307,15 @@ impl Migrator {
         self.create_tags(&series).await?;
 
         let serie_map = self.create_series(&series, &books, &roles).await?;
-        let reads = self.upload_chapters(&series, &books, &serie_map).await?;
+        let (names, reads) = self.upload_chapters(&series, &books, &serie_map).await?;
+        match self.migrate_names(&names).await {
+            Err(Failure::Step(error)) => {
+                tracing::warn!("the chapter names were not updated: {}", error.key);
+                let step = Step::ChapterNames;
+                self.events.send(Event::Failed { step, error });
+            }
+            outcome => outcome?,
+        }
         self.migrate_reads(&reads).await
     }
 
@@ -626,9 +656,10 @@ impl Migrator {
         series: &[Serie],
         books: &HashMap<String, Vec<Book>>,
         serie_map: &HashMap<String, i64>,
-    ) -> Outcome<Vec<SerieReads>> {
+    ) -> Outcome<(Vec<SerieNames>, Vec<SerieReads>)> {
         self.report(Step::Chapters, 0, 0);
         let mut chapters = Vec::new();
+        let mut names = Vec::new();
         let mut reads = Vec::new();
         let mut claimed: HashSet<(i64, u32)> = HashSet::new();
         for serie in series {
@@ -642,6 +673,7 @@ impl Migrator {
                 .into_iter()
                 .collect();
             let mut progress = HashMap::new();
+            let mut kept = HashMap::new();
             for book in books.get(&serie.id).map(Vec::as_slice).unwrap_or_default() {
                 let Ok(number) = u32::try_from(book.number) else {
                     continue;
@@ -659,10 +691,19 @@ impl Migrator {
                         book: book.clone(),
                         replace: exists,
                     });
+                } else {
+                    kept.insert(number, book.clone());
                 }
                 if let Some(read) = &book.read_progress {
                     progress.entry(number).or_insert_with(|| read.clone());
                 }
+            }
+            if !kept.is_empty() {
+                names.push(SerieNames {
+                    serie_title: serie.title().to_owned(),
+                    serie_id,
+                    books: kept,
+                });
             }
             if !progress.is_empty() {
                 reads.push(SerieReads {
@@ -688,7 +729,7 @@ impl Migrator {
             return Err(fail("ChaptersFailed", failed.len().to_string(), total.to_string()));
         }
         self.complete(Step::Chapters, total);
-        Ok(reads)
+        Ok((names, reads))
     }
 
     /// Returns the chapters that could not be sent.
@@ -710,8 +751,9 @@ impl Migrator {
                 let api = self.api.clone();
                 let komga = self.komga.clone();
                 let cancelled = self.cancelled.clone();
+                let named = self.plan.chapter_names;
                 tasks.spawn(async move {
-                    let sent = migrate_chapter(&api, &komga, &chapter, &cancelled).await;
+                    let sent = migrate_chapter(&api, &komga, &chapter, named, &cancelled).await;
                     (chapter, sent)
                 });
             }
@@ -731,6 +773,53 @@ impl Migrator {
         }
         self.check()?;
         Ok(failed)
+    }
+
+    /// The names of the chapters which were already there and not replaced.
+    async fn migrate_names(&self, series: &[SerieNames]) -> Outcome<()> {
+        let total: usize = series.iter().map(|serie| serie.books.len()).sum();
+        self.report(Step::ChapterNames, 0, total);
+        let mut done = 0;
+        let mut changes = Vec::new();
+        for serie in series {
+            self.check()?;
+            let title = serie.serie_title.as_str();
+            let load_failed = |error| api_fail("ChaptersLoadFailed", title, &error);
+            let ids = self.api.serie_chapter_ids(serie.serie_id).await.map_err(load_failed)?;
+            for batch in ids.chunks(MAX_CHAPTERS_PER_REQUEST) {
+                for chapter in self.api.chapters(batch).await.map_err(load_failed)? {
+                    if let Some(book) = serie.books.get(&chapter.number)
+                        && let Some(title) = renamed(chapter.title.as_deref(), book, self.plan.chapter_names)
+                    {
+                        changes.push(ChapterTitleDto { id: chapter.id, title });
+                    }
+                }
+            }
+            while changes.len() >= MAX_CHAPTER_TITLES {
+                self.check()?;
+                let rest = changes.split_off(MAX_CHAPTER_TITLES);
+                self.set_names(&std::mem::replace(&mut changes, rest)).await?;
+            }
+            done += serie.books.len();
+            self.report(Step::ChapterNames, done, total);
+        }
+        if !changes.is_empty() {
+            self.check()?;
+            self.set_names(&changes).await?;
+        }
+        self.complete(Step::ChapterNames, total);
+        Ok(())
+    }
+
+    async fn set_names(&self, titles: &[ChapterTitleDto]) -> Outcome<()> {
+        self.api
+            .set_chapter_titles(titles)
+            .await
+            .map_err(|error| match error.status() {
+                // A server from before this call.
+                Some(StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) => fail("ChapterNamesUnsupported", "", ""),
+                _ => api_fail("ChapterNamesFailed", "", &error),
+            })
     }
 
     async fn migrate_reads(&self, series: &[SerieReads]) -> Outcome<()> {
@@ -833,6 +922,21 @@ impl Migrator {
     }
 }
 
+/// The title a chapter already there takes, `None` to leave the one it has. With names, only a chapter without a title
+/// gets one. Without, a title goes only when it is Komga's: the title of the book, or its file, which earlier versions
+/// sent for a book without a title.
+fn renamed(current: Option<&str>, book: &Book, named: bool) -> Option<Option<String>> {
+    let current = current.map(str::trim).filter(|title| !title.is_empty());
+    match (current, named) {
+        (None, true) => book.title().map(|title| Some(title.to_owned())),
+        (Some(current), false) => {
+            let from_komga = book.title().is_some_and(|title| title.trim() == current) || book.name.trim() == current;
+            from_komga.then_some(None)
+        }
+        _ => None,
+    }
+}
+
 async fn create_serie(api: &ManaxApi, title: &str) -> Outcome<i64> {
     let create = SerieCreateDto {
         title: title.to_owned(),
@@ -893,6 +997,7 @@ async fn migrate_chapter(
     api: &ManaxApi,
     komga: &Komga,
     chapter: &ChapterUpload,
+    named: bool,
     cancelled: &AtomicBool,
 ) -> upload_limit::Outcome {
     let data = match download_with_retry(komga, chapter, cancelled).await {
@@ -906,7 +1011,7 @@ async fn migrate_chapter(
     let dto = NewChapterDto {
         number,
         serie_id: chapter.serie_id,
-        title: Some(chapter.book.title().to_owned()),
+        title: chapter.book.title().filter(|_| named).map(str::to_owned),
         creation: chapter.book.created,
         last_modification: chapter.book.last_modified,
     };
@@ -1074,9 +1179,9 @@ mod tests {
         assert_eq!(all.first(), Some(&Step::Libraries));
         assert_eq!(all[1], Step::Users);
         assert_eq!(all.last(), Some(&Step::Reads));
-        assert_eq!(Step::all(true, false, true).len(), 9);
+        assert_eq!(Step::all(true, false, true).len(), 10);
         let without_persons = Step::all(true, false, false);
-        assert_eq!(without_persons.len(), 7);
+        assert_eq!(without_persons.len(), 8);
         assert!(!without_persons.contains(&Step::Persons) && !without_persons.contains(&Step::PersonRoles));
     }
 

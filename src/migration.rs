@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::app::{App, bind};
 use crate::import_run::{ImportRun, Update};
 use crate::komga::{self, Komga, Library, User};
-use crate::migrator::{Event, Failure, MigrationJob, Plan, Step, UserMapping};
+use crate::migrator::{Event, Failure, MigrationJob, Plan, Step, StepError, UserMapping};
 use crate::time_left::TimeLeft;
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
@@ -332,6 +332,7 @@ fn start(app: &Rc<App>) {
         users,
         concurrent_uploads: (!data.get_auto_uploads()).then(|| usize::try_from(data.get_max_uploads()).unwrap_or(1)),
         override_existing_chapters: data.get_override_chapters(),
+        chapter_names: data.get_chapter_names(),
         persons,
     };
     drop(state);
@@ -385,6 +386,7 @@ fn handle_event(state: &mut State, event: Event) {
             row.current = count(total);
             row.total = count(total);
         }),
+        Event::Failed { step, error } => update(state, step, |row| set_failed(row, &error)),
         Event::UserCreated { username, password } => state.created_rows.push(CreatedUserRow {
             username: username.as_str().into(),
             password: password.as_str().into(),
@@ -398,7 +400,16 @@ fn finished(app: &Rc<App>, rows: &VecModel<MigrationStepRow>, result: Result<(),
         Ok(()) => {
             tracing::info!("the Komga migration finished");
             app.window().global::<MigrationData>().set_migration_open(false);
-            notices::show(app, "MigrationFinished");
+            // A failed step did not stop the others: only the chapter names.
+            let failed = rows.iter().any(|row| row.state == 3);
+            notices::show(
+                app,
+                if failed {
+                    "MigrationFinishedWithoutNames"
+                } else {
+                    "MigrationFinished"
+                },
+            );
         }
         Err(Failure::Cancelled) => {
             tracing::info!("the Komga migration was cancelled");
@@ -414,15 +425,19 @@ fn finished(app: &Rc<App>, rows: &VecModel<MigrationStepRow>, result: Result<(),
             if let Some(index) = running
                 && let Some(mut row) = rows.row_data(index)
             {
-                row.state = 3;
-                row.error = error.key.into();
-                row.error_first = error.first.as_str().into();
-                row.error_second = error.second.as_str().into();
+                set_failed(&mut row, &error);
                 rows.set_row_data(index, row);
             }
             notices::show(app, "MigrationFailed");
         }
     }
+}
+
+fn set_failed(row: &mut MigrationStepRow, error: &StepError) {
+    row.state = 3;
+    row.error = error.key.into();
+    row.error_first = error.first.as_str().into();
+    row.error_second = error.second.as_str().into();
 }
 
 fn update(state: &State, step: Step, change: impl FnOnce(&mut MigrationStepRow)) {

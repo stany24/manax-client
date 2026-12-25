@@ -84,7 +84,8 @@ re-encoded.
 
 In Server settings › Import, enter the address of your Komga server and a Komga **admin** account. The client copies
 the libraries, users (created with generated passwords, shown until you sign out), tags, people, series with their
-covers, every chapter and the reads. Each book is downloaded from Komga, converted only if it does not fit the
+covers, every chapter and the reads. Turn off "Import chapter names" to leave the chapters without names: names an
+earlier import gave are then removed too (the Manax server must be up to date). Each book is downloaded from Komga, converted only if it does not fit the
 server's formats, and uploaded: it takes as long as downloading and uploading the whole library, and the Manax
 server needs room for all of it.
 
