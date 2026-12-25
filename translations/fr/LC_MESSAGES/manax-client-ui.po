@@ -1590,6 +1590,9 @@ msgstr "L'URL Komga est invalide."
 msgid "Failed to connect to the Komga server."
 msgstr "Échec de la connexion au serveur Komga."
 
+msgid "This Komga account is not an admin. Use an admin account."
+msgstr "Ce compte Komga n'est pas administrateur. Utilisez un compte administrateur."
+
 msgid "Select at least one library or user."
 msgstr "Sélectionnez au moins une bibliothèque ou un utilisateur."
 

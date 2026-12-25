@@ -213,7 +213,12 @@ fn connect(app: &Rc<App>) {
             Ok(loaded) => show_loaded(&window, &mut state, loaded),
             Err(error) => {
                 tracing::warn!("Komga connection failed: {error}");
-                data.set_status("MigrationConnectionFailed".into());
+                let status = if error.not_admin {
+                    "MigrationNotAdmin"
+                } else {
+                    "MigrationConnectionFailed"
+                };
+                data.set_status(status.into());
             }
         }
     });
