@@ -183,6 +183,7 @@ fn manax(mut refuse: impl FnMut(&Request) -> Option<Reply> + Send + 'static) -> 
 fn user(email: &str, roles: &[&str]) -> UserMapping {
     UserMapping {
         user: User {
+            id: email.to_owned(),
             email: email.to_owned(),
             roles: roles.iter().map(|role| (*role).to_owned()).collect(),
         },
@@ -201,6 +202,7 @@ fn plan() -> Plan {
         override_existing_chapters: false,
         chapter_names: true,
         persons: true,
+        database: None,
     }
 }
 
@@ -688,4 +690,52 @@ fn each_library_is_listed_in_one_request_within_the_session() {
             "for when the session is gone"
         );
     }
+}
+
+#[test]
+fn the_database_gives_each_selected_user_their_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("database.sqlite");
+    // "there@x" exists already; the user of book b2 is not selected.
+    komga_db::stand_in(
+        &path,
+        &["mapped@x", "there@x", "left@x"],
+        &[
+            ("b1", "mapped@x", 3, false),
+            ("b2", "mapped@x", 5, false),
+            ("b1", "there@x", 1, true),
+            ("b2", "left@x", 1, true),
+        ],
+    );
+    let manax = manax(|request| match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/api/users") => Some(ok(json!([8]))),
+        ("GET", "/api/users/8") => Some(ok(
+            json!({"id": 8, "username": "there@x", "role": 1, "ageRatingId": 9, "creation": DATE}),
+        )),
+        ("POST", "/api/users/5/reads" | "/api/users/8/reads") => Some(done()),
+        _ => None,
+    });
+    let mut mapped = user("mapped@x", &[]);
+    mapped.target = Some((5, "bob".to_owned()));
+    let plan = Plan {
+        users: vec![mapped, user("there@x", &[])],
+        database: Some(path),
+        ..plan()
+    };
+
+    let (outcome, events) = migrate(&komga(), &manax, plan, false);
+
+    outcome.unwrap();
+    assert!(completed(&events).contains(&(Step::Database, 3)));
+    // Sorted: the chapters are uploaded at once, so their ids come in either order.
+    let pages = |user: i64| -> Vec<u64> {
+        let reads = manax.requests("POST", &format!("/api/users/{user}/reads"));
+        let mut pages: Vec<u64> = reads.iter().map(|read| read.json()["page"].as_u64().unwrap()).collect();
+        pages.sort_unstable();
+        pages
+    };
+    // The server, not the client, leaves alone a read as far.
+    assert_eq!(pages(5), [2, 4]);
+    assert_eq!(pages(8), [9]);
+    assert_eq!(manax.requests("POST", "/api/me/reads").len(), 1);
 }

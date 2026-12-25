@@ -1,8 +1,10 @@
 //! The Komga migration itself: libraries and users, then the persons, tags, series and
-//! chapters with their Komga dates, then the reading progress of the Komga account in use. Runs on the tokio runtime and
-//! reports on a channel; the page that shows it is in [migration.rs](migration.rs).
+//! chapters with their Komga dates, then the reading progress of the Komga account in use and, given Komga's database, of
+//! the users selected. Runs on the tokio runtime and reports on a channel; the page that shows it is in
+//! [migration.rs](migration.rs).
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -26,6 +28,7 @@ use tokio::task::JoinSet;
 use crate::creation;
 use crate::import_run::{Link, Runner};
 use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
+use crate::komga_db;
 use crate::prepare;
 use crate::upload_limit::{self, UploadLimit};
 
@@ -38,6 +41,7 @@ const RETRY_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
+    Database,
     Libraries,
     Users,
     FetchingSeries,
@@ -55,6 +59,7 @@ impl Step {
     /// The key of the step's text in `ui/migration.slint`.
     pub fn key(self) -> &'static str {
         match self {
+            Step::Database => "Database",
             Step::Libraries => "Libraries",
             Step::Users => "Users",
             Step::FetchingSeries => "FetchingSeries",
@@ -69,9 +74,13 @@ impl Step {
         }
     }
 
-    /// The steps a migration of these goes through, in order; the persons and their roles only with `persons`.
-    pub fn all(libraries: bool, users: bool, persons: bool) -> Vec<Step> {
+    /// The steps a migration of these goes through, in order; the persons and their roles only with `persons`, the
+    /// reading of Komga's database only with `database`.
+    pub fn all(libraries: bool, users: bool, persons: bool, database: bool) -> Vec<Step> {
         let mut steps = Vec::new();
+        if database {
+            steps.push(Step::Database);
+        }
         if libraries {
             steps.push(Step::Libraries);
         }
@@ -172,6 +181,8 @@ pub struct Plan {
     pub chapter_names: bool,
     /// The `Persons` feature is on: the authors are migrated as persons and credited. Off, they are left out.
     pub persons: bool,
+    /// Komga's database, to migrate the reading progress of the users selected too. For the owner alone.
+    pub database: Option<PathBuf>,
 }
 
 /// The migration as a run of [`crate::import_run`].
@@ -222,7 +233,21 @@ struct SerieWork {
 struct SerieReads {
     serie_title: String,
     serie_id: i64,
+    users: Vec<UserReads>,
+}
+
+/// The chapters a user read, by number.
+struct UserReads {
+    /// The Manax user, `None` for the one signed in.
+    user_id: Option<i64>,
     progress: HashMap<u32, ReadProgress>,
+}
+
+/// A Komga user whose reading progress comes from the database.
+struct Reader {
+    user_id: i64,
+    /// By book id.
+    progress: HashMap<String, ReadProgress>,
 }
 
 /// The Komga books of the chapters a serie already had, by number.
@@ -233,6 +258,7 @@ struct SerieNames {
 }
 
 struct ReadMigration {
+    user_id: Option<i64>,
     serie_title: String,
     serie_id: i64,
     number: u32,
@@ -281,8 +307,18 @@ impl Migrator {
     }
 
     pub async fn run(self) -> Outcome<()> {
+        // First: a wrong file stops the migration before it changes anything.
+        let mut progress = self.read_database().await?;
         self.create_libraries().await?;
-        self.migrate_users().await?;
+        let readers = self
+            .migrate_users()
+            .await?
+            .into_iter()
+            .filter_map(|(komga_id, user_id)| {
+                let progress = progress.remove(&komga_id)?;
+                Some(Reader { user_id, progress })
+            })
+            .collect::<Vec<_>>();
         if self.plan.libraries.is_empty() {
             return Ok(());
         }
@@ -307,7 +343,7 @@ impl Migrator {
         self.create_tags(&series).await?;
 
         let serie_map = self.create_series(&series, &books, &roles).await?;
-        let (names, reads) = self.upload_chapters(&series, &books, &serie_map).await?;
+        let (names, reads) = self.upload_chapters(&series, &books, &serie_map, &readers).await?;
         match self.migrate_names(&names).await {
             Err(Failure::Step(error)) => {
                 tracing::warn!("the chapter names were not updated: {}", error.key);
@@ -336,6 +372,26 @@ impl Migrator {
         Ok(books)
     }
 
+    async fn read_database(&self) -> Outcome<komga_db::Progress> {
+        let Some(path) = self.plan.database.clone() else {
+            return Ok(HashMap::new());
+        };
+        self.report(Step::Database, 0, 0);
+        let users: Vec<String> = self.plan.users.iter().map(|mapping| mapping.user.id.clone()).collect();
+        let progress = tokio::task::spawn_blocking(move || komga_db::read(&path, &users))
+            .await
+            .expect("the database task panicked")
+            .map_err(|error| match error {
+                komga_db::Error::OtherServer => fail("DatabaseMismatch", "", ""),
+                komga_db::Error::Unreadable(error) => {
+                    tracing::warn!("the Komga database could not be read: {error}");
+                    fail("DatabaseFailed", "", "")
+                }
+            })?;
+        self.complete(Step::Database, progress.values().map(HashMap::len).sum());
+        Ok(progress)
+    }
+
     async fn create_libraries(&self) -> Outcome<()> {
         let libraries = &self.plan.libraries;
         if libraries.is_empty() {
@@ -361,10 +417,12 @@ impl Migrator {
         Ok(())
     }
 
-    async fn migrate_users(&self) -> Outcome<()> {
+    /// Returns, with Komga's database, the Komga id and the Manax id of each user.
+    async fn migrate_users(&self) -> Outcome<Vec<(String, i64)>> {
         let users = &self.plan.users;
+        let mut ids = Vec::new();
         if users.is_empty() {
-            return Ok(());
+            return Ok(ids);
         }
         let total = users.len();
         self.report(Step::Users, 0, total);
@@ -384,6 +442,7 @@ impl Migrator {
                     LogName::email(&mapping.user.email),
                     LogName::user(*id, name)
                 );
+                ids.push((mapping.user.id.clone(), *id));
                 continue;
             }
             let username = mapping.user.email.clone();
@@ -398,18 +457,34 @@ impl Migrator {
                 password: password.clone(),
                 age_rating_id,
             };
-            let created = ensure_created(
-                self.api.create_user(&create).await,
-                ErrorCode::UserAlreadyExists,
-                "UserFailed",
-                &username,
-            )?;
-            if created {
-                self.events.send(Event::UserCreated { username, password });
+            match self.api.create_user(&create).await {
+                Ok(id) => {
+                    ids.push((mapping.user.id.clone(), id));
+                    self.events.send(Event::UserCreated { username, password });
+                }
+                Err(error) if error.code() == Some(ErrorCode::UserAlreadyExists) => {
+                    if self.plan.database.is_some() {
+                        let id = self.user_id(&username).await?;
+                        ids.push((mapping.user.id.clone(), id));
+                    }
+                }
+                Err(error) => return Err(api_fail("UserFailed", username, &error)),
             }
         }
         self.complete(Step::Users, total);
-        Ok(())
+        Ok(ids)
+    }
+
+    /// The id of the Manax user of this name, which the server says exists.
+    async fn user_id(&self, username: &str) -> Outcome<i64> {
+        let load = |error: &ApiError| api_fail("UserFailed", username, error);
+        for id in self.api.user_ids().await.map_err(|error| load(&error))? {
+            let user = self.api.user(id).await.map_err(|error| load(&error))?;
+            if user.username.eq_ignore_ascii_case(username) {
+                return Ok(id);
+            }
+        }
+        Err(fail("UserFailed", username, "Unexpected"))
     }
 
     /// With the age rating feature on, users need a valid rating: the lowest. Off, the endpoint is gated and the server
@@ -656,6 +731,7 @@ impl Migrator {
         series: &[Serie],
         books: &HashMap<String, Vec<Book>>,
         serie_map: &HashMap<String, i64>,
+        readers: &[Reader],
     ) -> Outcome<(Vec<SerieNames>, Vec<SerieReads>)> {
         self.report(Step::Chapters, 0, 0);
         let mut chapters = Vec::new();
@@ -672,7 +748,8 @@ impl Migrator {
                 .map_err(|error| api_fail("ChaptersLoadFailed", serie.title(), &error))?
                 .into_iter()
                 .collect();
-            let mut progress = HashMap::new();
+            // Of the user signed in, then of each reader.
+            let mut progress = vec![HashMap::new(); readers.len() + 1];
             let mut kept = HashMap::new();
             for book in books.get(&serie.id).map(Vec::as_slice).unwrap_or_default() {
                 let Ok(number) = u32::try_from(book.number) else {
@@ -694,8 +771,12 @@ impl Migrator {
                 } else {
                     kept.insert(number, book.clone());
                 }
-                if let Some(read) = &book.read_progress {
-                    progress.entry(number).or_insert_with(|| read.clone());
+                let from_database = readers.iter().map(|reader| reader.progress.get(&book.id));
+                let found = std::iter::once(book.read_progress.as_ref()).chain(from_database);
+                for (progress, read) in progress.iter_mut().zip(found) {
+                    if let Some(read) = read {
+                        progress.insert(number, read.clone());
+                    }
                 }
             }
             if !kept.is_empty() {
@@ -705,11 +786,17 @@ impl Migrator {
                     books: kept,
                 });
             }
-            if !progress.is_empty() {
+            let users: Vec<UserReads> = std::iter::once(None)
+                .chain(readers.iter().map(|reader| Some(reader.user_id)))
+                .zip(progress)
+                .filter(|(_, progress)| !progress.is_empty())
+                .map(|(user_id, progress)| UserReads { user_id, progress })
+                .collect();
+            if !users.is_empty() {
                 reads.push(SerieReads {
                     serie_title: serie.title().to_owned(),
                     serie_id,
-                    progress,
+                    users,
                 });
             }
         }
@@ -823,16 +910,18 @@ impl Migrator {
     }
 
     async fn migrate_reads(&self, series: &[SerieReads]) -> Outcome<()> {
-        let total: usize = series.iter().map(|serie| serie.progress.len()).sum();
+        let total: usize = series.iter().map(SerieReads::len).sum();
         self.report(Step::Reads, 0, total);
         // Serie by serie, so the progress moves while the reads are resolved too.
         let mut done = 0;
         let mut failed = 0;
         let mut count = 0;
+        // A server from before the reads of another user could be written.
+        let mut unsupported = false;
         for serie in series {
             self.check()?;
             let reads = self.resolve_reads(serie).await?;
-            let skipped = serie.progress.len() - reads.len();
+            let skipped = serie.len() - reads.len();
             done += skipped;
             count += reads.len();
             self.report(Step::Reads, done, total);
@@ -845,7 +934,16 @@ impl Migrator {
                     seconds: 0,
                     mark: true,
                 };
-                if let Err(error) = self.api.mark_as_read(&create).await {
+                let sent = match read.user_id {
+                    None => self.api.mark_as_read(&create).await,
+                    Some(_) if unsupported => continue,
+                    Some(user_id) => self.api.mark_as_read_for(user_id, &create).await,
+                };
+                if let Err(error) = sent {
+                    if read.user_id.is_some() && error.code() == Some(ErrorCode::EndpointDoesNotExist) {
+                        unsupported = true;
+                        continue;
+                    }
                     failed += 1;
                     tracing::warn!(
                         "failed to migrate the read of chapter {} of {}: {error}",
@@ -857,6 +955,9 @@ impl Migrator {
                 self.report(Step::Reads, done, total);
             }
         }
+        if unsupported {
+            return Err(fail("UserReadsUnsupported", "", ""));
+        }
         if failed > 0 {
             return Err(fail("ReadsFailed", failed.to_string(), count.to_string()));
         }
@@ -864,7 +965,8 @@ impl Migrator {
         Ok(())
     }
 
-    /// Leaves out the chapters missing on the server and those already read as far in Manax.
+    /// Leaves out the chapters missing on the server and those the user signed in already read as far in Manax; for
+    /// another user, the server does.
     async fn resolve_reads(&self, serie: &SerieReads) -> Outcome<Vec<ReadMigration>> {
         let title = serie.serie_title.as_str();
         let ids = self
@@ -872,19 +974,27 @@ impl Migrator {
             .serie_chapter_ids(serie.serie_id)
             .await
             .map_err(|error| api_fail("ChaptersLoadFailed", title, &error))?;
-        let read_pages: HashMap<i64, u32> = self
-            .api
-            .serie_reads(serie.serie_id)
-            .await
-            .map_err(|error| api_fail("ReadsLoadFailed", title, &error))?
-            .into_iter()
-            .map(|read| (read.chapter_id, read.page))
-            .collect();
+        let read_pages: HashMap<i64, u32> = if serie.users.iter().any(|user| user.user_id.is_none()) {
+            self.api
+                .serie_reads(serie.serie_id)
+                .await
+                .map_err(|error| api_fail("ReadsLoadFailed", title, &error))?
+                .into_iter()
+                .map(|read| (read.chapter_id, read.page))
+                .collect()
+        } else {
+            HashMap::new()
+        };
 
+        let numbers: HashSet<u32> = serie
+            .users
+            .iter()
+            .flat_map(|user| user.progress.keys().copied())
+            .collect();
         let mut reads = Vec::new();
         let mut found = 0;
         for batch in ids.chunks(MAX_CHAPTERS_PER_REQUEST) {
-            if found == serie.progress.len() {
+            if found == numbers.len() {
                 break;
             }
             let chapters = self
@@ -893,32 +1003,44 @@ impl Migrator {
                 .await
                 .map_err(|error| api_fail("ChaptersLoadFailed", title, &error))?;
             for chapter in chapters {
-                let Some(progress) = serie.progress.get(&chapter.number) else {
-                    continue;
-                };
-                found += 1;
-                let page = page_of(progress, chapter.number_of_pages);
-                if read_pages.get(&chapter.id).is_some_and(|current| *current >= page) {
+                if !numbers.contains(&chapter.number) {
                     continue;
                 }
-                reads.push(ReadMigration {
-                    serie_title: title.to_owned(),
-                    serie_id: serie.serie_id,
-                    number: chapter.number,
-                    chapter_id: chapter.id,
-                    page,
-                    date: progress.read_date,
-                });
+                found += 1;
+                for user in &serie.users {
+                    let Some(progress) = user.progress.get(&chapter.number) else {
+                        continue;
+                    };
+                    let page = page_of(progress, chapter.number_of_pages);
+                    if user.user_id.is_none() && read_pages.get(&chapter.id).is_some_and(|current| *current >= page) {
+                        continue;
+                    }
+                    reads.push(ReadMigration {
+                        user_id: user.user_id,
+                        serie_title: title.to_owned(),
+                        serie_id: serie.serie_id,
+                        number: chapter.number,
+                        chapter_id: chapter.id,
+                        page,
+                        date: progress.read_date,
+                    });
+                }
             }
         }
-        if found < serie.progress.len() {
+        if found < numbers.len() {
             tracing::warn!(
                 "skipped the reads of {} chapters of {} missing on the server",
-                serie.progress.len() - found,
+                numbers.len() - found,
                 LogName::serie(serie.serie_id, title)
             );
         }
         Ok(reads)
+    }
+}
+
+impl SerieReads {
+    fn len(&self) -> usize {
+        self.users.iter().map(|user| user.progress.len()).sum()
     }
 }
 
@@ -1173,14 +1295,15 @@ mod tests {
 
     #[test]
     fn the_steps_follow_what_is_selected() {
-        assert!(Step::all(false, false, true).is_empty());
-        assert_eq!(Step::all(false, true, true), [Step::Users]);
-        let all = Step::all(true, true, true);
+        assert!(Step::all(false, false, true, false).is_empty());
+        assert_eq!(Step::all(false, true, true, false), [Step::Users]);
+        assert_eq!(Step::all(true, true, true, true).first(), Some(&Step::Database));
+        let all = Step::all(true, true, true, false);
         assert_eq!(all.first(), Some(&Step::Libraries));
         assert_eq!(all[1], Step::Users);
         assert_eq!(all.last(), Some(&Step::Reads));
-        assert_eq!(Step::all(true, false, true).len(), 10);
-        let without_persons = Step::all(true, false, false);
+        assert_eq!(Step::all(true, false, true, false).len(), 10);
+        let without_persons = Step::all(true, false, false, false);
         assert_eq!(without_persons.len(), 8);
         assert!(!without_persons.contains(&Step::Persons) && !without_persons.contains(&Step::PersonRoles));
     }

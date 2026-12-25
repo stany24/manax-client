@@ -2520,3 +2520,27 @@ msgstr "Créer et lier"
 
 msgid "Create"
 msgstr "Créer"
+
+msgid "Reading the Komga database"
+msgstr "Lecture de la base de données Komga"
+
+msgid "This file could not be read as a Komga database."
+msgstr "Ce fichier n'a pas pu être lu comme une base de données Komga."
+
+msgid "This database holds none of the selected users: it is not the one of this Komga server."
+msgstr "Cette base de données ne contient aucun des utilisateurs sélectionnés : ce n'est pas celle de ce serveur Komga."
+
+msgid "This Manax server is too old to take the reading progress of other users. Update it, then start the migration again."
+msgstr "Ce serveur Manax est trop ancien pour recevoir la progression de lecture d'autres utilisateurs. Mettez-le à jour, puis relancez la migration."
+
+msgid "Komga database (optional)"
+msgstr "Base de données Komga (facultatif)"
+
+msgid "Choose Komga's database.sqlite file on this computer to also migrate the reading progress of every selected user."
+msgstr "Choisissez le fichier database.sqlite de Komga sur cet ordinateur pour migrer aussi la progression de lecture de chaque utilisateur sélectionné."
+
+msgid "Choose…"
+msgstr "Choisir…"
+
+msgid "With the Komga database, select at least one library and one user."
+msgstr "Avec la base de données Komga, sélectionnez au moins une bibliothèque et un utilisateur."
