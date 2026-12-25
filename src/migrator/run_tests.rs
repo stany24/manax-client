@@ -22,7 +22,7 @@ fn komga() -> Stub {
         };
         let read = |page: i64| json!({"page": page, "completed": false, "readDate": DATE});
         match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/api/v2/users/me") => ok(json!({})),
+            ("GET", "/api/v2/users/me") => ok(json!({"email": "me", "roles": ["ADMIN", "USER"]})),
             ("POST", "/api/v1/series/list?unpaged=true") => ok(json!({"content": [
                 serie(
                     "s1",
@@ -232,6 +232,14 @@ fn failure_key(outcome: Outcome<()>) -> (&'static str, String, String) {
 }
 
 #[test]
+fn a_komga_account_which_is_not_admin_is_refused() {
+    let komga = Stub::start(|_| ok(json!({"email": "me", "roles": ["FILE_DOWNLOAD", "USER"]})));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let result = runtime.block_on(Komga::connect(&komga.address, "me", "secret"));
+    assert!(result.err().unwrap().not_admin);
+}
+
+#[test]
 fn a_migration_brings_over_what_the_server_lacks() {
     let komga = komga();
     let manax = manax(|_| None);
@@ -337,7 +345,7 @@ fn a_migration_brings_over_what_the_server_lacks() {
 fn series_are_updated_as_they_are_created() {
     const SERIES: usize = 30;
     let komga = Stub::start(|request| match request.path.as_str() {
-        "/api/v2/users/me" => ok(json!({})),
+        "/api/v2/users/me" => ok(json!({"roles": ["ADMIN"]})),
         "/api/v1/series/list?unpaged=true" => {
             let series =
                 (0..SERIES).map(|id| json!({"id": format!("s{id}"), "libraryId": "l1", "name": format!("{id}")}));
@@ -416,7 +424,7 @@ fn no_more_chapters_than_asked_for_are_on_their_way() {
         let ahead = Arc::new(std::sync::Mutex::new((0_usize, 0_usize)));
         let downloaded = ahead.clone();
         let komga = Stub::start(move |request| match request.path.as_str() {
-            "/api/v2/users/me" => ok(json!({})),
+            "/api/v2/users/me" => ok(json!({"roles": ["ADMIN"]})),
             "/api/v1/series/list?unpaged=true" => {
                 ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]}))
             }
@@ -467,7 +475,7 @@ fn a_chapter_already_there_counts_as_sent() {
         ..plan()
     };
     let komga = Stub::start(|request| match request.path.as_str() {
-        "/api/v2/users/me" => ok(json!({})),
+        "/api/v2/users/me" => ok(json!({"roles": ["ADMIN"]})),
         "/api/v1/series/list?unpaged=true" => ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]})),
         "/api/v1/books/list?unpaged=true" => ok(json!({"content": [{"id": "b1", "seriesId": "s1", "number": 1}]})),
         "/api/v1/series/s1/thumbnail" => (404, Vec::new()),
@@ -554,6 +562,7 @@ fn each_library_is_listed_in_one_request_within_the_session() {
                 .to_owned()
         };
         match request.path.as_str() {
+            "/api/v2/users/me" => ok(json!({"roles": ["ADMIN"]})),
             "/api/v1/series/list?unpaged=true" => {
                 let library = library();
                 ok(json!({"content": [{"id": format!("s-{library}"), "libraryId": library, "name": library}]}))

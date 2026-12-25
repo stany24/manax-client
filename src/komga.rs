@@ -170,6 +170,8 @@ pub struct Error {
     text: String,
     /// What Komga answered, `None` when it did not.
     pub status: Option<reqwest::StatusCode>,
+    /// The credentials are right, but the account is not an admin.
+    pub not_admin: bool,
 }
 
 impl Error {
@@ -177,6 +179,15 @@ impl Error {
         Self {
             text: "invalid address".into(),
             status: None,
+            not_admin: false,
+        }
+    }
+
+    fn not_admin() -> Self {
+        Self {
+            text: "the account is not an admin".into(),
+            status: None,
+            not_admin: true,
         }
     }
 }
@@ -187,6 +198,7 @@ impl From<reqwest::Error> for Error {
         Self {
             status: error.status(),
             text: error.without_url().to_string(),
+            not_admin: false,
         }
     }
 }
@@ -211,7 +223,7 @@ pub struct Komga {
 }
 
 impl Komga {
-    /// Checks the credentials against the server.
+    /// Checks the credentials against the server, and that the account is an admin: any other sees only part of it.
     pub async fn connect(host: &str, username: &str, password: &str) -> Result<Self, Error> {
         if !is_address(host) {
             return Err(Error::invalid_address());
@@ -230,6 +242,10 @@ impl Komga {
             session.set_sensitive(true);
             session
         });
+        let user: User = response.json().await?;
+        if !user.is_admin() {
+            return Err(Error::not_admin());
+        }
         Ok(komga)
     }
 
