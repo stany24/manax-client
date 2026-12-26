@@ -367,7 +367,7 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
     match change {
         Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
         Change::Poster(_) | Change::Banner(_) => render(app, recent),
-        Change::Read(_) | Change::UnknownChapterRemoved => {
+        Change::Read(_) | Change::Reads | Change::UnknownChapterRemoved => {
             refresh_later(app, recent);
             render(app, recent);
         }

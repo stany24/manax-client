@@ -372,7 +372,9 @@ impl View for HistoryPage {
             return;
         }
         match change {
-            Change::History | Change::Read(_) | Change::UnknownChapterRemoved => refresh_later(app, page),
+            Change::History | Change::Read(_) | Change::Reads | Change::UnknownChapterRemoved => {
+                refresh_later(app, page)
+            }
             Change::Resync | Change::Permissions => refresh(app, page),
             // A chapter may be gone, or numbered anew.
             Change::Chapters(serie_id) => {

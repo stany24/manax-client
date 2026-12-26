@@ -102,6 +102,11 @@ impl<T> Load<T> {
         matches!(self.flight, Flight::Loading | Flight::Stale)
     }
 
+    /// The load in flight was overtaken: its answer is followed by another.
+    pub fn is_stale(&self) -> bool {
+        matches!(self.flight, Flight::Stale)
+    }
+
     /// The value wins over the error of a reload that failed.
     pub fn stage(&self) -> Stage<&T> {
         match (&self.value, &self.flight) {

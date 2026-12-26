@@ -45,6 +45,8 @@ pub enum Change {
     ReadsFailed(i64, String),
     /// The read of this chapter is created or deleted.
     Read(i64),
+    /// The reads of many chapters are created or deleted at once.
+    Reads,
     /// A chapter of a serie whose chapters are not loaded is gone.
     UnknownChapterRemoved,
     /// The catalog is loaded or changed.
@@ -80,6 +82,8 @@ pub enum Change {
 pub enum Effect {
     /// The server counts the chapters finished: asked again when reads or chapters change.
     ReloadProgress,
+    /// The reads of this serie changed: asked again.
+    ReloadReads(i64),
     /// A deleted rank may have moved the series given it to another: the server says which.
     ReloadMyRanks,
     ReloadAgeRatings,
