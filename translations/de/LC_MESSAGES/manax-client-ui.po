@@ -2583,3 +2583,29 @@ msgstr[1] "Alle Kapitel von {n} Serien werden als ungelesen markiert. Ihre Lesep
 
 msgid "No rank"
 msgstr "Kein Rang"
+
+msgid "Edit series"
+msgstr "Serien bearbeiten"
+
+msgid "Delete these series?"
+msgstr "Diese Serien löschen?"
+
+msgid "Their folders are removed for good, with their chapters, posters and banners."
+msgstr "Ihre Ordner werden mit Kapiteln, Postern und Bannern endgültig entfernt."
+
+msgid "Type {} to confirm"
+msgstr "Geben Sie zur Bestätigung {} ein"
+
+msgid "No library"
+msgstr "Keine Bibliothek"
+
+msgid "Unrated"
+msgstr "Ohne Freigabe"
+
+msgctxt "choice"
+msgid "Remove"
+msgstr "Entfernen"
+
+msgctxt "age rating"
+msgid "Automatic"
+msgstr "Automatisch"

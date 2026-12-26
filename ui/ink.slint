@@ -473,7 +473,7 @@ export component InkTriCheckBox inherits Rectangle {
     // 0 unchanged, 1 add, 2 remove.
     in-out property <int> state;
     callback toggled();
-    property <string> meaning: root.state == 1 ? @tr("Add") : root.state == 2 ? @tr("Remove") : "";
+    property <string> meaning: root.state == 1 ? @tr("Add") : root.state == 2 ? @tr("choice" => "Remove") : "";
 
     function toggle() {
         root.state = Math.mod(root.state + 1, 3);

@@ -5,8 +5,11 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use manax_library::api::{ApiError, ManaxApi};
-use manax_library::dto::batch::{BatchFailureDto, SeriesCategoriesDto};
+use manax_library::dto::batch::{
+    AgeRatingChange, BatchFailureDto, LibraryChangeDto, SeriesCategoriesDto, SeriesEditDto,
+};
 use manax_library::dto::permission::Permission;
+use manax_library::dto::serie::Status;
 use manax_library::dto::user_category::UserCategoryCreateDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -14,7 +17,9 @@ use crate::app::{App, bind};
 use crate::popup::{self, Form, Popup};
 use crate::series::{self, SeriesPage};
 use crate::ui_int::{from_ui, to_ui, ui_index};
-use crate::{AppWindow, BrowseData, BulkAction, FailureRow, PopupData, PopupKind, TagOption, categories};
+use crate::{
+    AgeOption, AppWindow, BrowseData, BulkAction, FailureRow, PopupData, PopupKind, TagOption, categories, collate,
+};
 
 /// The serie and the title of each serie selected, in the order shown.
 type Selected = Vec<(i64, String)>;
@@ -51,6 +56,8 @@ pub fn show_actions(app: &Rc<App>) {
     data.set_can_mark(store.allows(Permission::WriteChapterRead));
     data.set_can_categorize(store.allows(Permission::ReadMyCategories) && store.allows(Permission::WriteMyCategories));
     data.set_can_rank(store.allows(Permission::ReadRanks) && store.allows(Permission::SetMyRank));
+    data.set_can_edit(store.allows(Permission::WriteSeries));
+    data.set_can_delete(store.allows(Permission::DeleteSeries));
 }
 
 fn act(app: &Rc<App>, page: &Rc<SeriesPage>, action: BulkAction) {
@@ -63,6 +70,8 @@ fn act(app: &Rc<App>, page: &Rc<SeriesPage>, action: BulkAction) {
         BulkAction::MarkUnread => mark(app, selected, false),
         BulkAction::Categories => categorize(app, selected),
         BulkAction::Rank => rank(app, selected),
+        BulkAction::Edit => edit(app, selected),
+        BulkAction::Delete => delete(app, selected),
     }
 }
 
@@ -314,4 +323,177 @@ fn rank(app: &Rc<App>, selected: Selected) {
     open(app, PopupKind::BulkRank, form, Some, selected, send, |app| {
         app.store().reload_my_ranks(app);
     });
+}
+
+/// What the edit popup offers beside the statuses, as known when it opens. Every field starts unchanged.
+struct EditForm {
+    series: Vec<i64>,
+    /// By name; `None` when the user may not read the libraries.
+    libraries: Option<Vec<(i64, String)>>,
+    /// By name.
+    tags: Vec<(i64, String)>,
+}
+
+/// The values of `PopupData` that leave a field of the edit popup as it is; see `ui/popup.slint`.
+const SAME_STATUS: i32 = -1;
+const SAME_LIBRARY: i32 = -2;
+const SAME_AGE_RATING: i32 = -3;
+
+fn status_of(picked: i32) -> Option<Status> {
+    [Status::Ongoing, Status::Completed, Status::Hiatus, Status::Cancelled]
+        .into_iter()
+        .find(|status| *status as i32 == picked)
+}
+
+fn library_of(picked: i32) -> Option<LibraryChangeDto> {
+    (picked != SAME_LIBRARY).then(|| LibraryChangeDto {
+        library_id: Some(i64::from(picked)).filter(|id| *id >= 0),
+    })
+}
+
+fn age_rating_of(picked: i32) -> Option<AgeRatingChange> {
+    match picked {
+        SAME_AGE_RATING => None,
+        -2 => Some(AgeRatingChange::Automatic),
+        -1 => Some(AgeRatingChange::Unrated),
+        id => Some(AgeRatingChange::Rating(id.into())),
+    }
+}
+
+impl Form for EditForm {
+    type Value = SeriesEditDto;
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_status(SAME_STATUS);
+        data.set_library(SAME_LIBRARY);
+        data.set_age_rating(SAME_AGE_RATING);
+        data.set_age_ratings(ModelRc::default());
+        data.set_show_age_rating(false);
+        data.set_show_library(self.libraries.is_some());
+        let libraries: Vec<AgeOption> = self
+            .libraries
+            .iter()
+            .flatten()
+            .map(|(id, name)| AgeOption {
+                id: to_ui(*id),
+                name: name.into(),
+            })
+            .collect();
+        data.set_libraries(ModelRc::from(Rc::new(VecModel::from(libraries))));
+        let tags: Vec<TagOption> = self.tags.iter().map(|(id, name)| choice(*id, name)).collect();
+        data.set_choices(ModelRc::from(Rc::new(VecModel::from(tags))));
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<SeriesEditDto> {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        let offered: Vec<i64> = self.tags.iter().map(|(id, _)| *id).collect();
+        let (add_tag_ids, remove_tag_ids) = choices(app, &offered);
+        Some(SeriesEditDto {
+            serie_ids: self.series.clone(),
+            status: status_of(data.get_status()),
+            library: library_of(data.get_library()),
+            age_rating: age_rating_of(data.get_age_rating()),
+            add_tag_ids,
+            remove_tag_ids,
+        })
+        .filter(SeriesEditDto::is_valid)
+    }
+}
+
+/// Pairs of id and name, by name.
+fn by_name(mut items: Vec<(i64, String)>) -> Vec<(i64, String)> {
+    items.sort_by(|a, b| collate::compare(&a.1, &b.1).then(a.0.cmp(&b.0)));
+    items
+}
+
+fn edit(app: &Rc<App>, selected: Selected) {
+    let store = app.store();
+    let libraries = store.libraries().map(|libraries| {
+        by_name(
+            libraries
+                .iter()
+                .map(|library| (library.id, library.name.clone()))
+                .collect(),
+        )
+    });
+    let tags = store.tags().unwrap_or_default();
+    let tags = by_name(tags.iter().map(|tag| (tag.id, tag.name.clone())).collect());
+    let form = EditForm {
+        series: ids(&selected).to_vec(),
+        libraries,
+        tags,
+    };
+    let send = |api: Arc<ManaxApi>, change| async move { api.edit_series(&change).await };
+    let popup = open(app, PopupKind::BulkEdit, form, Some, selected, send, |_| ());
+    popup::offer_age_ratings(app, &popup, false);
+}
+
+/// Asks to type how many series go before removing them.
+struct DeleteForm {
+    titles: String,
+    count: usize,
+}
+
+/// Whether what is typed is the number of series.
+fn confirms(typed: &str, count: usize) -> bool {
+    typed.trim().parse() == Ok(count)
+}
+
+impl Form for DeleteForm {
+    type Value = ();
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_name(self.titles.as_str().into());
+        data.set_value(Default::default());
+        data.set_count(to_ui(self.count));
+    }
+
+    fn read(&self, app: &Rc<App>) -> Option<()> {
+        confirms(&app.window().global::<PopupData>().get_value(), self.count).then_some(())
+    }
+}
+
+fn delete(app: &Rc<App>, selected: Selected) {
+    let titles: Vec<&str> = selected.iter().map(|(_, title)| title.as_str()).collect();
+    let form = DeleteForm {
+        titles: titles.join("\n"),
+        count: selected.len(),
+    };
+    let series = ids(&selected);
+    let send = move |api: Arc<ManaxApi>, ()| {
+        let series = series.clone();
+        async move { api.delete_series(&series).await }
+    };
+    open(app, PopupKind::BulkDelete, form, Some, selected, send, |_| ());
+}
+
+#[cfg(test)]
+mod tests {
+    use manax_library::dto::batch::AgeRatingChange;
+    use manax_library::dto::serie::Status;
+
+    use super::{age_rating_of, confirms, library_of, status_of};
+
+    #[test]
+    fn a_field_left_unchanged_is_not_sent() {
+        assert_eq!((status_of(-1), library_of(-2), age_rating_of(-3)), (None, None, None));
+        assert_eq!(status_of(2), Some(Status::Hiatus));
+        assert_eq!(library_of(-1).unwrap().library_id, None);
+        assert_eq!(library_of(4).unwrap().library_id, Some(4));
+        assert_eq!(age_rating_of(-2), Some(AgeRatingChange::Automatic));
+        assert_eq!(age_rating_of(-1), Some(AgeRatingChange::Unrated));
+        assert_eq!(age_rating_of(7), Some(AgeRatingChange::Rating(7)));
+    }
+
+    #[test]
+    fn a_deletion_is_confirmed_by_the_number_of_series() {
+        assert!(confirms(" 12 ", 12));
+        assert!(!confirms("1", 12));
+        assert!(!confirms("", 0));
+    }
 }

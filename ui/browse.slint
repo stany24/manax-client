@@ -148,6 +148,22 @@ component SelectionBar inherits Rectangle {
                 }
             }
 
+            if BrowseData.can-edit: InkButton {
+                text: @tr("Edit");
+                enabled: root.any;
+                clicked => {
+                    BrowseData.act(BulkAction.edit);
+                }
+            }
+
+            if BrowseData.can-delete: InkButton {
+                text: @tr("Delete");
+                enabled: root.any;
+                clicked => {
+                    BrowseData.act(BulkAction.delete);
+                }
+            }
+
             InkButton {
                 text: @tr("Done");
                 clicked => {

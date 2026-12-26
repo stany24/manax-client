@@ -2576,3 +2576,29 @@ msgstr[0] "Semua bab dari {n} seri akan ditandai belum dibaca. Posisi baca Anda 
 
 msgid "No rank"
 msgstr "Tanpa peringkat"
+
+msgid "Edit series"
+msgstr "Ubah seri"
+
+msgid "Delete these series?"
+msgstr "Hapus seri ini?"
+
+msgid "Their folders are removed for good, with their chapters, posters and banners."
+msgstr "Folder mereka dihapus permanen, beserta bab, poster, dan spanduknya."
+
+msgid "Type {} to confirm"
+msgstr "Ketik {} untuk mengonfirmasi"
+
+msgid "No library"
+msgstr "Tanpa pustaka"
+
+msgid "Unrated"
+msgstr "Tanpa rating"
+
+msgctxt "choice"
+msgid "Remove"
+msgstr "Keluarkan"
+
+msgctxt "age rating"
+msgid "Automatic"
+msgstr "Otomatis"

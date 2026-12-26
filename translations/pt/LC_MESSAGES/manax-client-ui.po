@@ -2583,3 +2583,29 @@ msgstr[1] "Todos os capítulos de {n} séries serão marcados como não lidos. A
 
 msgid "No rank"
 msgstr "Sem nível"
+
+msgid "Edit series"
+msgstr "Editar séries"
+
+msgid "Delete these series?"
+msgstr "Excluir estas séries?"
+
+msgid "Their folders are removed for good, with their chapters, posters and banners."
+msgstr "As pastas delas são removidas definitivamente, com capítulos, pôsteres e banners."
+
+msgid "Type {} to confirm"
+msgstr "Digite {} para confirmar"
+
+msgid "No library"
+msgstr "Sem biblioteca"
+
+msgid "Unrated"
+msgstr "Sem classificação"
+
+msgctxt "choice"
+msgid "Remove"
+msgstr "Retirar"
+
+msgctxt "age rating"
+msgid "Automatic"
+msgstr "Automática"
