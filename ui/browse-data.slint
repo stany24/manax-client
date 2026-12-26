@@ -74,8 +74,8 @@ export global BrowseData {
     in-out property <int> featured-index;
     in property <[ContinueCard]> continuing;
     in property <[RecentCard]> updated;
-    // The posters that fit in a row of the recent tab, set by it; it shows a row of new chapters.
-    in-out property <int> recent-columns: 1;
-    callback recent-columns-changed();
+    // The new chapters asked by the recent tab: those of its row in sight and a page more, set by it.
+    in-out property <int> updated-wanted: 2;
+    callback updated-wanted-changed();
     callback continue-reading(int);
 }
