@@ -1076,6 +1076,8 @@ export component TabBar inherits Rectangle {
 /// The bar over a page: its title, then its main actions.
 export component PageHeader inherits Rectangle {
     in property <string> title;
+    /// Keeps the title whole: the actions that can shrink do, rather than it.
+    in property <bool> whole-title;
 
     height: 56px;
 
@@ -1092,6 +1094,7 @@ export component PageHeader inherits Rectangle {
 
         InkHeading {
             text: root.title;
+            min-width: root.whole-title ? self.preferred-width : 0px;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;

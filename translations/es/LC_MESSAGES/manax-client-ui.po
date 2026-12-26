@@ -1495,10 +1495,10 @@ msgid "Deleted user"
 msgstr "Usuario eliminado"
 
 msgid "Newest first"
-msgstr "Más recientes primero"
+msgstr "Primero lo más reciente"
 
 msgid "Oldest first"
-msgstr "Más antiguas primero"
+msgstr "Primero lo más antiguo"
 
 msgid "All libraries"
 msgstr "Todas las bibliotecas"

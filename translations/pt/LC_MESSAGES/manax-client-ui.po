@@ -341,7 +341,7 @@ msgid "People"
 msgstr "Pessoas"
 
 msgid "Server settings"
-msgstr "Configurações do servidor"
+msgstr "Ajustes do servidor"
 
 msgid "My stats"
 msgstr "Minhas estatísticas"
