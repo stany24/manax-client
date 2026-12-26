@@ -40,6 +40,8 @@ export component InkButton inherits Rectangle {
     in property <bool> menu;
     /// What an icon button does.
     in property <string> label;
+    /// Shows the `label` of an icon button under the pointer.
+    in property <bool> hint;
     in property <bool> primary;
     in property <bool> enabled: true;
     in property <length> control-height: Theme.control-height;
@@ -128,6 +130,10 @@ export component InkButton inherits Rectangle {
                 accessible-role: none;
             }
         }
+    }
+
+    if root.iconic && root.hint: Tooltip {
+        text: @markdown("\{root.label}");
     }
 
     if root.iconic: Image {
@@ -467,6 +473,87 @@ export component InkTextEdit inherits Rectangle {
 }
 
 /// A box to tick, with its `text`.
+/// A choice among keeping something as it is, adding it and removing it: a click goes to the next.
+export component InkTriCheckBox inherits Rectangle {
+    in property <string> text;
+    // 0 unchanged, 1 add, 2 remove.
+    in-out property <int> state;
+    callback toggled();
+    property <string> meaning: root.state == 1 ? @tr("Add") : root.state == 2 ? @tr("choice" => "Remove") : "";
+
+    function toggle() {
+        root.state = Math.mod(root.state + 1, 3);
+        root.toggled();
+    }
+
+    min-height: 24px;
+    min-width: layout.min-width;
+    forward-focus: focus;
+    accessible-role: checkbox;
+    accessible-label: root.meaning == "" ? root.text : root.text + ", " + root.meaning;
+    accessible-checkable: true;
+    accessible-checked: root.state == 1;
+    accessible-action-default => {
+        root.toggle();
+    }
+
+    layout := HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 5px;
+                border-width: focus.has-focus || root.state == 0 ? 1px : 0px;
+                border-color: focus.has-focus ? (root.state == 0 ? Theme.colors.accent : Theme.colors.foreground) : touch.has-hover ? Theme.colors.foreground : Theme.colors.muted;
+                background: root.state == 1 ? Theme.colors.accent-fill : root.state == 2 ? Theme.colors.danger : Theme.colors.field;
+
+                if root.state != 0: Image {
+                    width: 12px;
+                    height: 12px;
+                    source: root.state == 1 ? @image-url("icons/check.svg") : @image-url("icons/close.svg");
+                    colorize: Theme.colors.on-accent;
+                }
+            }
+        }
+
+        InkText {
+            text: root.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        InkText {
+            text: root.meaning;
+            color: Theme.colors.muted;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+
+    focus := FocusScope {
+        x: 0px;
+        width: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggle();
+        }
+    }
+}
+
 export component InkCheckBox inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;

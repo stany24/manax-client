@@ -2544,3 +2544,68 @@ msgstr "Scegli…"
 
 msgid "With the Komga database, select at least one library and one user."
 msgstr "Con il database di Komga, selezionare almeno una libreria e un utente."
+
+msgid "Select"
+msgstr "Seleziona"
+
+msgid "{n} selected"
+msgid_plural "{n} selected"
+msgstr[0] "{n} selezionata"
+msgstr[1] "{n} selezionate"
+
+msgid "Mark read"
+msgstr "Segna come letto"
+
+msgid "Mark unread"
+msgstr "Segna come non letto"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Mark as read?"
+msgstr "Segnare come letto?"
+
+msgid "Mark as unread?"
+msgstr "Segnare come non letto?"
+
+msgid "Some series were not changed"
+msgstr "Alcune serie non sono state modificate"
+
+msgid "Every chapter of {n} series will be marked as read."
+msgid_plural "Every chapter of {n} series will be marked as read."
+msgstr[0] "Tutti i capitoli di {n} serie saranno segnati come letti."
+msgstr[1] "Tutti i capitoli di {n} serie saranno segnati come letti."
+
+msgid "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgid_plural "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgstr[0] "Tutti i capitoli di {n} serie saranno segnati come non letti. Le posizioni di lettura al suo interno andranno perse."
+msgstr[1] "Tutti i capitoli di {n} serie saranno segnati come non letti. Le posizioni di lettura al loro interno andranno perse."
+
+msgid "No rank"
+msgstr "Nessun grado"
+
+msgid "Edit series"
+msgstr "Modifica le serie"
+
+msgid "Delete these series?"
+msgstr "Eliminare queste serie?"
+
+msgid "Their folders are removed for good, with their chapters, posters and banners."
+msgstr "Le loro cartelle vengono rimosse per sempre, con capitoli, poster e banner."
+
+msgid "Type {} to confirm"
+msgstr "Digitare {} per confermare"
+
+msgid "No library"
+msgstr "Nessuna libreria"
+
+msgid "Unrated"
+msgstr "Non classificata"
+
+msgctxt "choice"
+msgid "Remove"
+msgstr "Togli"
+
+msgctxt "age rating"
+msgid "Automatic"
+msgstr "Automatica"

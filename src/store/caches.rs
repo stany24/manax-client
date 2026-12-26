@@ -140,6 +140,10 @@ impl Caches {
                 self.reads.insert(chapter_id, None);
                 vec![Change::Read(chapter_id)]
             }
+            Notification::ReadsChanged(series) => {
+                effects.push(Effect::ReloadProgress);
+                self.reads_changed(&series, &mut effects)
+            }
             Notification::AgeRatingCreated(_)
             | Notification::AgeRatingUpdated(_)
             | Notification::AgeRatingDeleted(_) => {
@@ -470,6 +474,32 @@ impl Caches {
             .flat_map(|c| c.iter());
         self.chapter_series
             .extend(chapters.map(|chapter| (chapter.id, serie_id)));
+    }
+
+    /// Forgets the reads of these series, and asks again for those asked before.
+    fn reads_changed(&mut self, series: &[i64], effects: &mut Vec<Effect>) -> Vec<Change> {
+        for serie_id in series {
+            if let Some(chapters) = self.chapters.get(serie_id).and_then(Load::value) {
+                for chapter in chapters.iter() {
+                    self.reads.remove(&chapter.id);
+                }
+            }
+            if self.serie_reads.contains_key(serie_id) {
+                effects.push(Effect::ReloadReads(*serie_id));
+            }
+        }
+        vec![Change::Reads]
+    }
+
+    /// Takes the reads of a serie as answered, unless they changed since they were asked: another answer follows.
+    pub(super) fn serie_reads_answered(&mut self, serie_id: i64, result: Result<Vec<ReadDto>, ApiError>) -> Finish {
+        let overtaken = self.serie_reads.get(&serie_id).is_some_and(Load::is_stale);
+        let result = result.map(|reads| {
+            if !overtaken {
+                self.merge_reads(reads);
+            }
+        });
+        self.serie_reads.entry(serie_id).or_default().finish(result)
     }
 
     pub(super) fn merge_reads(&mut self, reads: Vec<ReadDto>) {
@@ -1307,6 +1337,35 @@ mod tests {
         assert_eq!(caches.chapter_series, HashMap::from([(12, 1), (13, 1)]));
         let volumes = caches.volumes[&1].value().unwrap();
         assert_eq!(volumes.iter().map(|v| v.id).collect::<Vec<_>>(), [6]);
+    }
+
+    #[test]
+    fn reads_changed_together_are_asked_again_and_an_older_answer_is_ignored() {
+        let read = |chapter: i64| -> ReadDto {
+            serde_json::from_value(serde_json::json!({
+                "chapterId": chapter, "page": 3, "date": "2026-12-09T10:20:30Z", "userId": 1
+            }))
+            .unwrap()
+        };
+        let mut caches = Caches::default();
+        caches.serie_reads.entry(1).or_default().start(false);
+
+        let (changed, effects) = caches.apply(Notification::ReadsChanged(vec![1, 2]));
+        assert_eq!(changed, [Change::Reads]);
+        assert_eq!(effects, [Effect::ReloadProgress, Effect::ReloadReads(1)]);
+
+        // The load in flight was asked before the change: it is followed by another.
+        assert!(!caches.serie_reads.entry(1).or_default().refresh());
+        assert!(matches!(
+            caches.serie_reads_answered(1, Ok(vec![read(11)])),
+            Finish::Again
+        ));
+        assert!(caches.reads.is_empty());
+        assert!(matches!(
+            caches.serie_reads_answered(1, Ok(vec![read(12)])),
+            Finish::Done
+        ));
+        assert_eq!(caches.reads.keys().collect::<Vec<_>>(), [&12]);
     }
 
     #[test]

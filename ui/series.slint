@@ -44,7 +44,14 @@ export component SerieCardView inherits Rectangle {
     in property <float> progress;
     // A check on the cover: every chapter read.
     in property <bool> finished;
+    // Ctrl or Shift on a click, or selecting, picks the serie instead of opening it.
+    in property <bool> selectable;
+    in property <bool> selecting;
+    in property <bool> selected;
     callback clicked();
+    callback picked(bool /* up to here */);
+    property <bool> shift;
+    property <bool> control;
     property <bool> hovered: root.clickable && touch.has-hover;
 
     // Around the cover under the pointer, which rises a little.
@@ -108,6 +115,29 @@ export component SerieCardView inherits Rectangle {
             }
         }
 
+        if root.selecting && root.selected: Rectangle {
+            border-width: 3px;
+            border-color: Theme.colors.accent;
+            border-radius: Theme.radius;
+        }
+
+        if root.selecting: Rectangle {
+            x: 8px;
+            y: 8px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            border-width: root.selected ? 0px : 2px;
+            border-color: Theme.caption-title;
+            background: root.selected ? Theme.colors.accent-fill : Theme.scrim;
+            if root.selected: Image {
+                width: 12px;
+                height: 12px;
+                source: @image-url("icons/check.svg");
+                colorize: Theme.colors.on-accent;
+            }
+        }
+
         if CardMetrics.title-over-cover: Rectangle {
             y: parent.height - self.height;
             height: over.preferred-height;
@@ -147,8 +177,19 @@ export component SerieCardView inherits Rectangle {
     touch := TouchArea {
         enabled: root.clickable;
         mouse-cursor: root.clickable ? pointer : default;
+        // A click carries no modifiers: they are read on the press before it.
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.shift = event.modifiers.shift;
+                root.control = event.modifiers.control;
+            }
+        }
         clicked => {
-            root.clicked();
+            if root.selectable && (root.selecting || root.shift || root.control) {
+                root.picked(root.shift);
+            } else {
+                root.clicked();
+            }
         }
     }
 }
@@ -169,7 +210,11 @@ export component SeriesView inherits Rectangle {
     // Read when a page binds the grid: the list only reports a height that changes, and tabs share the list.
     out property <length> visible-height: list.visible-height;
     in-out property <length> content-y <=> list.content-y;
+    // Whether series can be selected, and whether they are being.
+    in property <bool> selectable;
+    in property <bool> selecting;
     callback open-serie(int);
+    callback pick-serie(int, bool);
     callback columns-changed(int);
     callback viewport-changed(length, length);
 
@@ -244,6 +289,12 @@ export component SeriesView inherits Rectangle {
                     unread: card.unread;
                     progress: card.progress;
                     finished: card.finished;
+                    selectable: root.selectable;
+                    selecting: root.selecting;
+                    selected: card.selected;
+                    picked(range) => {
+                        root.pick-serie(card.id, range);
+                    }
                     width: root.card-width;
                     height: root.card-height;
                     clicked => {

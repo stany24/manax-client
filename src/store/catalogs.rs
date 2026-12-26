@@ -129,6 +129,11 @@ impl Store {
         self.load_my_ranks(app, false);
     }
 
+    /// Loads the ranks the user gave again, as several changed at once: the server pushes no event for them.
+    pub fn reload_my_ranks(&self, app: &Rc<App>) {
+        self.load_my_ranks(app, true);
+    }
+
     pub(super) fn load_my_ranks(&self, app: &Rc<App>, reload: bool) {
         if !self.allows(Permission::ReadRanks) {
             return;

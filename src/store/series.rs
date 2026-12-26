@@ -158,17 +158,23 @@ impl Store {
     /// Loads the reads of a serie unless they are loaded or loading, when the user may read them; `ReadsLoaded` or
     /// `ReadsFailed` follows.
     pub fn ensure_reads(&self, app: &Rc<App>, serie_id: i64) {
+        self.load_reads(app, serie_id, |load| load.start(false));
+    }
+
+    /// Asks for the reads of a serie again, as they changed.
+    pub(super) fn reload_reads(&self, app: &Rc<App>, serie_id: i64) {
+        self.load_reads(app, serie_id, Load::refresh);
+    }
+
+    fn load_reads(&self, app: &Rc<App>, serie_id: i64, start: fn(&mut Load<()>) -> bool) {
         if !self.can(Permission::ReadChapterRead) {
             return;
         }
         self.load(
             app,
-            move |c| c.serie_reads.entry(serie_id).or_default().start(false),
+            move |c| start(c.serie_reads.entry(serie_id).or_default()),
             move |api| async move { api.serie_reads(serie_id).await },
-            move |c, result| {
-                let result = result.map(|reads| c.merge_reads(reads));
-                c.serie_reads.entry(serie_id).or_default().finish(result)
-            },
+            move |c, result| c.serie_reads_answered(serie_id, result),
             move |app, failure| {
                 let change = match failure {
                     None => Change::ReadsLoaded(serie_id),

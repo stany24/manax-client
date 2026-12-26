@@ -1,9 +1,9 @@
 import { ListView } from "std-widgets.slint";
-import { AgeOption, PermissionRow, PopupKind, SerieOption, SplitRow } from "types.slint";
+import { AgeOption, FailureRow, PermissionRow, PopupKind, SerieOption, SplitRow, TagOption } from "types.slint";
 import { Permissions } from "permissions.slint";
 import { PasswordChecklist, PasswordChecks } from "password.slint";
 import { Texts } from "texts.slint";
-import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkRow, InkText, InkTextEdit } from "ink.slint";
+import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkRow, InkText, InkTextEdit, InkTriCheckBox } from "ink.slint";
 import { Theme } from "theme.slint";
 import { FolderPicker } from "folder-picker.slint";
 import { InverseForm, SerieEditData, SerieEditForm } from "serie-edit.slint";
@@ -107,6 +107,17 @@ export global PopupData {
     in property <bool> busy;
     // A key of `Texts`.
     in property <string> error;
+    // How many series an action on several touches, and those it could not change.
+    in property <int> count;
+    in property <[FailureRow]> failures;
+    // Three state checkboxes: 0 unchanged, 1 add, 2 remove.
+    in-out property <[TagOption]> choices;
+    // Of the edit of several series: the status, -1 to leave it; the library, -2 to leave it and -1 for none. Its age
+    // rating is `age-rating`: -3 to leave it, -2 for automatic and -1 for unrated.
+    in-out property <int> status;
+    in-out property <int> library;
+    in property <[AgeOption]> libraries;
+    in property <bool> show-library;
     // The MangaUpdates authors to pick one of, and its index; -1 for none.
     in property <[string]> candidates;
     in-out property <int> candidate;
@@ -155,6 +166,26 @@ component Option inherits InkChoice {
     }
 }
 
+component StatusOption inherits InkChoice {
+    in property <int> value;
+    selected: PopupData.status == self.value;
+
+    clicked => {
+        PopupData.status = self.value;
+        PopupData.edited();
+    }
+}
+
+component LibraryOption inherits InkChoice {
+    in property <int> value;
+    selected: PopupData.library == self.value;
+
+    clicked => {
+        PopupData.library = self.value;
+        PopupData.edited();
+    }
+}
+
 component PermissionColumn inherits VerticalLayout {
     in property <string> title;
     in-out property <[PermissionRow]> rows;
@@ -178,7 +209,7 @@ component PermissionColumn inherits VerticalLayout {
 
 /// A modal layer: clicking beside the card or pressing Escape cancels.
 export component PopupLayer inherits Rectangle {
-    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point || PopupData.kind == PopupKind.delete-rank || PopupData.kind == PopupKind.delete-category;
+    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point || PopupData.kind == PopupKind.delete-rank || PopupData.kind == PopupKind.delete-category || PopupData.kind == PopupKind.bulk-delete;
     property <bool> user-form: PopupData.kind == PopupKind.new-user || PopupData.kind == PopupKind.user;
 
     pure function title(kind: PopupKind) -> string {
@@ -203,6 +234,13 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.clear-history { return @tr("Clear the history?"); }
         if kind == PopupKind.serie-categories { return @tr("Categories"); }
         if kind == PopupKind.delete-tag { return @tr("Delete this tag?"); }
+        if kind == PopupKind.bulk-read { return @tr("Mark as read?"); }
+        if kind == PopupKind.bulk-unread { return @tr("Mark as unread?"); }
+        if kind == PopupKind.bulk-categories { return @tr("Categories"); }
+        if kind == PopupKind.bulk-rank { return @tr("Rank"); }
+        if kind == PopupKind.bulk-edit { return @tr("Edit series"); }
+        if kind == PopupKind.bulk-delete { return @tr("Delete these series?"); }
+        if kind == PopupKind.bulk-failures { return @tr("Some series were not changed"); }
         if kind == PopupKind.delete-person { return @tr("Delete this person?"); }
         if kind == PopupKind.delete-user { return @tr("Delete this user?"); }
         if kind == PopupKind.serie { return @tr("Edit serie"); }
@@ -254,6 +292,213 @@ export component PopupLayer inherits Rectangle {
                 wrap: word-wrap;
                 init => {
                     scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-read: InkText {
+                text: @tr("Every chapter of {n} series will be marked as read." | "Every chapter of {n} series will be marked as read." % PopupData.count);
+                wrap: word-wrap;
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-unread: InkText {
+                text: @tr("Every chapter of {n} series will be marked as unread. Your reading positions in them are lost." | "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost." % PopupData.count);
+                wrap: word-wrap;
+                init => {
+                    scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-categories: VerticalLayout {
+                spacing: 8px;
+                if PopupData.choices.length == 0: InkText {
+                    text: @tr("You have no categories yet.");
+                    color: Theme.colors.muted;
+                }
+                for category[index] in PopupData.choices: InkTriCheckBox {
+                    text: category.name;
+                    state: category.state;
+                    toggled => {
+                        PopupData.choices[index].state = self.state;
+                        PopupData.edited();
+                    }
+                }
+
+                Field {
+                    label: @tr("New category");
+                    text <=> PopupData.name;
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-rank: VerticalLayout {
+                spacing: 8px;
+                init => {
+                    scope.focus();
+                }
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    for rank[index] in PopupData.problems: InkChoice {
+                        text: rank;
+                        selected: PopupData.problem == index;
+                        clicked => {
+                            PopupData.problem = index;
+                            PopupData.edited();
+                        }
+                    }
+                    InkChoice {
+                        text: @tr("No rank");
+                        selected: PopupData.problem == PopupData.problems.length;
+                        clicked => {
+                            PopupData.problem = PopupData.problems.length;
+                            PopupData.edited();
+                        }
+                    }
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-delete: VerticalLayout {
+                spacing: 8px;
+                InkText {
+                    text: @tr("Their folders are removed for good, with their chapters, posters and banners.");
+                    color: Theme.colors.danger;
+                    wrap: word-wrap;
+                }
+
+                Field {
+                    label: @tr("Type {} to confirm", PopupData.count);
+                    text <=> PopupData.value;
+                    input-type: InputType.number;
+                    first: true;
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-edit: VerticalLayout {
+                spacing: 8px;
+                init => {
+                    scope.focus();
+                }
+                if PopupData.show-library: InkText {
+                    text: @tr("Library");
+                }
+
+                if PopupData.show-library: FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    LibraryOption {
+                        text: @tr("Unchanged");
+                        value: -2;
+                    }
+
+                    LibraryOption {
+                        text: @tr("No library");
+                        value: -1;
+                    }
+
+                    for library in PopupData.libraries: LibraryOption {
+                        text: library.name;
+                        value: library.id;
+                    }
+                }
+
+                InkText {
+                    text: @tr("Status");
+                }
+
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    StatusOption {
+                        text: @tr("Unchanged");
+                        value: -1;
+                    }
+
+                    StatusOption {
+                        text: @tr("Ongoing");
+                        value: 0;
+                    }
+
+                    StatusOption {
+                        text: @tr("Completed");
+                        value: 1;
+                    }
+
+                    StatusOption {
+                        text: @tr("Hiatus");
+                        value: 2;
+                    }
+
+                    StatusOption {
+                        text: @tr("Cancelled");
+                        value: 3;
+                    }
+                }
+
+                if PopupData.show-age-rating: InkText {
+                    text: @tr("Age rating");
+                }
+
+                if PopupData.show-age-rating: FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    Option {
+                        text: @tr("Unchanged");
+                        value: -3;
+                        clicked => {
+                            PopupData.edited();
+                        }
+                    }
+
+                    Option {
+                        text: @tr("age rating" => "Automatic");
+                        value: -2;
+                        clicked => {
+                            PopupData.edited();
+                        }
+                    }
+
+                    Option {
+                        text: @tr("Unrated");
+                        value: -1;
+                        clicked => {
+                            PopupData.edited();
+                        }
+                    }
+
+                    for rating in PopupData.age-ratings: Option {
+                        text: rating.name;
+                        value: rating.id;
+                        clicked => {
+                            PopupData.edited();
+                        }
+                    }
+                }
+
+                if PopupData.choices.length > 0: InkText {
+                    text: @tr("Tags");
+                }
+
+                for tag[index] in PopupData.choices: InkTriCheckBox {
+                    text: tag.name;
+                    state: tag.state;
+                    toggled => {
+                        PopupData.choices[index].state = self.state;
+                        PopupData.edited();
+                    }
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-failures: VerticalLayout {
+                spacing: 8px;
+                init => {
+                    scope.focus();
+                }
+                for failure in PopupData.failures: VerticalLayout {
+                    InkText {
+                        text: failure.title;
+                        wrap: word-wrap;
+                    }
+
+                    InkText {
+                        text: Texts.text(failure.reason);
+                        color: Theme.colors.muted;
+                        wrap: word-wrap;
+                    }
                 }
             }
             if PopupData.kind == PopupKind.choose-rank: VerticalLayout {
@@ -786,7 +1031,7 @@ export component PopupLayer inherits Rectangle {
             HorizontalLayout {
                 alignment: end;
                 spacing: 8px;
-                InkButton {
+                if PopupData.kind != PopupKind.bulk-failures: InkButton {
                     text: PopupData.kind == PopupKind.pick-serie && SeriePickData.current == "" ? @tr("Skip") : @tr("Cancel");
                     clicked => {
                         PopupData.cancel();
@@ -794,11 +1039,16 @@ export component PopupLayer inherits Rectangle {
                 }
 
                 InkButton {
-                    text: root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? (SeriePickData.picked == -2 ? @tr("Create and link") : @tr("Link")) : PopupData.kind == PopupKind.new-serie ? @tr("Create") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : PopupData.kind == PopupKind.clear-history ? @tr("Clear") : @tr("Save");
+                    text: PopupData.kind == PopupKind.bulk-failures ? @tr("Close") : PopupData.kind == PopupKind.bulk-read ? @tr("Mark read") : PopupData.kind == PopupKind.bulk-unread ? @tr("Mark unread") : root.deleting ? @tr("Delete") : PopupData.kind == PopupKind.replace-chapter ? @tr("Replace") : PopupData.kind == PopupKind.merge-chapters ? @tr("Merge") : PopupData.kind == PopupKind.pick-serie ? (SeriePickData.picked == -2 ? @tr("Create and link") : @tr("Link")) : PopupData.kind == PopupKind.new-serie ? @tr("Create") : PopupData.kind == PopupKind.report-chapter-issue || PopupData.kind == PopupKind.report-serie-issue ? @tr("Report") : PopupData.kind == PopupKind.choose-rank ? @tr("Rate") : PopupData.kind == PopupKind.clear-history ? @tr("Clear") : @tr("Save");
                     primary: true;
                     enabled: PopupData.valid && !PopupData.busy;
                     clicked => {
-                        PopupData.confirm();
+                        // Nothing to send: a report only closes.
+                        if PopupData.kind == PopupKind.bulk-failures {
+                            PopupData.cancel();
+                        } else {
+                            PopupData.confirm();
+                        }
                     }
                 }
             }

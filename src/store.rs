@@ -197,6 +197,7 @@ impl Store {
     fn run(&self, app: &Rc<App>, effect: Effect) {
         match effect {
             Effect::ReloadProgress => self.load_progress(app, true),
+            Effect::ReloadReads(serie_id) => self.reload_reads(app, serie_id),
             Effect::ReloadMyRanks => self.load_my_ranks(app, true),
             Effect::ReloadAgeRatings => self.reload_age_ratings(app),
             Effect::ReloadIssues(IssueKind::Chapter) => self.load_issues(

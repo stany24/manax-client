@@ -2544,3 +2544,68 @@ msgstr "Choisir…"
 
 msgid "With the Komga database, select at least one library and one user."
 msgstr "Avec la base de données Komga, sélectionnez au moins une bibliothèque et un utilisateur."
+
+msgid "Select"
+msgstr "Sélectionner"
+
+msgid "{n} selected"
+msgid_plural "{n} selected"
+msgstr[0] "{n} sélectionnée"
+msgstr[1] "{n} sélectionnées"
+
+msgid "Mark read"
+msgstr "Marquer comme lu"
+
+msgid "Mark unread"
+msgstr "Marquer comme non lu"
+
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Mark as read?"
+msgstr "Marquer comme lu ?"
+
+msgid "Mark as unread?"
+msgstr "Marquer comme non lu ?"
+
+msgid "Some series were not changed"
+msgstr "Certaines séries n'ont pas été modifiées"
+
+msgid "Every chapter of {n} series will be marked as read."
+msgid_plural "Every chapter of {n} series will be marked as read."
+msgstr[0] "Tous les chapitres de {n} série seront marqués comme lus."
+msgstr[1] "Tous les chapitres de {n} séries seront marqués comme lus."
+
+msgid "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgid_plural "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgstr[0] "Tous les chapitres de {n} série seront marqués comme non lus. Vos positions de lecture dans celle-ci seront perdues."
+msgstr[1] "Tous les chapitres de {n} séries seront marqués comme non lus. Vos positions de lecture dans celles-ci seront perdues."
+
+msgid "No rank"
+msgstr "Aucun rang"
+
+msgid "Edit series"
+msgstr "Modifier les séries"
+
+msgid "Delete these series?"
+msgstr "Supprimer ces séries ?"
+
+msgid "Their folders are removed for good, with their chapters, posters and banners."
+msgstr "Leurs dossiers sont définitivement supprimés, avec leurs chapitres, affiches et bannières."
+
+msgid "Type {} to confirm"
+msgstr "Saisissez {} pour confirmer"
+
+msgid "No library"
+msgstr "Aucune bibliothèque"
+
+msgid "Unrated"
+msgstr "Non classé"
+
+msgctxt "choice"
+msgid "Remove"
+msgstr "Retirer"
+
+msgctxt "age rating"
+msgid "Automatic"
+msgstr "Automatique"

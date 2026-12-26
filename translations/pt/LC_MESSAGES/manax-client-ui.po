@@ -2544,3 +2544,68 @@ msgstr "Escolher…"
 
 msgid "With the Komga database, select at least one library and one user."
 msgstr "Com o banco de dados do Komga, selecione pelo menos uma biblioteca e um usuário."
+
+msgid "Select"
+msgstr "Selecionar"
+
+msgid "{n} selected"
+msgid_plural "{n} selected"
+msgstr[0] "{n} selecionada"
+msgstr[1] "{n} selecionadas"
+
+msgid "Mark read"
+msgstr "Marcar como lido"
+
+msgid "Mark unread"
+msgstr "Marcar como não lido"
+
+msgid "Close"
+msgstr "Fechar"
+
+msgid "Mark as read?"
+msgstr "Marcar como lido?"
+
+msgid "Mark as unread?"
+msgstr "Marcar como não lido?"
+
+msgid "Some series were not changed"
+msgstr "Algumas séries não foram alteradas"
+
+msgid "Every chapter of {n} series will be marked as read."
+msgid_plural "Every chapter of {n} series will be marked as read."
+msgstr[0] "Todos os capítulos de {n} série serão marcados como lidos."
+msgstr[1] "Todos os capítulos de {n} séries serão marcados como lidos."
+
+msgid "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgid_plural "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgstr[0] "Todos os capítulos de {n} série serão marcados como não lidos. As suas posições de leitura nela serão perdidas."
+msgstr[1] "Todos os capítulos de {n} séries serão marcados como não lidos. As suas posições de leitura nelas serão perdidas."
+
+msgid "No rank"
+msgstr "Sem nível"
+
+msgid "Edit series"
+msgstr "Editar séries"
+
+msgid "Delete these series?"
+msgstr "Excluir estas séries?"
+
+msgid "Their folders are removed for good, with their chapters, posters and banners."
+msgstr "As pastas delas são removidas definitivamente, com capítulos, pôsteres e banners."
+
+msgid "Type {} to confirm"
+msgstr "Digite {} para confirmar"
+
+msgid "No library"
+msgstr "Sem biblioteca"
+
+msgid "Unrated"
+msgstr "Sem classificação"
+
+msgctxt "choice"
+msgid "Remove"
+msgstr "Retirar"
+
+msgctxt "age rating"
+msgid "Automatic"
+msgstr "Automática"

@@ -1,4 +1,4 @@
-import { BrowseTab, ContinueCard, FeaturedCard, PersonOption, RecentCard, TagOption } from "types.slint";
+import { BrowseTab, BulkAction, ContinueCard, FeaturedCard, PersonOption, RecentCard, TagOption } from "types.slint";
 
 /// The browse page, set from Rust: its tabs, the filter of the library or category shown and the recent tab.
 export global BrowseData {
@@ -13,6 +13,22 @@ export global BrowseData {
     in property <bool> can-create-serie;
     callback select-tab(int);
     callback create-serie();
+
+    // The selection of series of the grid shown, and what the user may do with it.
+    in property <bool> selecting;
+    in property <int> selected-count;
+    in property <bool> can-mark;
+    in property <bool> can-categorize;
+    in property <bool> can-rank;
+    in property <bool> can-edit;
+    in property <bool> can-delete;
+    // Whether there is anything to select series for.
+    out property <bool> can-select: self.can-mark || self.can-categorize || self.can-rank || self.can-edit || self.can-delete;
+    callback select-mode(bool);
+    // A serie clicked while selecting; `range` with Shift.
+    callback pick-serie(int, bool);
+    callback select-all();
+    callback act(BulkAction);
 
     // Whether all libraries share one filter (and all categories another), picked on the settings page and saved in the
     // appearance.
