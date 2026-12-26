@@ -515,11 +515,11 @@ fn neighbour(series: &[chapters::SerieFolder], chapter: &Path, forward: bool) ->
         series[serie]
             .chapters
             .get(index + 1)
-            .or_else(|| series.get(serie + 1)?.chapters.first())
+            .or_else(|| series[serie + 1..].iter().find_map(|folder| folder.chapters.first()))
     } else if index > 0 {
         series[serie].chapters.get(index - 1)
     } else {
-        series.get(serie.checked_sub(1)?)?.chapters.last()
+        series[..serie].iter().rev().find_map(|folder| folder.chapters.last())
     }
     .cloned()
 }
@@ -845,7 +845,7 @@ mod tests {
             name: name.into(),
             chapters: chapters.iter().map(PathBuf::from).collect(),
         };
-        let series = [serie("a", &["a/1", "a/2"]), serie("b", &["b/1"])];
+        let series = [serie("a", &["a/1", "a/2"]), serie("empty", &[]), serie("b", &["b/1"])];
         let step = |from: &str, forward| neighbour(&series, Path::new(from), forward);
         assert_eq!(step("a/2", true), Some("b/1".into()));
         assert_eq!(step("b/1", false), Some("a/2".into()));
