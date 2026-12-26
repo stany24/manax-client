@@ -33,7 +33,7 @@ impl Selection {
     }
 
     /// Picks a serie among those `shown`, in selection mode from now on. With `range`, every serie from the one last
-    /// picked to it is selected; else it is selected, or no longer.
+    /// picked to it is selected; else it is selected, or no longer. Unselecting the last one ends the mode.
     pub fn pick(&mut self, shown: &[i64], id: i64, range: bool) {
         self.active = true;
         let position = |id: i64| shown.iter().position(|shown| *shown == id);
@@ -42,19 +42,26 @@ impl Selection {
             self.ids.extend(&shown[one.min(other)..=one.max(other)]);
             return;
         }
+        self.anchor = Some(id);
         if !self.ids.remove(&id) {
             self.ids.insert(id);
+        } else if self.ids.is_empty() {
+            self.leave();
         }
-        self.anchor = Some(id);
     }
 
     pub fn select_all(&mut self, shown: &[i64]) {
         self.ids.extend(shown);
     }
 
-    /// Drops the series no longer shown: nothing acts on a serie the user does not see.
+    /// Drops the series no longer shown: nothing acts on a serie the user does not see. Losing the last one selected
+    /// ends the mode.
     pub fn retain(&mut self, shown: impl Fn(i64) -> bool) {
+        let before = self.ids.len();
         self.ids.retain(|id| shown(*id));
+        if before > 0 && self.ids.is_empty() {
+            self.leave();
+        }
     }
 }
 
@@ -69,13 +76,28 @@ mod tests {
     }
 
     #[test]
-    fn a_pick_selects_then_unselects() {
+    fn unselecting_the_last_serie_ends_the_mode() {
         let mut selection = Selection::default();
         selection.pick(&SHOWN, 3, false);
         assert!(selection.is_active());
         assert_eq!(selected(&selection), [3]);
+        selection.pick(&SHOWN, 8, false);
         selection.pick(&SHOWN, 3, false);
-        assert_eq!((selection.count(), selection.is_active()), (0, true));
+        assert!(selection.is_active());
+        selection.pick(&SHOWN, 8, false);
+        assert_eq!((selection.count(), selection.is_active()), (0, false));
+    }
+
+    #[test]
+    fn losing_every_serie_to_the_filter_ends_the_mode() {
+        let mut selection = Selection::default();
+        selection.start();
+        // Started with none selected: a change of the grid leaves it running.
+        selection.retain(|_| false);
+        assert!(selection.is_active());
+        selection.pick(&SHOWN, 3, false);
+        selection.retain(|id| id != 3);
+        assert_eq!((selection.count(), selection.is_active()), (0, false));
     }
 
     #[test]
