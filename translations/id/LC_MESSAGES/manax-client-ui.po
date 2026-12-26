@@ -2540,3 +2540,36 @@ msgstr "Pilih…"
 
 msgid "With the Komga database, select at least one library and one user."
 msgstr "Dengan basis data Komga, pilih setidaknya satu pustaka dan satu pengguna."
+
+msgid "Select"
+msgstr "Pilih"
+
+msgid "{n} selected"
+msgid_plural "{n} selected"
+msgstr[0] "{n} dipilih"
+
+msgid "Mark read"
+msgstr "Tandai dibaca"
+
+msgid "Mark unread"
+msgstr "Tandai belum dibaca"
+
+msgid "Close"
+msgstr "Tutup"
+
+msgid "Mark as read?"
+msgstr "Tandai sudah dibaca?"
+
+msgid "Mark as unread?"
+msgstr "Tandai belum dibaca?"
+
+msgid "Some series were not changed"
+msgstr "Beberapa seri tidak diubah"
+
+msgid "Every chapter of {n} series will be marked as read."
+msgid_plural "Every chapter of {n} series will be marked as read."
+msgstr[0] "Semua bab dari {n} seri akan ditandai sudah dibaca."
+
+msgid "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgid_plural "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
+msgstr[0] "Semua bab dari {n} seri akan ditandai belum dibaca. Posisi baca Anda di dalamnya akan hilang."

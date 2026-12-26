@@ -19,7 +19,7 @@ use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
 use crate::store::{Change, Domain, Load};
 use crate::ui_int::{to_ui, ui_index};
-use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, categories, collate};
+use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, bulk, categories, collate};
 
 /// The tab id of the recent tab, and of no tab on the categories page; library and category ids start at 1.
 const RECENT: i64 = 0;
@@ -236,6 +236,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<BrowsePage>) {
     }
     app.store().ensure_catalogs(app);
     app.store().ensure_series(app);
+    bulk::show_actions(app);
     if page.recent().is_none() {
         categories::opened(app);
     }

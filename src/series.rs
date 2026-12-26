@@ -14,6 +14,7 @@ use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Slot, Slots};
 use crate::filter::Filter;
 use crate::filter_memory::SharedFilter;
+use crate::selection::Selection;
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, SerieCard, SerieRow};
@@ -112,6 +113,7 @@ pub struct SeriesState {
     total: usize,
     /// How far the user is in the series they started, by serie.
     progress: Rc<HashMap<i64, SerieProgressDto>>,
+    selection: Selection,
 }
 
 impl Default for SeriesState {
@@ -133,6 +135,7 @@ impl Default for SeriesState {
             poster_width: 0,
             total: 0,
             progress: Rc::default(),
+            selection: Selection::default(),
         }
     }
 }
@@ -148,6 +151,7 @@ impl SeriesState {
             unread,
             progress,
             finished,
+            selected: self.selection.contains(serie.id),
             poster: self
                 .posters
                 .get(Picture::Poster(serie.id))
@@ -219,6 +223,18 @@ impl SeriesState {
         }
     }
 
+    /// Changes the selection among the series shown, and redraws the covers that changed.
+    fn select(&mut self, change: impl FnOnce(&mut Selection, &[i64])) {
+        let shown: Vec<i64> = self.series.iter().map(|serie| serie.id).collect();
+        let before: Vec<bool> = shown.iter().map(|id| self.selection.contains(*id)).collect();
+        change(&mut self.selection, &shown);
+        for (id, was) in shown.into_iter().zip(before) {
+            if self.selection.contains(id) != was {
+                self.refresh_card(id);
+            }
+        }
+    }
+
     /// Forgets every poster, to load them again.
     fn drop_posters(&mut self) {
         self.posters.clear();
@@ -275,6 +291,7 @@ pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
         window.set_serie_rows(ModelRc::from(state.rows.clone()));
         window.set_series_status(state.status.as_str().into());
         show_counts(app, &state);
+        show_selection(app, &state);
         let columns = from_ui::<usize>(window.get_series_columns().max(1));
         if state.columns != columns {
             state.columns = columns;
@@ -299,6 +316,9 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let window = app.window();
     let mut state = page.state.borrow_mut();
     state.scroll = window.get_series_viewport_y();
+    // Leaving a tab leaves its selection.
+    state.select(|selection, _| selection.leave());
+    show_selection(app, &state);
     let wanted = state.wanted(window.get_series_row_height());
     let state = &mut *state;
     let mut released = Vec::new();
@@ -362,6 +382,48 @@ fn show_counts(app: &Rc<App>, state: &SeriesState) {
     data.set_total_count(to_ui(state.total));
 }
 
+/// Whether the grid is in selection mode, and how many series are selected.
+fn show_selection(app: &Rc<App>, state: &SeriesState) {
+    let window = app.window();
+    let data = window.global::<BrowseData>();
+    data.set_selecting(state.selection.is_active());
+    data.set_selected_count(to_ui(state.selection.count()));
+}
+
+fn select(app: &Rc<App>, page: &Rc<SeriesPage>, change: impl FnOnce(&mut Selection, &[i64])) {
+    let mut state = page.state.borrow_mut();
+    state.select(change);
+    show_selection(app, &state);
+}
+
+pub fn set_selecting(app: &Rc<App>, page: &Rc<SeriesPage>, on: bool) {
+    select(app, page, |selection, _| match on {
+        true => selection.start(),
+        false => selection.leave(),
+    });
+}
+
+/// Selects a serie, or every serie up to it with `range`.
+pub fn pick(app: &Rc<App>, page: &Rc<SeriesPage>, id: i64, range: bool) {
+    select(app, page, |selection, shown| selection.pick(shown, id, range));
+}
+
+/// Selects every serie passing the filter, on screen or not.
+pub fn select_all(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    select(app, page, Selection::select_all);
+}
+
+/// The id and title of each serie selected, in the order shown.
+pub fn selected(page: &Rc<SeriesPage>) -> Vec<(i64, String)> {
+    let state = page.state.borrow();
+    state
+        .series
+        .iter()
+        .filter(|serie| state.selection.contains(serie.id))
+        .map(|serie| (serie.id, serie.title.clone()))
+        .collect()
+}
+
 fn set_status(app: &Rc<App>, page: &Rc<SeriesPage>, status: String) {
     if is_current(app, page) {
         app.window().set_series_status(status.as_str().into());
@@ -406,8 +468,13 @@ fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
             .collect();
         state.load = Load::Done;
         state.show(entries);
+        let SeriesState {
+            selection, positions, ..
+        } = &mut *state;
+        selection.retain(|id| positions.contains_key(&id));
         if is_current(app, page) {
             show_counts(app, &state);
+            show_selection(app, &state);
         }
     }
     set_status(app, page, if empty { "NoSeries".into() } else { String::new() });

@@ -328,6 +328,13 @@ export component FilterBar inherits Rectangle {
             }
 
             if BrowseData.show-persons: PeopleButton { }
+
+            if BrowseData.can-select && !BrowseData.selecting: InkButton {
+                text: @tr("Select");
+                clicked => {
+                    BrowseData.select-mode(true);
+                }
+            }
         }
 
         // What the filter holds, each removed by a click, then how many series pass it.

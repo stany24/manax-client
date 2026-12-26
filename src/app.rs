@@ -11,6 +11,7 @@ use slint::ComponentHandle;
 
 use crate::backup;
 use crate::browse::BrowsePage;
+use crate::bulk;
 use crate::filter_memory::FilterMemory;
 use crate::folders;
 use crate::history::History;
@@ -93,6 +94,7 @@ impl App {
         browse::attach(&app, window);
         new_serie::attach(&app, window);
         series::attach(&app, window);
+        bulk::attach(&app, window);
         serie_page::attach(&app, window);
         reader::attach(&app, window);
         tags::attach(&app, window);
