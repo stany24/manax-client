@@ -335,7 +335,7 @@ msgid "Tags"
 msgstr "Tags"
 
 msgid "Upload pipeline"
-msgstr "Téléchargement"
+msgstr "Téléversement"
 
 msgid "People"
 msgstr "Personnes"
@@ -464,13 +464,13 @@ msgid "Continue reading"
 msgstr "Reprendre la lecture"
 
 msgid "No tags yet."
-msgstr "Aucune étiquette pour l'instant."
+msgstr "Aucun tag pour l'instant."
 
 msgid "No people yet."
 msgstr "Aucune personne pour l'instant."
 
 msgid "Tag"
-msgstr "Étiquette"
+msgstr "Tag"
 
 msgid "Person"
 msgstr "Personne"
@@ -479,7 +479,7 @@ msgid "Person role"
 msgstr "Rôle de personne"
 
 msgid "Delete this tag?"
-msgstr "Supprimer cette étiquette ?"
+msgstr "Supprimer ce tag ?"
 
 msgid "Delete this person?"
 msgstr "Supprimer cette personne ?"
@@ -515,7 +515,7 @@ msgid "Save"
 msgstr "Enregistrer"
 
 msgid "New tag"
-msgstr "Nouvelle étiquette"
+msgstr "Nouveau tag"
 
 msgid "Tags ({})"
 msgstr "Tags ({})"
@@ -681,15 +681,15 @@ msgstr "Voir la lecture des chapitres"
 
 msgctxt "permission"
 msgid "Read tags"
-msgstr "Voir les étiquettes"
+msgstr "Voir les tags"
 
 msgctxt "permission"
 msgid "Write tags"
-msgstr "Modifier les étiquettes"
+msgstr "Modifier les tags"
 
 msgctxt "permission"
 msgid "Delete tags"
-msgstr "Supprimer les étiquettes"
+msgstr "Supprimer les tags"
 
 msgctxt "permission"
 msgid "Read features"
@@ -1105,7 +1105,7 @@ msgid "Fetch all"
 msgstr "Tout récupérer"
 
 msgid "Fetch from sources"
-msgstr "Récupération depuis la source"
+msgstr "Récupération depuis les sources"
 
 msgid "Folders where the manga and chapter files are"
 msgstr "Dossiers où se trouvent les fichiers manga/chapitres"
@@ -1822,7 +1822,7 @@ msgid "Inactive"
 msgstr "Inactifs"
 
 msgid "Level (higher for better)"
-msgstr "Niveau (plus haut pour mieux)"
+msgstr "Niveau (plus élevé = meilleur)"
 
 msgid "Level {}"
 msgstr "Niveau {}"
@@ -2298,7 +2298,7 @@ msgid "Clear history"
 msgstr "Effacer l’historique"
 
 msgid "Show older"
-msgstr "Voir plus anciens"
+msgstr "Voir les plus anciennes"
 
 msgid "Clear the history?"
 msgstr "Effacer l’historique ?"
@@ -2536,8 +2536,8 @@ msgstr "Ce serveur Manax est trop ancien pour recevoir la progression de lecture
 msgid "Komga database (optional)"
 msgstr "Base de données Komga (facultatif)"
 
-msgid "Choose Komga's database.sqlite file on this computer to also migrate the reading progress of every selected user."
-msgstr "Choisissez le fichier database.sqlite de Komga sur cet ordinateur pour migrer aussi la progression de lecture de chaque utilisateur sélectionné."
+msgid "Komga only gives the reading progress of the account you connect with. To also migrate that of every selected user, choose Komga's database.sqlite file on this computer."
+msgstr "Komga ne donne que la progression de lecture du compte utilisé pour la connexion. Pour migrer aussi celle de chaque utilisateur sélectionné, choisissez le fichier database.sqlite de Komga sur cet ordinateur."
 
 msgid "Choose…"
 msgstr "Choisir…"

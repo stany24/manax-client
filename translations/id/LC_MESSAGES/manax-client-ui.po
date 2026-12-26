@@ -1,0 +1,2542 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: id\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Loading…"
+msgstr "Memuat…"
+
+msgid "No series yet."
+msgstr "Belum ada seri."
+
+msgid "No chapters yet."
+msgstr "Belum ada bab."
+
+msgid "Your session expired: sign in again."
+msgstr "Sesi Anda berakhir: masuk kembali."
+
+msgid "Invalid server address."
+msgstr "Alamat server tidak valid."
+
+msgid "The server cannot be reached."
+msgstr "Server tidak dapat dijangkau."
+
+msgid "The server did not answer in time."
+msgstr "Server tidak menjawab tepat waktu."
+
+msgid "You are not signed in."
+msgstr "Anda belum masuk."
+
+msgid "Chapter does not exist"
+msgstr "Bab tidak ada"
+
+msgid "Chapter file does not exist"
+msgstr "Berkas bab tidak ada"
+
+msgid "Page does not exist"
+msgstr "Halaman tidak ada"
+
+msgid "Chapter already exists"
+msgstr "Bab sudah ada"
+
+msgid "Invalid chapter data"
+msgstr "Data bab tidak valid"
+
+msgid "A replacement of this chapter is already being processed, try again once it is done"
+msgstr "Penggantian bab ini sedang diproses, coba lagi setelah selesai"
+
+msgid "This chapter is already being processed or the server is stopping, try again later"
+msgstr "Bab ini sedang diproses atau server sedang berhenti, coba lagi nanti"
+
+msgid "Too many chapters requested at once"
+msgstr "Terlalu banyak bab diminta sekaligus"
+
+msgid "Serie does not exist"
+msgstr "Seri tidak ada"
+
+msgid "Too many series requested at once"
+msgstr "Terlalu banyak seri diminta sekaligus"
+
+msgid "Serie has no poster"
+msgstr "Seri tidak memiliki poster"
+
+msgid "Serie has no banner"
+msgstr "Seri tidak memiliki banner"
+
+msgid "Invalid serie data"
+msgstr "Data seri tidak valid"
+
+msgid "Poster already exists"
+msgstr "Poster sudah ada"
+
+msgid "Invalid poster data"
+msgstr "Data poster tidak valid"
+
+msgid "Banner already exists"
+msgstr "Banner sudah ada"
+
+msgid "Invalid banner data"
+msgstr "Data banner tidak valid"
+
+msgid "User does not exist"
+msgstr "Pengguna tidak ada"
+
+msgid "Invalid password: too short, or without an uppercase letter, a lowercase letter and a digit or a symbol"
+msgstr "Kata sandi tidak valid: terlalu pendek, atau tanpa huruf besar, huruf kecil, dan angka atau simbol"
+
+msgid "Cannot delete yourself"
+msgstr "Tidak dapat menghapus diri sendiri"
+
+msgid "User already exists"
+msgstr "Pengguna sudah ada"
+
+msgid "Bad credentials"
+msgstr "Kredensial salah"
+
+msgid "Too many login attempts"
+msgstr "Terlalu banyak percobaan masuk"
+
+msgid "Cannot set a role higher than your own"
+msgstr "Tidak dapat menetapkan peran yang lebih tinggi dari peran Anda"
+
+msgid "Unknown permission"
+msgstr "Izin tidak dikenal"
+
+msgid "Library does not exist"
+msgstr "Pustaka tidak ada"
+
+msgid "Invalid library data"
+msgstr "Data pustaka tidak valid"
+
+msgid "Library already exists"
+msgstr "Pustaka sudah ada"
+
+msgid "Tag does not exist"
+msgstr "Tag tidak ada"
+
+msgid "Invalid tag data"
+msgstr "Data tag tidak valid"
+
+msgid "Tag already exists"
+msgstr "Tag sudah ada"
+
+msgid "Person does not exist"
+msgstr "Orang tidak ada"
+
+msgid "Invalid person data"
+msgstr "Data orang tidak valid"
+
+msgid "Person already exists"
+msgstr "Orang sudah ada"
+
+msgid "Person has no poster"
+msgstr "Orang tidak memiliki poster"
+
+msgid "Invalid person poster data"
+msgstr "Data poster orang tidak valid"
+
+msgid "Role does not exist"
+msgstr "Peran tidak ada"
+
+msgid "Invalid role data"
+msgstr "Data peran tidak valid"
+
+msgid "Role already exists"
+msgstr "Peran sudah ada"
+
+msgid "Rank does not exist"
+msgstr "Peringkat tidak ada"
+
+msgid "Invalid rank data"
+msgstr "Data peringkat tidak valid"
+
+msgid "There is no rank to move the series to"
+msgstr "Tidak ada peringkat tujuan untuk memindahkan seri"
+
+msgid "Another rank already has this name or value"
+msgstr "Peringkat lain sudah memakai nama atau nilai ini"
+
+msgid "Issue does not exist"
+msgstr "Masalah tidak ada"
+
+msgid "Issue already exists"
+msgstr "Masalah sudah ada"
+
+msgid "Save point already exists"
+msgstr "Lokasi penyimpanan sudah ada"
+
+msgid "No save point available"
+msgstr "Tidak ada lokasi penyimpanan yang tersedia"
+
+msgid "Save point path does not exist"
+msgstr "Jalur lokasi penyimpanan tidak ada"
+
+msgid "Save point does not exist"
+msgstr "Lokasi penyimpanan tidak ada"
+
+msgid "Not enough free space in the other save points for its series"
+msgstr "Ruang kosong di lokasi penyimpanan lain tidak cukup untuk serinya"
+
+msgid "A save point is already being deleted"
+msgstr "Sebuah lokasi penyimpanan sedang dihapus"
+
+msgid "A save point cannot be inside another one or contain one"
+msgstr "Lokasi penyimpanan tidak boleh berada di dalam lokasi lain atau memuatnya"
+
+msgid "Feature disabled"
+msgstr "Fitur dinonaktifkan"
+
+msgid "Unknown feature"
+msgstr "Fitur tidak dikenal"
+
+msgid "Invalid settings"
+msgstr "Pengaturan tidak valid"
+
+msgid "Invalid token"
+msgstr "Token tidak valid"
+
+msgid "Authentication required"
+msgstr "Autentikasi diperlukan"
+
+msgid "You do not have permission for this action"
+msgstr "Anda tidak memiliki izin untuk tindakan ini"
+
+msgid "Server already claimed"
+msgstr "Server sudah diklaim"
+
+msgid "This action is not implemented yet"
+msgstr "Tindakan ini belum diterapkan"
+
+msgid "Invalid age rating data"
+msgstr "Data rating usia tidak valid"
+
+msgid "Age rating does not exist"
+msgstr "Rating usia tidak ada"
+
+msgid "Age rating is still used by a user, serie, tag or library"
+msgstr "Rating usia masih dipakai oleh pengguna, seri, tag, atau pustaka"
+
+msgid "The server is busy, try again later"
+msgstr "Server sedang sibuk, coba lagi nanti"
+
+msgid "Volume does not exist"
+msgstr "Volume tidak ada"
+
+msgid "Volumes cannot overlap"
+msgstr "Volume tidak boleh tumpang tindih"
+
+msgid "Invalid volume data"
+msgstr "Data volume tidak valid"
+
+msgid "Invalid serie link"
+msgstr "Tautan seri tidak valid"
+
+msgid "Serie link does not exist"
+msgstr "Tautan seri tidak ada"
+
+msgid "Folder already linked to a serie you cannot see"
+msgstr "Folder sudah ditautkan ke seri yang tidak dapat Anda lihat"
+
+msgid "The server could not read the request"
+msgstr "Server tidak dapat membaca permintaan"
+
+msgid "The server does not know this request, it may be of another version"
+msgstr "Server tidak mengenal permintaan ini, mungkin versinya berbeda"
+
+msgid "The server does not allow this request, it may be of another version"
+msgstr "Server tidak mengizinkan permintaan ini, mungkin versinya berbeda"
+
+msgid "The server does not accept the format of the request"
+msgstr "Server tidak menerima format permintaan"
+
+msgid "The request is too large for the server"
+msgstr "Permintaan terlalu besar untuk server"
+
+msgid "Too many requests, try again later"
+msgstr "Terlalu banyak permintaan, coba lagi nanti"
+
+msgid "The server failed, contact its administrator"
+msgstr "Server gagal, hubungi administratornya"
+
+msgid "The request does not come from the web app"
+msgstr "Permintaan tidak berasal dari aplikasi web"
+
+msgid "The category does not exist"
+msgstr "Kategori tidak ada"
+
+msgid "The category is invalid"
+msgstr "Kategori tidak valid"
+
+msgid "You already have a category with this name"
+msgstr "Anda sudah memiliki kategori dengan nama ini"
+
+msgid "Unexpected error: {}"
+msgstr "Kesalahan tak terduga: {}"
+
+msgid "Server address"
+msgstr "Alamat server"
+
+msgid "Username"
+msgstr "Nama pengguna"
+
+msgid "Password"
+msgstr "Kata sandi"
+
+msgid "Remember me"
+msgstr "Ingat saya"
+
+msgid "Signing in…"
+msgstr "Sedang masuk…"
+
+msgid "Sign in"
+msgstr "Masuk"
+
+msgid "Back"
+msgstr "Kembali"
+
+msgid "Previous"
+msgstr "Sebelumnya"
+
+msgid "Next"
+msgstr "Berikutnya"
+
+msgid "Settings"
+msgstr "Pengaturan"
+
+msgid "Sign out"
+msgstr "Keluar"
+
+msgid "Sign out everywhere"
+msgstr "Keluar di semua perangkat"
+
+msgid "Light theme"
+msgstr "Tema terang"
+
+msgid "Dark theme"
+msgstr "Tema gelap"
+
+msgid "Home"
+msgstr "Beranda"
+
+msgid "All series"
+msgstr "Semua seri"
+
+msgid "Issues"
+msgstr "Masalah"
+
+msgid "Users"
+msgstr "Pengguna"
+
+msgid "Ranks"
+msgstr "Peringkat"
+
+msgid "Tags"
+msgstr "Tag"
+
+msgid "Upload pipeline"
+msgstr "Alur unggah"
+
+msgid "People"
+msgstr "Orang"
+
+msgid "Server settings"
+msgstr "Pengaturan server"
+
+msgid "My stats"
+msgstr "Statistik saya"
+
+msgid "Server stats"
+msgstr "Statistik server"
+
+msgid "Chapter {}"
+msgstr "Bab {}"
+
+msgid "{} — Chapter {}"
+msgstr "{} — Bab {}"
+
+msgid "{} — Chapter {}: {}"
+msgstr "{} — Bab {}: {}"
+
+msgid "{n} chapter"
+msgid_plural "{n} chapters"
+msgstr[0] "{n} bab"
+
+msgctxt "language code"
+msgid "en"
+msgstr "id"
+
+msgid "Search a title"
+msgstr "Cari judul"
+
+msgid "Sort by"
+msgstr "Urutkan menurut"
+
+msgid "Name"
+msgstr "Nama"
+
+msgid "Random"
+msgstr "Acak"
+
+msgid "Last updated"
+msgstr "Terakhir diperbarui"
+
+msgid "Date added"
+msgstr "Tanggal ditambahkan"
+
+msgid "Chapter count"
+msgstr "Jumlah bab"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Ongoing"
+msgstr "Berlanjut"
+
+msgid "Completed"
+msgstr "Tamat"
+
+msgid "Hiatus"
+msgstr "Hiatus"
+
+msgid "Cancelled"
+msgstr "Dibatalkan"
+
+msgid "Match any"
+msgstr "Cocok salah satu"
+
+msgid "Match all"
+msgstr "Cocok semua"
+
+msgid "No tag available"
+msgstr "Tidak ada tag tersedia"
+
+msgid "Search a person"
+msgstr "Cari orang"
+
+msgid "No person available"
+msgstr "Tidak ada orang tersedia"
+
+msgid "Chapters"
+msgstr "Bab"
+
+msgid "Related series"
+msgstr "Seri terkait"
+
+msgid "Similar series"
+msgstr "Seri serupa"
+
+msgid "Prequel"
+msgstr "Prekuel"
+
+msgid "Sequel"
+msgstr "Sekuel"
+
+msgid "Side story"
+msgstr "Cerita sampingan"
+
+msgid "Main story"
+msgstr "Cerita utama"
+
+msgid "Spin-off"
+msgstr "Spin-off"
+
+msgid "Chapters {}–{}"
+msgstr "Bab {}–{}"
+
+msgid "No volume"
+msgstr "Tanpa volume"
+
+msgid "Mark as read"
+msgstr "Tandai sudah dibaca"
+
+msgid "Mark as unread"
+msgstr "Tandai belum dibaca"
+
+msgid "Mark previous chapters as read"
+msgstr "Tandai bab sebelumnya sudah dibaca"
+
+msgid "Read"
+msgstr "Sudah dibaca"
+
+msgid "Continue reading"
+msgstr "Lanjutkan membaca"
+
+msgid "No tags yet."
+msgstr "Belum ada tag."
+
+msgid "No people yet."
+msgstr "Belum ada orang."
+
+msgid "Tag"
+msgstr "Tag"
+
+msgid "Person"
+msgstr "Orang"
+
+msgid "Person role"
+msgstr "Peran orang"
+
+msgid "Delete this tag?"
+msgstr "Hapus tag ini?"
+
+msgid "Delete this person?"
+msgstr "Hapus orang ini?"
+
+msgid "Delete this person role?"
+msgstr "Hapus peran orang ini?"
+
+msgid "Color"
+msgstr "Warna"
+
+msgid "Age rating"
+msgstr "Rating usia"
+
+msgid "First name"
+msgstr "Nama depan"
+
+msgid "Last name"
+msgstr "Nama belakang"
+
+msgid "Pseudonym"
+msgstr "Nama samaran"
+
+msgid "Description"
+msgstr "Deskripsi"
+
+msgid "Cancel"
+msgstr "Batal"
+
+msgid "Delete"
+msgstr "Hapus"
+
+msgid "Save"
+msgstr "Simpan"
+
+msgid "New tag"
+msgstr "Tag baru"
+
+msgid "Tags ({})"
+msgstr "Tag ({})"
+
+msgid "Search a tag"
+msgstr "Cari tag"
+
+msgid "{n} series"
+msgid_plural "{n} series"
+msgstr[0] "{n} seri"
+
+msgid "No tag matches the search."
+msgstr "Tidak ada tag yang cocok dengan pencarian."
+
+msgid "Edit"
+msgstr "Edit"
+
+msgid "People ({})"
+msgstr "Orang ({})"
+
+msgid "New person"
+msgstr "Orang baru"
+
+msgid "Person roles ({})"
+msgstr "Peran orang ({})"
+
+msgid "New role"
+msgstr "Peran baru"
+
+msgid "No description."
+msgstr "Tidak ada deskripsi."
+
+msgid "All roles"
+msgstr "Semua peran"
+
+msgid "No related series."
+msgstr "Tidak ada seri terkait."
+
+msgctxt "age rating"
+msgid "None"
+msgstr "Tidak ada"
+
+msgctxt "default first name"
+msgid "New"
+msgstr "Orang"
+
+msgctxt "default last name"
+msgid "Person"
+msgstr "Baru"
+
+msgctxt "permission"
+msgid "Read permissions"
+msgstr "Melihat izin"
+
+msgctxt "permission"
+msgid "Write permissions"
+msgstr "Mengubah izin"
+
+msgctxt "permission"
+msgid "Read series"
+msgstr "Melihat seri"
+
+msgctxt "permission"
+msgid "Write series"
+msgstr "Mengubah seri"
+
+msgctxt "permission"
+msgid "Delete series"
+msgstr "Menghapus seri"
+
+msgctxt "permission"
+msgid "Read chapters"
+msgstr "Melihat bab"
+
+msgctxt "permission"
+msgid "Upload chapters"
+msgstr "Mengunggah bab"
+
+msgctxt "permission"
+msgid "Delete chapters"
+msgstr "Menghapus bab"
+
+msgctxt "permission"
+msgid "Read users"
+msgstr "Melihat pengguna"
+
+msgctxt "permission"
+msgid "Write users"
+msgstr "Mengubah pengguna"
+
+msgctxt "permission"
+msgid "Delete users"
+msgstr "Menghapus pengguna"
+
+msgctxt "permission"
+msgid "Reset passwords"
+msgstr "Mengatur ulang kata sandi"
+
+msgctxt "permission"
+msgid "Read all issues"
+msgstr "Melihat semua masalah"
+
+msgctxt "permission"
+msgid "Write issues"
+msgstr "Mengubah masalah"
+
+msgctxt "permission"
+msgid "Delete issues"
+msgstr "Menghapus masalah"
+
+msgctxt "permission"
+msgid "Read ranks"
+msgstr "Melihat peringkat"
+
+msgctxt "permission"
+msgid "Write ranks"
+msgstr "Mengubah peringkat"
+
+msgctxt "permission"
+msgid "Delete ranks"
+msgstr "Menghapus peringkat"
+
+msgctxt "permission"
+msgid "Set my rank"
+msgstr "Menetapkan peringkat saya"
+
+msgctxt "permission"
+msgid "Read server settings"
+msgstr "Melihat pengaturan server"
+
+msgctxt "permission"
+msgid "Write server settings"
+msgstr "Mengubah pengaturan server"
+
+msgctxt "permission"
+msgid "Read server stats"
+msgstr "Melihat statistik server"
+
+msgctxt "permission"
+msgid "Read my stats"
+msgstr "Melihat statistik saya"
+
+msgctxt "permission"
+msgid "Read libraries"
+msgstr "Melihat pustaka"
+
+msgctxt "permission"
+msgid "Write libraries"
+msgstr "Mengubah pustaka"
+
+msgctxt "permission"
+msgid "Delete libraries"
+msgstr "Menghapus pustaka"
+
+msgctxt "permission"
+msgid "Write chapter reads"
+msgstr "Mengubah status baca bab"
+
+msgctxt "permission"
+msgid "Read chapter reads"
+msgstr "Melihat status baca bab"
+
+msgctxt "permission"
+msgid "Read tags"
+msgstr "Melihat tag"
+
+msgctxt "permission"
+msgid "Write tags"
+msgstr "Mengubah tag"
+
+msgctxt "permission"
+msgid "Delete tags"
+msgstr "Menghapus tag"
+
+msgctxt "permission"
+msgid "Read features"
+msgstr "Melihat fitur"
+
+msgctxt "permission"
+msgid "Read people"
+msgstr "Melihat orang"
+
+msgctxt "permission"
+msgid "Write people"
+msgstr "Mengubah orang"
+
+msgctxt "permission"
+msgid "Delete people"
+msgstr "Menghapus orang"
+
+msgctxt "permission"
+msgid "Write person roles"
+msgstr "Mengubah peran orang"
+
+msgctxt "permission"
+msgid "Delete person roles"
+msgstr "Menghapus peran orang"
+
+msgctxt "permission"
+msgid "Read age ratings"
+msgstr "Melihat rating usia"
+
+msgctxt "permission"
+msgid "Write age ratings"
+msgstr "Mengubah rating usia"
+
+msgctxt "permission"
+msgid "Delete age ratings"
+msgstr "Menghapus rating usia"
+
+msgctxt "permission"
+msgid "Read volumes"
+msgstr "Melihat volume"
+
+msgctxt "permission"
+msgid "Write volumes"
+msgstr "Mengubah volume"
+
+msgctxt "permission"
+msgid "Delete volumes"
+msgstr "Menghapus volume"
+
+msgctxt "permission"
+msgid "Read my categories"
+msgstr "Melihat kategori saya"
+
+msgctxt "permission"
+msgid "Write my categories"
+msgstr "Mengubah kategori saya"
+
+msgctxt "role"
+msgid "Owner"
+msgstr "Pemilik"
+
+msgctxt "role"
+msgid "Administrator"
+msgstr "Administrator"
+
+msgctxt "role"
+msgid "User"
+msgstr "Pengguna"
+
+msgctxt "permission group"
+msgid "Read"
+msgstr "Lihat"
+
+msgctxt "permission group"
+msgid "Write"
+msgstr "Ubah"
+
+msgctxt "permission group"
+msgid "Delete"
+msgstr "Hapus"
+
+msgctxt "permission group"
+msgid "Others"
+msgstr "Lainnya"
+
+msgid "New user"
+msgstr "Pengguna baru"
+
+msgid "User"
+msgstr "Pengguna"
+
+msgid "Permissions"
+msgstr "Izin"
+
+msgid "Delete this user?"
+msgstr "Hapus pengguna ini?"
+
+msgid "At least {} characters"
+msgstr "Minimal {} karakter"
+
+msgid "A lowercase letter"
+msgstr "Satu huruf kecil"
+
+msgid "An uppercase letter"
+msgstr "Satu huruf besar"
+
+msgid "A digit or a symbol"
+msgstr "Satu angka atau simbol"
+
+msgid "Role"
+msgstr "Peran"
+
+msgid "Reset password"
+msgstr "Atur ulang kata sandi"
+
+msgid "New password"
+msgstr "Kata sandi baru"
+
+msgid "Change password"
+msgstr "Ubah kata sandi"
+
+msgid "Current password"
+msgstr "Kata sandi saat ini"
+
+msgid "Confirm the new password"
+msgstr "Konfirmasi kata sandi baru"
+
+msgid "The passwords do not match."
+msgstr "Kata sandi tidak cocok."
+
+msgid "Password changed."
+msgstr "Kata sandi diubah."
+
+msgid "No users yet."
+msgstr "Belum ada pengguna."
+
+msgid "Edit serie"
+msgstr "Edit seri"
+
+msgid "Relations on the other series"
+msgstr "Relasi pada seri lainnya"
+
+msgid "Search to add…"
+msgstr "Cari untuk menambahkan…"
+
+msgid "General"
+msgstr "Umum"
+
+msgid "Alternative titles"
+msgstr "Judul alternatif"
+
+msgid "Relations"
+msgstr "Relasi"
+
+msgid "Similar"
+msgstr "Serupa"
+
+msgid "Volumes"
+msgstr "Volume"
+
+msgid "Images"
+msgstr "Gambar"
+
+msgid "Title"
+msgstr "Judul"
+
+msgid "Library"
+msgstr "Pustaka"
+
+msgid "Set by hand"
+msgstr "Diatur manual"
+
+msgid "No person roles."
+msgstr "Tidak ada peran orang."
+
+msgid "Language"
+msgstr "Bahasa"
+
+msgid "No alternative titles."
+msgstr "Tidak ada judul alternatif."
+
+msgid "Add a title"
+msgstr "Tambah judul"
+
+msgid "First"
+msgstr "Pertama"
+
+msgid "Last"
+msgstr "Terakhir"
+
+msgid "No volumes."
+msgstr "Tidak ada volume."
+
+msgid "Add a volume"
+msgstr "Tambah volume"
+
+msgid "Banner"
+msgstr "Banner"
+
+msgid "Change the banner…"
+msgstr "Ganti banner…"
+
+msgid "Poster"
+msgstr "Poster"
+
+msgid "Change the poster…"
+msgstr "Ganti poster…"
+
+msgid "“{}” is the main story of “{}”. What is the latter for it?"
+msgstr "“{}” adalah cerita utama dari “{}”. Apa posisi yang kedua terhadapnya?"
+
+msgid "Add age rating"
+msgstr "Tambah rating usia"
+
+msgid "Add library"
+msgstr "Tambah pustaka"
+
+msgid "Add save point"
+msgstr "Tambah lokasi penyimpanan"
+
+msgid "Age ratings"
+msgstr "Rating usia"
+
+msgid "Allow users to report issues with content they encounter"
+msgstr "Izinkan pengguna melaporkan masalah pada konten yang mereka temui"
+
+msgid "Apply"
+msgstr "Terapkan"
+
+msgid "Archive format"
+msgstr "Format arsip"
+
+msgid "Automatic issues detection"
+msgstr "Deteksi masalah otomatis"
+
+msgid "Automatically detect and report issues with chapters and series"
+msgstr "Deteksi dan laporkan masalah pada bab dan seri secara otomatis"
+
+msgid "Banners"
+msgstr "Banner"
+
+msgid "Checking that the other save points have room for its series…"
+msgstr "Memeriksa apakah lokasi penyimpanan lain cukup untuk serinya…"
+
+msgid "Could not check whether the other save points have room. The server checks it again before moving anything."
+msgstr "Tidak dapat memeriksa apakah lokasi penyimpanan lain masih cukup. Server memeriksanya lagi sebelum memindahkan apa pun."
+
+msgid "Delete this age rating?"
+msgstr "Hapus rating usia ini?"
+
+msgid "Delete this library?"
+msgstr "Hapus pustaka ini?"
+
+msgid "Delete this save point?"
+msgstr "Hapus lokasi penyimpanan ini?"
+
+msgid "Enable user ranking system to let the users rank the series they read"
+msgstr "Aktifkan sistem peringkat agar pengguna dapat memeringkat seri yang mereka baca"
+
+msgid "Features"
+msgstr "Fitur"
+
+msgid "Features updated successfully."
+msgstr "Fitur berhasil diperbarui."
+
+msgid "Image format"
+msgstr "Format gambar"
+
+msgid "Issue detection"
+msgstr "Deteksi masalah"
+
+msgid "Its series are not deleted: the server moves them to the other save points. If it fails, the save point is not deleted."
+msgstr "Serinya tidak dihapus: server memindahkannya ke lokasi penyimpanan lain. Jika gagal, lokasi penyimpanan tidak dihapus."
+
+msgid "Its series are not deleted: they are no longer in any library."
+msgstr "Serinya tidak dihapus: seri tersebut tidak lagi berada di pustaka mana pun."
+
+msgid "Libraries"
+msgstr "Pustaka"
+
+msgid "Link series to each other through relations (sequel, prequel...) and similarities"
+msgstr "Tautkan seri satu sama lain melalui relasi (sekuel, prekuel...) dan kemiripan"
+
+msgid "Maximum description length"
+msgstr "Panjang deskripsi maksimum"
+
+msgid "Maximum page width"
+msgstr "Lebar halaman maksimum"
+
+msgid "Maximum width"
+msgstr "Lebar maksimum"
+
+msgid "Minimum description length"
+msgstr "Panjang deskripsi minimum"
+
+msgid "Minimum page width"
+msgstr "Lebar halaman minimum"
+
+msgid "Minimum poster width"
+msgstr "Lebar poster minimum"
+
+msgid "Moving the series of {}: {}/{}"
+msgstr "Memindahkan seri dari {}: {}/{}"
+
+msgid "New save point"
+msgstr "Lokasi penyimpanan baru"
+
+msgid "No age ratings yet."
+msgstr "Belum ada rating usia."
+
+msgid "No libraries configured"
+msgstr "Belum ada pustaka yang dikonfigurasi"
+
+msgid "No save points configured"
+msgstr "Belum ada lokasi penyimpanan yang dikonfigurasi"
+
+msgid "Posters"
+msgstr "Poster"
+
+msgid "Quality (1-100)"
+msgstr "Kualitas (1-100)"
+
+msgid "Ranks system"
+msgstr "Sistem peringkat"
+
+msgid "Restrict series visibility and access based on user and content age ratings"
+msgstr "Batasi visibilitas dan akses seri berdasarkan rating usia pengguna dan konten"
+
+msgid "Save point added"
+msgstr "Lokasi penyimpanan ditambahkan"
+
+msgid "Save point {} could not be deleted: {}/{} series were moved, the others stayed there"
+msgstr "Lokasi penyimpanan {} tidak dapat dihapus: {}/{} seri dipindahkan, sisanya tetap di sana"
+
+msgid "Save point {} deleted"
+msgstr "Lokasi penyimpanan {} dihapus"
+
+msgid "Save points"
+msgstr "Lokasi penyimpanan"
+
+msgid "Series to move: {} ({} {})"
+msgstr "Seri yang akan dipindahkan: {} ({} {})"
+
+msgid "Settings updated successfully."
+msgstr "Pengaturan berhasil diperbarui."
+
+msgid "Storage"
+msgstr "Penyimpanan"
+
+msgid "This save point is big: moving its series may take some time."
+msgstr "Lokasi penyimpanan ini besar: memindahkan serinya mungkin memakan waktu."
+
+msgid "User reported issues"
+msgstr "Masalah yang dilaporkan pengguna"
+
+msgid "Value (higher for older audiences)"
+msgstr "Nilai (lebih tinggi untuk usia lebih tua)"
+
+msgid "{} (from {})"
+msgstr "{} (dari {})"
+
+msgctxt "size unit"
+msgid "B"
+msgstr "B"
+
+msgctxt "size unit"
+msgid "KB"
+msgstr "KB"
+
+msgctxt "size unit"
+msgid "MB"
+msgstr "MB"
+
+msgctxt "size unit"
+msgid "GB"
+msgstr "GB"
+
+msgctxt "size unit"
+msgid "TB"
+msgstr "TB"
+
+msgid "Person filled from MangaUpdates."
+msgstr "Data orang diisi dari MangaUpdates."
+
+msgid "No author found on MangaUpdates."
+msgstr "Tidak ada penulis ditemukan di MangaUpdates."
+
+msgid "MangaUpdates has no description or picture for this author."
+msgstr "MangaUpdates tidak memiliki deskripsi atau gambar untuk penulis ini."
+
+msgid "MangaUpdates could not be read."
+msgstr "MangaUpdates tidak dapat dibaca."
+
+msgid "Choose the author"
+msgstr "Pilih penulis"
+
+msgid "Fetch from MangaUpdates"
+msgstr "Ambil dari MangaUpdates"
+
+msgid "Add a source"
+msgstr "Tambah sumber"
+
+msgid "Auto cleanup"
+msgstr "Pembersihan otomatis"
+
+msgid "Browse..."
+msgstr "Telusuri..."
+
+msgid "Distance, in pixels, the images of the manual cleanup move at each wheel step."
+msgstr "Jarak, dalam piksel, pergeseran gambar pada pembersihan manual di setiap langkah roda mouse."
+
+msgid "Fetch all"
+msgstr "Ambil semua"
+
+msgid "Fetch from sources"
+msgstr "Ambil dari sumber"
+
+msgid "Folders where the manga and chapter files are"
+msgstr "Folder tempat berkas manga dan bab berada"
+
+msgid "Image width"
+msgstr "Lebar gambar"
+
+msgid "Images per row"
+msgstr "Gambar per baris"
+
+msgid "Images shorter than this, in pixels, are merged with the one before by the auto cleanup."
+msgstr "Gambar yang lebih pendek dari ini, dalam piksel, digabungkan dengan gambar sebelumnya oleh pembersihan otomatis."
+
+msgid "Manual cleanup scroll speed"
+msgstr "Kecepatan gulir pembersihan manual"
+
+msgid "Manual cleanup zoom"
+msgstr "Zoom pembersihan manual"
+
+msgid "No folder selected"
+msgstr "Tidak ada folder dipilih"
+
+msgid "Processing folder"
+msgstr "Folder pemrosesan"
+
+msgid "Remove"
+msgstr "Buang"
+
+msgid "Skip"
+msgstr "Lewati"
+
+msgid "Small image height"
+msgstr "Tinggi gambar kecil"
+
+msgid "Some files could not be fetched, see the log."
+msgstr "Beberapa berkas tidak dapat diambil, lihat log."
+
+msgid "Source folders"
+msgstr "Folder sumber"
+
+msgid "The zoom the manual cleanup opens with: a number of images per row, or the width the images should be close to."
+msgstr "Zoom awal pembersihan manual: jumlah gambar per baris, atau lebar gambar yang sebaiknya didekati."
+
+msgid "Upload folders"
+msgstr "Folder unggah"
+
+msgid "Upload"
+msgstr "Unggah"
+
+msgid "Where the files of the source folders are moved, to be processed before the upload. It needs enough disk space."
+msgstr "Tujuan pemindahan berkas dari folder sumber, untuk diproses sebelum diunggah. Memerlukan ruang disk yang cukup."
+
+msgid "{} / {} series"
+msgstr "{} / {} seri"
+
+msgid "Failed to extract the rar file {}: {}"
+msgstr "Gagal mengekstrak berkas rar {}: {}"
+
+msgid "Failed to extract the zip file {}: {}"
+msgstr "Gagal mengekstrak berkas zip {}: {}"
+
+msgid "Failed to convert the image {}: {}"
+msgstr "Gagal mengonversi gambar {}: {}"
+
+msgid "Another image has the same name as {}: rename one of them"
+msgstr "Ada gambar lain bernama sama dengan {}: ganti nama salah satunya"
+
+msgid "Failed to merge the small images of {}: {}"
+msgstr "Gagal menggabungkan gambar kecil dari {}: {}"
+
+msgid "Failed to load the server settings: {}"
+msgstr "Gagal memuat pengaturan server: {}"
+
+msgid "Cleanup stopped: {}"
+msgstr "Pembersihan dihentikan: {}"
+
+msgid "Archive processing"
+msgstr "Pemrosesan arsip"
+
+msgid "Image processing"
+msgstr "Pemrosesan gambar"
+
+msgid "Processing…"
+msgstr "Memproses…"
+
+msgid "Start cleanup"
+msgstr "Mulai pembersihan"
+
+msgid "Errors ({})"
+msgstr "Kesalahan ({})"
+
+msgid "Manual cleanup"
+msgstr "Pembersihan manual"
+
+msgid "Formats to delete"
+msgstr "Format yang dihapus"
+
+msgid "Files with these extensions are deleted during auto cleanup."
+msgstr "Berkas dengan ekstensi ini dihapus saat pembersihan otomatis."
+
+msgid "Extension, e.g. gif"
+msgstr "Ekstensi, mis. gif"
+
+msgid "Add"
+msgstr "Tambah"
+
+msgid "Merge"
+msgstr "Gabungkan"
+
+msgid "{}: choose what to do with the new chapter."
+msgstr "{}: pilih tindakan untuk bab baru."
+
+msgid "Current chapter"
+msgstr "Bab saat ini"
+
+msgid "New chapter"
+msgstr "Bab baru"
+
+msgid "Keep the current chapter"
+msgstr "Pertahankan bab saat ini"
+
+msgid "Replace with the new chapter"
+msgstr "Ganti dengan bab baru"
+
+msgid "Add to the end of the current chapter"
+msgstr "Tambahkan di akhir bab saat ini"
+
+msgid "Series folders"
+msgstr "Folder seri"
+
+msgid "Reload"
+msgstr "Muat ulang"
+
+msgid "To edit"
+msgstr "Perlu diedit"
+
+msgid "Edit the selection"
+msgstr "Edit pilihan"
+
+msgid "Clear the selection"
+msgstr "Kosongkan pilihan"
+
+msgid "Tools"
+msgstr "Alat"
+
+msgid "Pencil"
+msgstr "Pensil"
+
+msgid "Crop"
+msgstr "Pangkas"
+
+msgid "Circle"
+msgstr "Lingkaran"
+
+msgid "Rectangle"
+msgstr "Persegi panjang"
+
+msgid "Width and height"
+msgstr "Lebar dan tinggi"
+
+msgid "Size"
+msgstr "Ukuran"
+
+msgid "Ctrl+click picks a colour, Shift+click draws a line from the last point."
+msgstr "Ctrl+klik mengambil warna, Shift+klik menarik garis dari titik terakhir."
+
+msgid "Drag to select, then Enter or double-click to crop. Drag with the right button to remove rows."
+msgstr "Seret untuk memilih, lalu tekan Enter atau klik dua kali untuk memangkas. Seret dengan tombol kanan untuk membuang baris."
+
+msgid "Position"
+msgstr "Posisi"
+
+msgid "Save all"
+msgstr "Simpan semua"
+
+msgid "Saving…"
+msgstr "Menyimpan…"
+
+msgid "Undo"
+msgstr "Urungkan"
+
+msgid "Redo"
+msgstr "Ulangi"
+
+msgid "Fit"
+msgstr "Paskan"
+
+msgid "Some images are not saved."
+msgstr "Beberapa gambar belum disimpan."
+
+msgid "Discard"
+msgstr "Buang"
+
+msgid "Show the merge button on the images of the manual cleanup"
+msgstr "Tampilkan tombol gabung pada gambar di pembersihan manual"
+
+msgid "Manual cleanup shortcuts"
+msgstr "Pintasan pembersihan manual"
+
+msgid "The chapter shortcuts also move between the images of the editor."
+msgstr "Pintasan bab juga berpindah antar gambar di editor."
+
+msgid "Merge with the next image"
+msgstr "Gabungkan dengan gambar berikutnya"
+
+msgid "Delete the image"
+msgstr "Hapus gambar"
+
+msgid "Delete up to the image"
+msgstr "Hapus sampai gambar"
+
+msgid "Edit the image"
+msgstr "Edit gambar"
+
+msgid "Next chapter"
+msgstr "Bab berikutnya"
+
+msgid "Previous chapter"
+msgstr "Bab sebelumnya"
+
+msgid "Go to the top"
+msgstr "Ke paling atas"
+
+msgid "Go to the bottom"
+msgstr "Ke paling bawah"
+
+msgid "Switch the editor tool"
+msgstr "Ganti alat editor"
+
+msgid "Change"
+msgstr "Ubah"
+
+msgid "Press a key or click here (Escape cancels)"
+msgstr "Tekan tombol atau klik di sini (Escape membatalkan)"
+
+msgid "The processing folder cannot be read: choose it in the settings."
+msgstr "Folder pemrosesan tidak dapat dibaca: pilih di pengaturan."
+
+msgid "The images could not be merged."
+msgstr "Gambar tidak dapat digabungkan."
+
+msgid "The files could not be changed."
+msgstr "Berkas tidak dapat diubah."
+
+msgid "An image could not be opened."
+msgstr "Sebuah gambar tidak dapat dibuka."
+
+msgid "The image could not be saved."
+msgstr "Gambar tidak dapat disimpan."
+
+msgid "Only JPEG, PNG and WebP images can be saved: run the auto cleanup first."
+msgstr "Hanya gambar JPEG, PNG, dan WebP yang dapat disimpan: jalankan pembersihan otomatis terlebih dahulu."
+
+msgid "Left click"
+msgstr "Klik kiri"
+
+msgid "Right click"
+msgstr "Klik kanan"
+
+msgid "Middle click"
+msgstr "Klik tengah"
+
+msgid "Auto upload"
+msgstr "Unggah otomatis"
+
+msgid "Change the pages in this folder, then replace the chapter."
+msgstr "Ubah halaman di folder ini, lalu ganti babnya."
+
+msgid "Downloading the chapter…"
+msgstr "Mengunduh bab…"
+
+msgid "Merge split chapters"
+msgstr "Gabungkan bab terpisah"
+
+msgid "Replace"
+msgstr "Ganti"
+
+msgid "Replace file…"
+msgstr "Ganti berkas…"
+
+msgid "Replace the chapter's file"
+msgstr "Ganti berkas bab"
+
+msgid "The new file is sent: the chapter updates once processed."
+msgstr "Berkas baru telah dikirim: bab diperbarui setelah diproses."
+
+msgid "These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone."
+msgstr "Folder-folder ini memiliki nomor bab yang sama. Menggabungkannya memindahkan halaman ke folder pertama dan tidak dapat diurungkan."
+
+msgid "{} — chapter {}"
+msgstr "{} — bab {}"
+
+msgctxt "upload status"
+msgid "Pending"
+msgstr "Menunggu"
+
+msgctxt "upload status"
+msgid "Waiting for you"
+msgstr "Menunggu Anda"
+
+msgctxt "upload status"
+msgid "Uploading"
+msgstr "Mengunggah"
+
+msgctxt "upload status"
+msgid "Uploaded"
+msgstr "Terunggah"
+
+msgctxt "upload status"
+msgid "Failed"
+msgstr "Gagal"
+
+msgctxt "upload status"
+msgid "Skipped"
+msgstr "Dilewati"
+
+msgid "Choose the serie"
+msgstr "Pilih seri"
+
+msgid "Linked to {}"
+msgstr "Ditautkan ke {}"
+
+msgid "Chapters: {}, from {} to {}"
+msgstr "Bab: {}, dari {} sampai {}"
+
+msgid "Search a serie"
+msgstr "Cari seri"
+
+msgid "Same name"
+msgstr "Nama sama"
+
+msgid "Follows its chapters"
+msgstr "Melanjutkan bab-babnya"
+
+msgid "Last chapter: {}"
+msgstr "Bab terakhir: {}"
+
+msgid "Link"
+msgstr "Tautkan"
+
+msgid "The processing folder does not exist: choose it in the settings."
+msgstr "Folder pemrosesan tidak ada: pilih di pengaturan."
+
+msgid "An upload is already running."
+msgstr "Unggahan sedang berjalan."
+
+msgid "{}: an archive of this name already exists."
+msgstr "{}: arsip dengan nama ini sudah ada."
+
+msgid "{}: could not be compressed, see the log."
+msgstr "{}: tidak dapat dikompresi, lihat log."
+
+msgid "{}: no chapter number in the name."
+msgstr "{}: tidak ada nomor bab pada nama."
+
+msgid "Could not load the serie links: {}"
+msgstr "Tidak dapat memuat tautan seri: {}"
+
+msgid "{}: could not load the matching series: {}"
+msgstr "{}: tidak dapat memuat seri yang cocok: {}"
+
+msgid "{}: upload failed: {}"
+msgstr "{}: unggahan gagal: {}"
+
+msgid "The upload stopped: {}"
+msgstr "Unggahan terhenti: {}"
+
+msgid "Compressed chapters: {} of {}"
+msgstr "Bab dikompresi: {} dari {}"
+
+msgid "Uploaded chapters: {} of {}"
+msgstr "Bab diunggah: {} dari {}"
+
+msgid "Serie links"
+msgstr "Tautan seri"
+
+msgid "Which serie each folder of the processing folder is uploaded to."
+msgstr "Ke seri mana setiap folder di folder pemrosesan diunggah."
+
+msgid "Automatic"
+msgstr "Otomatis"
+
+msgid "Reported"
+msgstr "Dilaporkan"
+
+msgid "Deleted user"
+msgstr "Pengguna terhapus"
+
+msgid "Newest first"
+msgstr "Terbaru dulu"
+
+msgid "Oldest first"
+msgstr "Terlama dulu"
+
+msgid "All libraries"
+msgstr "Semua pustaka"
+
+msgid "Origin"
+msgstr "Asal"
+
+msgid "Applies to"
+msgstr "Berlaku untuk"
+
+msgid "Series"
+msgstr "Seri"
+
+msgid "Filter mode"
+msgstr "Mode filter"
+
+msgid "Match all filters"
+msgstr "Cocok semua filter"
+
+msgid "Problem type"
+msgstr "Jenis masalah"
+
+msgid "Issue type"
+msgstr "Jenis isu"
+
+msgid "Report"
+msgstr "Laporkan"
+
+msgid "Close issue"
+msgstr "Tutup masalah"
+
+msgid "Chapter: {} • {}"
+msgstr "Bab: {} • {}"
+
+msgid "Chapter: {} • User: {} • {}"
+msgstr "Bab: {} • Pengguna: {} • {}"
+
+msgid "Series: {} • {}"
+msgstr "Seri: {} • {}"
+
+msgid "Series: {} • User: {} • {}"
+msgstr "Seri: {} • Pengguna: {} • {}"
+
+msgid "Report an issue with this chapter"
+msgstr "Laporkan masalah pada bab ini"
+
+msgid "Report an issue with this serie"
+msgstr "Laporkan masalah pada seri ini"
+
+msgid "Reporting issues helps the admins fix them."
+msgstr "Melaporkan masalah membantu admin memperbaikinya."
+
+msgid "Report an issue…"
+msgstr "Laporkan masalah…"
+
+msgid "Report an issue"
+msgstr "Laporkan masalah"
+
+msgid "Issue reported."
+msgstr "Masalah dilaporkan."
+
+msgid "No issues found."
+msgstr "Tidak ada masalah ditemukan."
+
+msgid "Image too small"
+msgstr "Gambar terlalu kecil"
+
+msgid "Poster could not be opened"
+msgstr "Poster tidak dapat dibuka"
+
+msgid "Poster missing"
+msgstr "Poster tidak ada"
+
+msgid "Poster too small"
+msgstr "Poster terlalu kecil"
+
+msgid "Missing chapter"
+msgstr "Bab hilang"
+
+msgid "Description too short"
+msgstr "Deskripsi terlalu pendek"
+
+msgid "Description too long"
+msgstr "Deskripsi terlalu panjang"
+
+msgid "The Komga URL is invalid."
+msgstr "URL Komga tidak valid."
+
+msgid "Failed to connect to the Komga server."
+msgstr "Gagal terhubung ke server Komga."
+
+msgid "This Komga account is not an admin. Use an admin account."
+msgstr "Akun Komga ini bukan admin. Gunakan akun admin."
+
+msgid "Select at least one library or user."
+msgstr "Pilih setidaknya satu pustaka atau pengguna."
+
+msgid "Migration finished."
+msgstr "Migrasi selesai."
+
+msgid "Migration finished, but the chapter names were not updated."
+msgstr "Migrasi selesai, tetapi nama bab tidak diperbarui."
+
+msgid "Migration failed."
+msgstr "Migrasi gagal."
+
+msgid "Create the user"
+msgstr "Buat pengguna"
+
+msgid "No library found on the Komga server."
+msgstr "Tidak ada pustaka ditemukan di server Komga."
+
+msgid "No user found on the Komga server."
+msgstr "Tidak ada pengguna ditemukan di server Komga."
+
+msgid "Import source"
+msgstr "Sumber impor"
+
+msgid "Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own."
+msgstr "Hubungkan ke server Komga untuk mengimpor pustaka, pengguna, seri, dan babnya ke server Manax ini, serta progres baca akun Komga yang Anda pakai untuk terhubung ke akun Anda."
+
+msgid "Komga URL"
+msgstr "URL Komga"
+
+msgid "Komga username"
+msgstr "Nama pengguna Komga"
+
+msgid "Komga password"
+msgstr "Kata sandi Komga"
+
+msgid "Connect"
+msgstr "Hubungkan"
+
+msgid "Select all"
+msgstr "Pilih semua"
+
+msgid "Select none"
+msgstr "Batalkan semua pilihan"
+
+msgid "Selected users are created on Manax with their email as username and a generated password, unless they are mapped to an existing user."
+msgstr "Pengguna terpilih dibuat di Manax dengan email sebagai nama pengguna dan kata sandi yang dibuat otomatis, kecuali dipetakan ke pengguna yang sudah ada."
+
+msgid "Migration"
+msgstr "Migrasi"
+
+msgid "The migration keeps running when you leave this page."
+msgstr "Migrasi tetap berjalan saat Anda meninggalkan halaman ini."
+
+msgid "Adjust concurrent uploads automatically"
+msgstr "Sesuaikan unggahan serentak secara otomatis"
+
+msgid "Concurrent uploads"
+msgstr "Unggahan serentak"
+
+msgid "Override existing chapters"
+msgstr "Timpa bab yang sudah ada"
+
+msgid "Import chapter names"
+msgstr "Impor nama bab"
+
+msgid "When off, names imported by an earlier migration are removed."
+msgstr "Jika nonaktif, nama yang diimpor oleh migrasi sebelumnya dihapus."
+
+msgid "Start"
+msgstr "Mulai"
+
+msgid "Progress"
+msgstr "Progres"
+
+msgid "Canceled"
+msgstr "Dibatalkan"
+
+msgid "Done"
+msgstr "Selesai"
+
+msgid "Created users"
+msgstr "Pengguna yang dibuat"
+
+msgid "Give each user their password. They are only shown here until you sign out or close Manax."
+msgstr "Berikan kata sandi kepada setiap pengguna. Kata sandi hanya ditampilkan di sini sampai Anda keluar atau menutup Manax."
+
+msgid "Creating libraries"
+msgstr "Membuat pustaka"
+
+msgid "Creating users"
+msgstr "Membuat pengguna"
+
+msgid "Loading series from Komga"
+msgstr "Memuat seri dari Komga"
+
+msgid "Creating roles"
+msgstr "Membuat peran"
+
+msgid "Creating persons"
+msgstr "Membuat data orang"
+
+msgid "Creating tags"
+msgstr "Membuat tag"
+
+msgid "Creating series"
+msgstr "Membuat seri"
+
+msgid "Loading chapters from Komga"
+msgstr "Memuat bab dari Komga"
+
+msgid "Uploading chapters"
+msgstr "Mengunggah bab"
+
+msgid "Updating chapter names"
+msgstr "Memperbarui nama bab"
+
+msgid "About {} min left"
+msgstr "Sekitar {} mnt tersisa"
+
+msgid "About {} h left"
+msgstr "Sekitar {} jam tersisa"
+
+msgid "About {} h {} min left"
+msgstr "Sekitar {} jam {} mnt tersisa"
+
+msgid "Migrating the reading progress"
+msgstr "Memigrasikan progres baca"
+
+msgid "Failed to create library '{}': {}"
+msgstr "Gagal membuat pustaka '{}': {}"
+
+msgid "Failed to create user '{}': {}"
+msgstr "Gagal membuat pengguna '{}': {}"
+
+msgid "Failed to create role '{}': {}"
+msgstr "Gagal membuat peran '{}': {}"
+
+msgid "Failed to load roles: {}"
+msgstr "Gagal memuat peran: {}"
+
+msgid "Failed to create person '{}': {}"
+msgstr "Gagal membuat orang '{}': {}"
+
+msgid "Failed to create tag '{}': {}"
+msgstr "Gagal membuat tag '{}': {}"
+
+msgid "Failed to create serie '{}': {}"
+msgstr "Gagal membuat seri '{}': {}"
+
+msgid "Failed to update serie '{}': {}"
+msgstr "Gagal memperbarui seri '{}': {}"
+
+msgid "Failed to load the existing chapters of serie '{}': {}"
+msgstr "Gagal memuat bab yang ada dari seri '{}': {}"
+
+msgid "Failed to load the chapters from Komga: {}"
+msgstr "Gagal memuat bab dari Komga: {}"
+
+msgid "Failed to update the chapter names: {}"
+msgstr "Gagal memperbarui nama bab: {}"
+
+msgid "This Manax server is too old to change the names of existing chapters. Update it, then start the migration again."
+msgstr "Server Manax ini terlalu lama untuk mengubah nama bab yang sudah ada. Perbarui, lalu mulai migrasi lagi."
+
+msgid "Failed to upload the poster of serie '{}': {}"
+msgstr "Gagal mengunggah poster seri '{}': {}"
+
+msgid "No save point is configured on the Manax server. Create one, then start the migration again."
+msgstr "Belum ada lokasi penyimpanan di server Manax. Buat satu, lalu mulai migrasi lagi."
+
+msgid "Failed to load libraries: {}"
+msgstr "Gagal memuat pustaka: {}"
+
+msgid "Failed to load persons: {}"
+msgstr "Gagal memuat data orang: {}"
+
+msgid "Failed to load tags: {}"
+msgstr "Gagal memuat tag: {}"
+
+msgid "Failed to load series: {}"
+msgstr "Gagal memuat seri: {}"
+
+msgid "{} of {} chapters could not be migrated"
+msgstr "{} dari {} bab tidak dapat dimigrasikan"
+
+msgid "Failed to load your reading progress of serie '{}': {}"
+msgstr "Gagal memuat progres baca Anda untuk seri '{}': {}"
+
+msgid "The reading progress of {} of {} chapters could not be migrated"
+msgstr "Progres baca {} dari {} bab tidak dapat dimigrasikan"
+
+msgid "Failed"
+msgstr "Gagal"
+
+msgid "Active"
+msgstr "Aktif"
+
+msgid "Available"
+msgstr "Tersedia"
+
+msgid "Categories"
+msgstr "Kategori"
+
+msgid "Category"
+msgstr "Kategori"
+
+msgid "Chapters progress"
+msgstr "Progres bab"
+
+msgid "Content"
+msgstr "Konten"
+
+msgid "Delete this category?"
+msgstr "Hapus kategori ini?"
+
+msgid "Delete this rank?"
+msgstr "Hapus peringkat ini?"
+
+msgid "Disk usage"
+msgstr "Penggunaan disk"
+
+msgid "In progress"
+msgstr "Sedang dibaca"
+
+msgid "Inactive"
+msgstr "Tidak aktif"
+
+msgid "Level (higher for better)"
+msgstr "Tingkat (lebih tinggi lebih baik)"
+
+msgid "Level {}"
+msgstr "Tingkat {}"
+
+msgid "Move them to {}"
+msgstr "Pindahkan ke {}"
+
+msgid "Never read"
+msgstr "Belum pernah dibaca"
+
+msgid "New category"
+msgstr "Kategori baru"
+
+msgid "New rank"
+msgstr "Peringkat baru"
+
+msgid "No ranks yet."
+msgstr "Belum ada peringkat."
+
+msgid "Rank"
+msgstr "Peringkat"
+
+msgid "Rank distribution"
+msgstr "Distribusi peringkat"
+
+msgid "Rate"
+msgstr "Beri peringkat"
+
+msgid "Rate this serie"
+msgstr "Beri peringkat seri ini"
+
+msgid "Rating saved."
+msgstr "Peringkat disimpan."
+
+msgid "Top of the chart"
+msgstr "Puncak grafik"
+
+msgid "Reads"
+msgstr "Pembacaan"
+
+msgid "Day"
+msgstr "Hari"
+
+msgid "Week"
+msgstr "Minggu"
+
+msgid "Month"
+msgstr "Bulan"
+
+msgid "Year"
+msgstr "Tahun"
+
+msgid "Remaining"
+msgstr "Tersisa"
+
+msgid "Remove their ranking"
+msgstr "Hapus peringkatnya"
+
+msgid "Rename"
+msgstr "Ganti nama"
+
+msgid "Series per library"
+msgstr "Seri per pustaka"
+
+msgid "Series progress"
+msgstr "Progres seri"
+
+msgid "Used"
+msgstr "Terpakai"
+
+msgid "User activity"
+msgstr "Aktivitas pengguna"
+
+msgid "What becomes of the series ranked this way, by any user?"
+msgstr "Apa yang terjadi pada seri yang diberi peringkat ini oleh pengguna mana pun?"
+
+msgid "You have no categories yet."
+msgstr "Anda belum memiliki kategori."
+
+msgid "Move left"
+msgstr "Geser ke kiri"
+
+msgid "Move right"
+msgstr "Geser ke kanan"
+
+msgid "Confirm the password"
+msgstr "Konfirmasi kata sandi"
+
+msgid "Claim the server"
+msgstr "Klaim server"
+
+msgid "Create your first save point"
+msgstr "Buat lokasi penyimpanan pertama Anda"
+
+msgid "A save point is a folder on the server where series are stored. No series can be added without one."
+msgstr "Lokasi penyimpanan adalah folder di server tempat seri disimpan. Seri tidak dapat ditambahkan tanpanya."
+
+msgid "Folder path on the server"
+msgstr "Jalur folder di server"
+
+msgid "Create save point"
+msgstr "Buat lokasi penyimpanan"
+
+msgid "Skip for now"
+msgstr "Lewati dulu"
+
+msgid "Choose the optional features"
+msgstr "Pilih fitur opsional"
+
+msgid "They can be changed later in the server settings."
+msgstr "Fitur dapat diubah nanti di pengaturan server."
+
+msgid "Connecting…"
+msgstr "Menghubungkan…"
+
+msgid "Continue"
+msgstr "Lanjutkan"
+
+msgid "Change server"
+msgstr "Ganti server"
+
+msgid "This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Server ini belum memiliki pemilik. Buat akun Anda untuk mengklaimnya. Kata sandi: minimal 14 karakter, dengan huruf besar, huruf kecil, dan angka atau simbol."
+
+msgid "Parent folder"
+msgstr "Folder induk"
+
+msgid "Pick an existing folder of the server, as the server sees it (inside the container with Docker)."
+msgstr "Pilih folder yang sudah ada di server, sebagaimana server melihatnya (di dalam kontainer jika memakai Docker)."
+
+msgid "Manage"
+msgstr "Kelola"
+
+msgid "Admin"
+msgstr "Admin"
+
+msgid "Owner"
+msgstr "Pemilik"
+
+msgid "Newly added"
+msgstr "Baru ditambahkan"
+
+msgid "No. {}"
+msgstr "No. {}"
+
+msgid "New chapters"
+msgstr "Bab baru"
+
+msgid "Ch. {} · p. {}"
+msgstr "Bab {} · hlm. {}"
+
+msgid "Ch. {}"
+msgstr "Bab {}"
+
+msgid "All"
+msgstr "Semua"
+
+msgid "Continue · Ch. {}"
+msgstr "Lanjutkan · Bab {}"
+
+msgid "Start · Ch. {}"
+msgstr "Mulai · Bab {}"
+
+msgid "{} p."
+msgstr "{} hlm."
+
+msgid "{n} volume"
+msgid_plural "{n} volumes"
+msgstr[0] "{n} volume"
+
+msgid "Clear"
+msgstr "Kosongkan"
+
+msgid "Show the password"
+msgstr "Tampilkan kata sandi"
+
+msgid "Cut"
+msgstr "Potong"
+
+msgid "Copy"
+msgstr "Salin"
+
+msgid "Paste"
+msgstr "Tempel"
+
+msgid "Select All"
+msgstr "Pilih Semua"
+
+msgid "Appearance"
+msgstr "Tampilan"
+
+msgid "Account"
+msgstr "Akun"
+
+msgid "Accent color"
+msgstr "Warna aksen"
+
+msgid "Hex code"
+msgstr "Kode hex"
+
+msgid "Series previews"
+msgstr "Pratinjau seri"
+
+msgid "Width"
+msgstr "Lebar"
+
+msgid "Grids adjust it by up to 10% to fill their width."
+msgstr "Kisi menyesuaikannya hingga 10% untuk mengisi lebarnya."
+
+msgid "Lines of the title"
+msgstr "Jumlah baris judul"
+
+msgid "Same search, filters and order for all libraries"
+msgstr "Pencarian, filter, dan urutan sama untuk semua pustaka"
+
+msgid "Show the chapter count"
+msgstr "Tampilkan jumlah bab"
+
+msgid "Write the title over the cover"
+msgstr "Tulis judul di atas sampul"
+
+msgid "A series with a rather long title"
+msgstr "Seri dengan judul yang cukup panjang"
+
+msgid "Collapse {}"
+msgstr "Ciutkan {}"
+
+msgid "Expand {}"
+msgstr "Bentangkan {}"
+
+msgid "A category"
+msgstr "Sebuah kategori"
+
+msgid "A library"
+msgstr "Sebuah pustaka"
+
+msgid "A plugin is a file describing where a source's metadata is read, not code: it only reaches the hosts it lists, over HTTPS."
+msgstr "Plugin adalah berkas yang menjelaskan dari mana metadata sumber dibaca, bukan kode: plugin hanya menjangkau host yang dicantumkannya, melalui HTTPS."
+
+msgid "Add the plugin {}?"
+msgstr "Tambahkan plugin {}?"
+
+msgid "Always ask"
+msgstr "Selalu tanya"
+
+msgid "Another source plugin has this key"
+msgstr "Plugin sumber lain memakai kunci ini"
+
+msgid "Ask when unsure"
+msgstr "Tanya jika ragu"
+
+msgid "Automatic only"
+msgstr "Otomatis saja"
+
+msgid "Confirm deletion"
+msgstr "Konfirmasi penghapusan"
+
+msgid "Create missing tags, persons and roles"
+msgstr "Buat tag, orang, dan peran yang belum ada"
+
+msgid "Description and poster of the persons"
+msgstr "Deskripsi dan poster orang"
+
+msgid "Fields"
+msgstr "Bidang"
+
+msgid "Fill empty fields"
+msgstr "Isi bidang kosong"
+
+msgid "Filter series"
+msgstr "Filter seri"
+
+msgid "Import"
+msgstr "Impor"
+
+msgid "Import a plugin…"
+msgstr "Impor plugin…"
+
+msgid "Import failed."
+msgstr "Impor gagal."
+
+msgid "Import finished."
+msgstr "Impor selesai."
+
+msgid "Importing"
+msgstr "Mengimpor"
+
+msgid "Invalid source entry"
+msgstr "Entri sumber tidak valid"
+
+msgid "Invalid source plugin"
+msgstr "Plugin sumber tidak valid"
+
+msgid "It will reach {}"
+msgstr "Plugin akan menjangkau {}"
+
+msgid "Matching"
+msgstr "Pencocokan"
+
+msgid "Merge lists"
+msgstr "Gabungkan daftar"
+
+msgid "No series to import."
+msgstr "Tidak ada seri untuk diimpor."
+
+msgid "No source plugins yet."
+msgstr "Belum ada plugin sumber."
+
+msgid "No sure match found"
+msgstr "Tidak ditemukan kecocokan yang pasti"
+
+msgid "Nothing found: search another title, or skip this serie."
+msgstr "Tidak ada hasil: cari judul lain, atau lewati seri ini."
+
+msgid "Persons"
+msgstr "Orang"
+
+msgid "Picked by hand"
+msgstr "Dipilih manual"
+
+msgid "Reaches {}"
+msgstr "Menjangkau {}"
+
+msgid "Replace the plugin {}?"
+msgstr "Ganti plugin {}?"
+
+msgid "Reuse the matches of earlier imports"
+msgstr "Pakai ulang kecocokan dari impor sebelumnya"
+
+msgid "Search"
+msgstr "Cari"
+
+msgid "Select at least one field."
+msgstr "Pilih setidaknya satu bidang."
+
+msgid "Select shown"
+msgstr "Pilih yang ditampilkan"
+
+msgid "Source"
+msgstr "Sumber"
+
+msgid "Source plugin added."
+msgstr "Plugin sumber ditambahkan."
+
+msgid "Source plugin deleted."
+msgstr "Plugin sumber dihapus."
+
+msgid "Source plugin does not exist"
+msgstr "Plugin sumber tidak ada"
+
+msgid "Source plugin replaced."
+msgstr "Plugin sumber diganti."
+
+msgid "Source plugins"
+msgstr "Plugin sumber"
+
+msgid "Web UI"
+msgstr "Antarmuka web"
+
+msgid "Sources"
+msgstr "Sumber"
+
+msgid "The import keeps running when you leave this page."
+msgstr "Impor tetap berjalan saat Anda meninggalkan halaman ini."
+
+msgid "The source cannot be reached"
+msgstr "Sumber tidak dapat dijangkau"
+
+msgid "The source gave an address outside the hosts of its plugin"
+msgstr "Sumber memberikan alamat di luar host plugin-nya"
+
+msgid "The source refused the request"
+msgstr "Sumber menolak permintaan"
+
+msgid "The source's answer cannot be read"
+msgstr "Jawaban sumber tidak dapat dibaca"
+
+msgid "The source's answer is too large"
+msgstr "Jawaban sumber terlalu besar"
+
+msgid "This file is not a valid source plugin"
+msgstr "Berkas ini bukan plugin sumber yang valid"
+
+msgid "Unselect shown"
+msgstr "Batalkan pilihan yang ditampilkan"
+
+msgid "Use"
+msgstr "Gunakan"
+
+msgid "Values already set"
+msgstr "Nilai yang sudah terisi"
+
+msgid "Which entry is {}?"
+msgstr "Entri mana yang merupakan {}?"
+
+msgid "{} (version {})"
+msgstr "{} (versi {})"
+
+msgid "{} more: filter to see them"
+msgstr "{} lagi: filter untuk melihatnya"
+
+msgid "{} selected"
+msgstr "{} dipilih"
+
+msgid "{} updated, {} unchanged, {} without a sure match, {} skipped, {} failed"
+msgstr "{} diperbarui, {} tidak berubah, {} tanpa kecocokan pasti, {} dilewati, {} gagal"
+
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "User categories"
+msgstr "Kategori pengguna"
+
+msgid "Credit authors, artists and other persons on the series"
+msgstr "Cantumkan penulis, seniman, dan orang lain pada seri"
+
+msgid "Group the chapters of series into volumes"
+msgstr "Kelompokkan bab seri ke dalam volume"
+
+msgid "Let each user sort series into their own categories"
+msgstr "Izinkan setiap pengguna mengelompokkan seri ke kategorinya sendiri"
+
+msgid "Show a wide banner image on top of series"
+msgstr "Tampilkan gambar banner lebar di atas seri"
+
+msgid "Import series metadata from external sources"
+msgstr "Impor metadata seri dari sumber eksternal"
+
+msgid "A web page served by the server at /web, for reading in a browser."
+msgstr "Halaman web yang disajikan server di /web, untuk membaca di peramban."
+
+msgid "The persons feature is off: the authors of the series are not migrated."
+msgstr "Fitur orang nonaktif: penulis seri tidak dimigrasikan."
+
+msgid "All read"
+msgstr "Semua dibaca"
+
+msgid "Clear all"
+msgstr "Kosongkan semua"
+
+msgid "More actions"
+msgstr "Tindakan lainnya"
+
+msgid "Remove {}"
+msgstr "Buang {}"
+
+msgid "p. {} of {}"
+msgstr "hlm. {} dari {}"
+
+msgid "{} of {} read"
+msgstr "{} dari {} dibaca"
+
+msgid "{} of {} series"
+msgstr "{} dari {} seri"
+
+msgid "Overview"
+msgstr "Ikhtisar"
+
+msgid "Tier list"
+msgstr "Daftar tingkatan"
+
+msgid "Unranked"
+msgstr "Tanpa peringkat"
+
+msgid "Drag a poster to another rank to change it."
+msgstr "Seret poster ke peringkat lain untuk mengubahnya."
+
+msgid "History"
+msgstr "Riwayat"
+
+msgid "Clear history"
+msgstr "Hapus riwayat"
+
+msgid "Show older"
+msgstr "Tampilkan yang lebih lama"
+
+msgid "Clear the history?"
+msgstr "Hapus riwayat?"
+
+msgid "Every serie leaves your history. Your reads and reading time are kept."
+msgstr "Semua seri keluar dari riwayat Anda. Status baca dan waktu baca Anda tetap disimpan."
+
+msgid "Nothing read yet."
+msgstr "Belum ada yang dibaca."
+
+msgid "Reading mode"
+msgstr "Mode baca"
+
+msgid "This series"
+msgstr "Seri ini"
+
+msgid "Default for all series"
+msgstr "Bawaan untuk semua seri"
+
+msgid "Double page, this series (S shifts the pairs)"
+msgstr "Halaman ganda, seri ini (S menggeser pasangan)"
+
+msgid "Double page for all series"
+msgstr "Halaman ganda untuk semua seri"
+
+msgid "Off"
+msgstr "Mati"
+
+msgid "On"
+msgstr "Nyala"
+
+msgid "Default"
+msgstr "Bawaan"
+
+msgid "Auto"
+msgstr "Otomatis"
+
+msgid "Paged, left to right"
+msgstr "Per halaman, kiri ke kanan"
+
+msgid "Paged, right to left"
+msgstr "Per halaman, kanan ke kiri"
+
+msgid "Paged, vertical"
+msgstr "Per halaman, vertikal"
+
+msgid "Long strip"
+msgstr "Strip panjang"
+
+msgid "Long strip with gaps"
+msgstr "Strip panjang berjarak"
+
+msgid "Page fit, this series"
+msgstr "Penyesuaian halaman, seri ini"
+
+msgid "Page fit for all series"
+msgstr "Penyesuaian halaman untuk semua seri"
+
+msgid "Fit screen"
+msgstr "Paskan layar"
+
+msgid "Fit width"
+msgstr "Paskan lebar"
+
+msgid "Fit height"
+msgstr "Paskan tinggi"
+
+msgid "Backup"
+msgstr "Cadangan"
+
+msgid "Backup server"
+msgstr "Server cadangan"
+
+msgid "Address"
+msgstr "Alamat"
+
+msgid "Key"
+msgstr "Kunci"
+
+msgid "Unchanged"
+msgstr "Tidak diubah"
+
+msgid "Certificate fingerprint"
+msgstr "Sidik jari sertifikat"
+
+msgid "Days to keep deleted files"
+msgstr "Lama penyimpanan berkas terhapus (hari)"
+
+msgid "Server reachable"
+msgstr "Server terjangkau"
+
+msgid "Yes"
+msgstr "Ya"
+
+msgid "No"
+msgstr "Tidak"
+
+msgid "Last complete copy"
+msgstr "Salinan lengkap terakhir"
+
+msgid "Never"
+msgstr "Belum pernah"
+
+msgid "Pending changes"
+msgstr "Perubahan tertunda"
+
+msgid "Last error"
+msgstr "Kesalahan terakhir"
+
+msgid "None"
+msgstr "Tidak ada"
+
+msgid "The backup server cannot be reached"
+msgstr "Server cadangan tidak dapat dijangkau"
+
+msgid "The backup server refuses the key"
+msgstr "Server cadangan menolak kunci"
+
+msgid "The certificate does not match the fingerprint"
+msgstr "Sertifikat tidak cocok dengan sidik jari"
+
+msgid "The backup server has another version"
+msgstr "Versi server cadangan berbeda"
+
+msgid "The backup server has no space left"
+msgstr "Server cadangan kehabisan ruang"
+
+msgid "A save point is missing: its files are skipped"
+msgstr "Sebuah lokasi penyimpanan hilang: berkasnya dilewati"
+
+msgid "Other error: see the server's log"
+msgstr "Kesalahan lain: lihat log server"
+
+msgid "The backup server has been unreachable for over 24 hours."
+msgstr "Server cadangan tidak dapat dijangkau selama lebih dari 24 jam."
+
+msgid "The backup skips a save point that is missing: check its disk."
+msgstr "Pencadangan melewati lokasi penyimpanan yang hilang: periksa disknya."
+
+msgid "State of the copy"
+msgstr "Keadaan salinan"
+
+msgid "Limits"
+msgstr "Batas"
+
+msgid "Sessions and passwords"
+msgstr "Sesi dan kata sandi"
+
+msgid "Session lifetime (days)"
+msgstr "Masa berlaku sesi (hari)"
+
+msgid "Unused session ends after (days)"
+msgstr "Sesi tak terpakai berakhir setelah (hari)"
+
+msgid "Minimum password length"
+msgstr "Panjang kata sandi minimum"
+
+msgid "Days of sign-in history kept"
+msgstr "Lama penyimpanan riwayat masuk (hari)"
+
+msgid "Uploads"
+msgstr "Unggahan"
+
+msgid "Maximum chapter size (MB)"
+msgstr "Ukuran bab maksimum (MB)"
+
+msgid "Maximum pages"
+msgstr "Jumlah halaman maksimum"
+
+msgid "Maximum poster or banner size (MB)"
+msgstr "Ukuran poster atau banner maksimum (MB)"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "Pages per minute for one address"
+msgstr "Halaman per menit untuk satu alamat"
+
+msgid "Days of logs kept, from the next start"
+msgstr "Lama penyimpanan log (hari), mulai dari pengaktifan berikutnya"
+
+msgid "Space left free when moving series (MB)"
+msgstr "Ruang yang disisakan saat memindahkan seri (MB)"
+
+msgid "About"
+msgstr "Tentang"
+
+msgid "Version {}"
+msgstr "Versi {}"
+
+msgid "A client for your Manax manga library."
+msgstr "Klien untuk pustaka manga Manax Anda."
+
+msgid "Built with Slint"
+msgstr "Dibuat dengan Slint"
+
+msgid "Open-source licenses"
+msgstr "Lisensi sumber terbuka"
+
+msgid "Manax is built on these open-source projects. Open a license to see the projects under it."
+msgstr "Manax dibangun di atas proyek sumber terbuka berikut. Buka sebuah lisensi untuk melihat proyek di bawahnya."
+
+msgid "{n} project"
+msgid_plural "{n} projects"
+msgstr[0] "{n} proyek"
+
+msgid "Free software under the MIT or Apache 2.0 license, at your choice."
+msgstr "Perangkat lunak bebas di bawah lisensi MIT atau Apache 2.0, sesuai pilihan Anda."
+
+msgid "New serie"
+msgstr "Seri baru"
+
+msgid "Create the serie “{}”"
+msgstr "Buat seri “{}”"
+
+msgid "Create and link"
+msgstr "Buat dan tautkan"
+
+msgid "Create"
+msgstr "Buat"
+
+msgid "Reading the Komga database"
+msgstr "Membaca basis data Komga"
+
+msgid "This file could not be read as a Komga database."
+msgstr "Berkas ini tidak dapat dibaca sebagai basis data Komga."
+
+msgid "This database holds none of the selected users: it is not the one of this Komga server."
+msgstr "Basis data ini tidak memuat satu pun pengguna terpilih: ini bukan milik server Komga ini."
+
+msgid "This Manax server is too old to take the reading progress of other users. Update it, then start the migration again."
+msgstr "Server Manax ini terlalu lama untuk menerima progres baca pengguna lain. Perbarui, lalu mulai migrasi lagi."
+
+msgid "Komga database (optional)"
+msgstr "Basis data Komga (opsional)"
+
+msgid "Komga only gives the reading progress of the account you connect with. To also migrate that of every selected user, choose Komga's database.sqlite file on this computer."
+msgstr "Komga hanya memberikan progres baca akun yang Anda pakai untuk terhubung. Untuk memigrasikan juga progres setiap pengguna terpilih, pilih berkas database.sqlite milik Komga di komputer ini."
+
+msgid "Choose…"
+msgstr "Pilih…"
+
+msgid "With the Komga database, select at least one library and one user."
+msgstr "Dengan basis data Komga, pilih setidaknya satu pustaka dan satu pengguna."

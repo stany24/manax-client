@@ -160,11 +160,17 @@ export global Texts {
 
 // The bundled languages: English is the one written in the `.slint` files, the others are in `translations/`.
 export global Languages {
-    out property <[string]> codes: ["en", "fr"];
-    out property <[string]> names: ["English", "Français"];
+    out property <[string]> codes: ["en", "de", "es", "fr", "id", "it", "pt"];
+    out property <[string]> names: ["English", "Deutsch", "Español", "Français", "Bahasa Indonesia", "Italiano", "Português"];
     // Translated like any text, so it follows the language Slint selected (the OS one at start, if bundled).
     out property <string> current: @tr("language code" => "en");
-    out property <int> current-index: self.current == "fr" ? 1 : 0;
+    out property <int> current-index: self.current == "de" ? 1
+        : self.current == "es" ? 2
+        : self.current == "fr" ? 3
+        : self.current == "id" ? 4
+        : self.current == "it" ? 5
+        : self.current == "pt" ? 6
+        : 0;
     /// The user picked a language, one of `codes`: selects and saves it.
     callback chosen(string);
 }

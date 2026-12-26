@@ -1,0 +1,2546 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: es\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgid "No series yet."
+msgstr "Todavía no hay series."
+
+msgid "No chapters yet."
+msgstr "Todavía no hay capítulos."
+
+msgid "Your session expired: sign in again."
+msgstr "Su sesión ha caducado: inicie sesión de nuevo."
+
+msgid "Invalid server address."
+msgstr "Dirección del servidor no válida."
+
+msgid "The server cannot be reached."
+msgstr "No se puede conectar con el servidor."
+
+msgid "The server did not answer in time."
+msgstr "El servidor no respondió a tiempo."
+
+msgid "You are not signed in."
+msgstr "No ha iniciado sesión."
+
+msgid "Chapter does not exist"
+msgstr "El capítulo no existe"
+
+msgid "Chapter file does not exist"
+msgstr "El archivo del capítulo no existe"
+
+msgid "Page does not exist"
+msgstr "La página no existe"
+
+msgid "Chapter already exists"
+msgstr "El capítulo ya existe"
+
+msgid "Invalid chapter data"
+msgstr "Datos del capítulo no válidos"
+
+msgid "A replacement of this chapter is already being processed, try again once it is done"
+msgstr "Ya se está procesando un reemplazo de este capítulo, inténtelo de nuevo cuando haya terminado"
+
+msgid "This chapter is already being processed or the server is stopping, try again later"
+msgstr "Este capítulo ya se está procesando o el servidor se está deteniendo, inténtelo más tarde"
+
+msgid "Too many chapters requested at once"
+msgstr "Demasiados capítulos solicitados a la vez"
+
+msgid "Serie does not exist"
+msgstr "La serie no existe"
+
+msgid "Too many series requested at once"
+msgstr "Demasiadas series solicitadas a la vez"
+
+msgid "Serie has no poster"
+msgstr "La serie no tiene póster"
+
+msgid "Serie has no banner"
+msgstr "La serie no tiene banner"
+
+msgid "Invalid serie data"
+msgstr "Datos de la serie no válidos"
+
+msgid "Poster already exists"
+msgstr "El póster ya existe"
+
+msgid "Invalid poster data"
+msgstr "Datos del póster no válidos"
+
+msgid "Banner already exists"
+msgstr "El banner ya existe"
+
+msgid "Invalid banner data"
+msgstr "Datos del banner no válidos"
+
+msgid "User does not exist"
+msgstr "El usuario no existe"
+
+msgid "Invalid password: too short, or without an uppercase letter, a lowercase letter and a digit or a symbol"
+msgstr "Contraseña no válida: demasiado corta, o sin una mayúscula, una minúscula y un dígito o símbolo"
+
+msgid "Cannot delete yourself"
+msgstr "No puede eliminarse a sí mismo"
+
+msgid "User already exists"
+msgstr "El usuario ya existe"
+
+msgid "Bad credentials"
+msgstr "Credenciales incorrectas"
+
+msgid "Too many login attempts"
+msgstr "Demasiados intentos de inicio de sesión"
+
+msgid "Cannot set a role higher than your own"
+msgstr "No puede asignar un rol superior al suyo"
+
+msgid "Unknown permission"
+msgstr "Permiso desconocido"
+
+msgid "Library does not exist"
+msgstr "La biblioteca no existe"
+
+msgid "Invalid library data"
+msgstr "Datos de la biblioteca no válidos"
+
+msgid "Library already exists"
+msgstr "La biblioteca ya existe"
+
+msgid "Tag does not exist"
+msgstr "La etiqueta no existe"
+
+msgid "Invalid tag data"
+msgstr "Datos de la etiqueta no válidos"
+
+msgid "Tag already exists"
+msgstr "La etiqueta ya existe"
+
+msgid "Person does not exist"
+msgstr "La persona no existe"
+
+msgid "Invalid person data"
+msgstr "Datos de la persona no válidos"
+
+msgid "Person already exists"
+msgstr "La persona ya existe"
+
+msgid "Person has no poster"
+msgstr "La persona no tiene póster"
+
+msgid "Invalid person poster data"
+msgstr "Datos del póster de la persona no válidos"
+
+msgid "Role does not exist"
+msgstr "El rol no existe"
+
+msgid "Invalid role data"
+msgstr "Datos del rol no válidos"
+
+msgid "Role already exists"
+msgstr "El rol ya existe"
+
+msgid "Rank does not exist"
+msgstr "El rango no existe"
+
+msgid "Invalid rank data"
+msgstr "Datos del rango no válidos"
+
+msgid "There is no rank to move the series to"
+msgstr "No hay ningún rango al que mover las series"
+
+msgid "Another rank already has this name or value"
+msgstr "Otro rango ya tiene este nombre o valor"
+
+msgid "Issue does not exist"
+msgstr "La incidencia no existe"
+
+msgid "Issue already exists"
+msgstr "La incidencia ya existe"
+
+msgid "Save point already exists"
+msgstr "La ubicación de almacenamiento ya existe"
+
+msgid "No save point available"
+msgstr "No hay ubicaciones de almacenamiento disponibles"
+
+msgid "Save point path does not exist"
+msgstr "La ruta de la ubicación de almacenamiento no existe"
+
+msgid "Save point does not exist"
+msgstr "La ubicación de almacenamiento no existe"
+
+msgid "Not enough free space in the other save points for its series"
+msgstr "No hay suficiente espacio libre en las demás ubicaciones para sus series"
+
+msgid "A save point is already being deleted"
+msgstr "Ya se está eliminando una ubicación de almacenamiento"
+
+msgid "A save point cannot be inside another one or contain one"
+msgstr "Una ubicación de almacenamiento no puede estar dentro de otra ni contenerla"
+
+msgid "Feature disabled"
+msgstr "Función desactivada"
+
+msgid "Unknown feature"
+msgstr "Función desconocida"
+
+msgid "Invalid settings"
+msgstr "Ajustes no válidos"
+
+msgid "Invalid token"
+msgstr "Token no válido"
+
+msgid "Authentication required"
+msgstr "Se requiere autenticación"
+
+msgid "You do not have permission for this action"
+msgstr "No tiene permiso para esta acción"
+
+msgid "Server already claimed"
+msgstr "El servidor ya tiene propietario"
+
+msgid "This action is not implemented yet"
+msgstr "Esta acción todavía no está implementada"
+
+msgid "Invalid age rating data"
+msgstr "Datos de la clasificación por edad no válidos"
+
+msgid "Age rating does not exist"
+msgstr "La clasificación por edad no existe"
+
+msgid "Age rating is still used by a user, serie, tag or library"
+msgstr "La clasificación por edad todavía la usa un usuario, serie, etiqueta o biblioteca"
+
+msgid "The server is busy, try again later"
+msgstr "El servidor está ocupado, inténtelo más tarde"
+
+msgid "Volume does not exist"
+msgstr "El volumen no existe"
+
+msgid "Volumes cannot overlap"
+msgstr "Los volúmenes no pueden solaparse"
+
+msgid "Invalid volume data"
+msgstr "Datos del volumen no válidos"
+
+msgid "Invalid serie link"
+msgstr "Enlace de serie no válido"
+
+msgid "Serie link does not exist"
+msgstr "El enlace de serie no existe"
+
+msgid "Folder already linked to a serie you cannot see"
+msgstr "Carpeta ya enlazada a una serie que usted no puede ver"
+
+msgid "The server could not read the request"
+msgstr "El servidor no pudo leer la solicitud"
+
+msgid "The server does not know this request, it may be of another version"
+msgstr "El servidor no reconoce esta solicitud, puede que sea de otra versión"
+
+msgid "The server does not allow this request, it may be of another version"
+msgstr "El servidor no permite esta solicitud, puede que sea de otra versión"
+
+msgid "The server does not accept the format of the request"
+msgstr "El servidor no acepta el formato de la solicitud"
+
+msgid "The request is too large for the server"
+msgstr "La solicitud es demasiado grande para el servidor"
+
+msgid "Too many requests, try again later"
+msgstr "Demasiadas solicitudes, inténtelo más tarde"
+
+msgid "The server failed, contact its administrator"
+msgstr "El servidor falló, contacte con su administrador"
+
+msgid "The request does not come from the web app"
+msgstr "La solicitud no procede de la aplicación web"
+
+msgid "The category does not exist"
+msgstr "La categoría no existe"
+
+msgid "The category is invalid"
+msgstr "La categoría no es válida"
+
+msgid "You already have a category with this name"
+msgstr "Ya tiene una categoría con este nombre"
+
+msgid "Unexpected error: {}"
+msgstr "Error inesperado: {}"
+
+msgid "Server address"
+msgstr "Dirección del servidor"
+
+msgid "Username"
+msgstr "Nombre de usuario"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Remember me"
+msgstr "Recordarme"
+
+msgid "Signing in…"
+msgstr "Iniciando sesión…"
+
+msgid "Sign in"
+msgstr "Iniciar sesión"
+
+msgid "Back"
+msgstr "Volver"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Sign out"
+msgstr "Cerrar sesión"
+
+msgid "Sign out everywhere"
+msgstr "Cerrar todas las sesiones"
+
+msgid "Light theme"
+msgstr "Tema claro"
+
+msgid "Dark theme"
+msgstr "Tema oscuro"
+
+msgid "Home"
+msgstr "Inicio"
+
+msgid "All series"
+msgstr "Todas las series"
+
+msgid "Issues"
+msgstr "Incidencias"
+
+msgid "Users"
+msgstr "Usuarios"
+
+msgid "Ranks"
+msgstr "Rangos"
+
+msgid "Tags"
+msgstr "Etiquetas"
+
+msgid "Upload pipeline"
+msgstr "Cadena de subida"
+
+msgid "People"
+msgstr "Personas"
+
+msgid "Server settings"
+msgstr "Ajustes del servidor"
+
+msgid "My stats"
+msgstr "Mis estadísticas"
+
+msgid "Server stats"
+msgstr "Estadísticas del servidor"
+
+msgid "Chapter {}"
+msgstr "Capítulo {}"
+
+msgid "{} — Chapter {}"
+msgstr "{} — Capítulo {}"
+
+msgid "{} — Chapter {}: {}"
+msgstr "{} — Capítulo {}: {}"
+
+msgid "{n} chapter"
+msgid_plural "{n} chapters"
+msgstr[0] "{n} capítulo"
+msgstr[1] "{n} capítulos"
+
+msgctxt "language code"
+msgid "en"
+msgstr "es"
+
+msgid "Search a title"
+msgstr "Buscar un título"
+
+msgid "Sort by"
+msgstr "Ordenar por"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Random"
+msgstr "Aleatorio"
+
+msgid "Last updated"
+msgstr "Última actualización"
+
+msgid "Date added"
+msgstr "Fecha de adición"
+
+msgid "Chapter count"
+msgstr "Número de capítulos"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Ongoing"
+msgstr "En curso"
+
+msgid "Completed"
+msgstr "Finalizada"
+
+msgid "Hiatus"
+msgstr "En pausa"
+
+msgid "Cancelled"
+msgstr "Cancelada"
+
+msgid "Match any"
+msgstr "Cualquiera"
+
+msgid "Match all"
+msgstr "Todas"
+
+msgid "No tag available"
+msgstr "No hay etiquetas disponibles"
+
+msgid "Search a person"
+msgstr "Buscar una persona"
+
+msgid "No person available"
+msgstr "No hay personas disponibles"
+
+msgid "Chapters"
+msgstr "Capítulos"
+
+msgid "Related series"
+msgstr "Series relacionadas"
+
+msgid "Similar series"
+msgstr "Series similares"
+
+msgid "Prequel"
+msgstr "Precuela"
+
+msgid "Sequel"
+msgstr "Secuela"
+
+msgid "Side story"
+msgstr "Historia paralela"
+
+msgid "Main story"
+msgstr "Historia principal"
+
+msgid "Spin-off"
+msgstr "Spin-off"
+
+msgid "Chapters {}–{}"
+msgstr "Capítulos {}–{}"
+
+msgid "No volume"
+msgstr "Sin volumen"
+
+msgid "Mark as read"
+msgstr "Marcar como leído"
+
+msgid "Mark as unread"
+msgstr "Marcar como no leído"
+
+msgid "Mark previous chapters as read"
+msgstr "Marcar los capítulos anteriores como leídos"
+
+msgid "Read"
+msgstr "Leído"
+
+msgid "Continue reading"
+msgstr "Seguir leyendo"
+
+msgid "No tags yet."
+msgstr "Todavía no hay etiquetas."
+
+msgid "No people yet."
+msgstr "Todavía no hay personas."
+
+msgid "Tag"
+msgstr "Etiqueta"
+
+msgid "Person"
+msgstr "Persona"
+
+msgid "Person role"
+msgstr "Rol de persona"
+
+msgid "Delete this tag?"
+msgstr "¿Eliminar esta etiqueta?"
+
+msgid "Delete this person?"
+msgstr "¿Eliminar esta persona?"
+
+msgid "Delete this person role?"
+msgstr "¿Eliminar este rol de persona?"
+
+msgid "Color"
+msgstr "Color"
+
+msgid "Age rating"
+msgstr "Clasificación por edad"
+
+msgid "First name"
+msgstr "Nombre"
+
+msgid "Last name"
+msgstr "Apellido"
+
+msgid "Pseudonym"
+msgstr "Seudónimo"
+
+msgid "Description"
+msgstr "Descripción"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "New tag"
+msgstr "Nueva etiqueta"
+
+msgid "Tags ({})"
+msgstr "Etiquetas ({})"
+
+msgid "Search a tag"
+msgstr "Buscar una etiqueta"
+
+msgid "{n} series"
+msgid_plural "{n} series"
+msgstr[0] "{n} serie"
+msgstr[1] "{n} series"
+
+msgid "No tag matches the search."
+msgstr "Ninguna etiqueta coincide con la búsqueda."
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "People ({})"
+msgstr "Personas ({})"
+
+msgid "New person"
+msgstr "Nueva persona"
+
+msgid "Person roles ({})"
+msgstr "Roles de persona ({})"
+
+msgid "New role"
+msgstr "Nuevo rol"
+
+msgid "No description."
+msgstr "Sin descripción."
+
+msgid "All roles"
+msgstr "Todos los roles"
+
+msgid "No related series."
+msgstr "No hay series relacionadas."
+
+msgctxt "age rating"
+msgid "None"
+msgstr "Ninguna"
+
+msgctxt "default first name"
+msgid "New"
+msgstr "Nueva"
+
+msgctxt "default last name"
+msgid "Person"
+msgstr "Persona"
+
+msgctxt "permission"
+msgid "Read permissions"
+msgstr "Ver permisos"
+
+msgctxt "permission"
+msgid "Write permissions"
+msgstr "Modificar permisos"
+
+msgctxt "permission"
+msgid "Read series"
+msgstr "Ver series"
+
+msgctxt "permission"
+msgid "Write series"
+msgstr "Modificar series"
+
+msgctxt "permission"
+msgid "Delete series"
+msgstr "Eliminar series"
+
+msgctxt "permission"
+msgid "Read chapters"
+msgstr "Ver capítulos"
+
+msgctxt "permission"
+msgid "Upload chapters"
+msgstr "Subir capítulos"
+
+msgctxt "permission"
+msgid "Delete chapters"
+msgstr "Eliminar capítulos"
+
+msgctxt "permission"
+msgid "Read users"
+msgstr "Ver usuarios"
+
+msgctxt "permission"
+msgid "Write users"
+msgstr "Modificar usuarios"
+
+msgctxt "permission"
+msgid "Delete users"
+msgstr "Eliminar usuarios"
+
+msgctxt "permission"
+msgid "Reset passwords"
+msgstr "Restablecer contraseñas"
+
+msgctxt "permission"
+msgid "Read all issues"
+msgstr "Ver todas las incidencias"
+
+msgctxt "permission"
+msgid "Write issues"
+msgstr "Modificar incidencias"
+
+msgctxt "permission"
+msgid "Delete issues"
+msgstr "Eliminar incidencias"
+
+msgctxt "permission"
+msgid "Read ranks"
+msgstr "Ver rangos"
+
+msgctxt "permission"
+msgid "Write ranks"
+msgstr "Modificar rangos"
+
+msgctxt "permission"
+msgid "Delete ranks"
+msgstr "Eliminar rangos"
+
+msgctxt "permission"
+msgid "Set my rank"
+msgstr "Definir mi rango"
+
+msgctxt "permission"
+msgid "Read server settings"
+msgstr "Ver ajustes del servidor"
+
+msgctxt "permission"
+msgid "Write server settings"
+msgstr "Modificar ajustes del servidor"
+
+msgctxt "permission"
+msgid "Read server stats"
+msgstr "Ver estadísticas del servidor"
+
+msgctxt "permission"
+msgid "Read my stats"
+msgstr "Ver mis estadísticas"
+
+msgctxt "permission"
+msgid "Read libraries"
+msgstr "Ver bibliotecas"
+
+msgctxt "permission"
+msgid "Write libraries"
+msgstr "Modificar bibliotecas"
+
+msgctxt "permission"
+msgid "Delete libraries"
+msgstr "Eliminar bibliotecas"
+
+msgctxt "permission"
+msgid "Write chapter reads"
+msgstr "Modificar lecturas de capítulos"
+
+msgctxt "permission"
+msgid "Read chapter reads"
+msgstr "Ver lecturas de capítulos"
+
+msgctxt "permission"
+msgid "Read tags"
+msgstr "Ver etiquetas"
+
+msgctxt "permission"
+msgid "Write tags"
+msgstr "Modificar etiquetas"
+
+msgctxt "permission"
+msgid "Delete tags"
+msgstr "Eliminar etiquetas"
+
+msgctxt "permission"
+msgid "Read features"
+msgstr "Ver funciones"
+
+msgctxt "permission"
+msgid "Read people"
+msgstr "Ver personas"
+
+msgctxt "permission"
+msgid "Write people"
+msgstr "Modificar personas"
+
+msgctxt "permission"
+msgid "Delete people"
+msgstr "Eliminar personas"
+
+msgctxt "permission"
+msgid "Write person roles"
+msgstr "Modificar roles de persona"
+
+msgctxt "permission"
+msgid "Delete person roles"
+msgstr "Eliminar roles de persona"
+
+msgctxt "permission"
+msgid "Read age ratings"
+msgstr "Ver clasificaciones por edad"
+
+msgctxt "permission"
+msgid "Write age ratings"
+msgstr "Modificar clasificaciones por edad"
+
+msgctxt "permission"
+msgid "Delete age ratings"
+msgstr "Eliminar clasificaciones por edad"
+
+msgctxt "permission"
+msgid "Read volumes"
+msgstr "Ver volúmenes"
+
+msgctxt "permission"
+msgid "Write volumes"
+msgstr "Modificar volúmenes"
+
+msgctxt "permission"
+msgid "Delete volumes"
+msgstr "Eliminar volúmenes"
+
+msgctxt "permission"
+msgid "Read my categories"
+msgstr "Ver mis categorías"
+
+msgctxt "permission"
+msgid "Write my categories"
+msgstr "Modificar mis categorías"
+
+msgctxt "role"
+msgid "Owner"
+msgstr "Propietario"
+
+msgctxt "role"
+msgid "Administrator"
+msgstr "Administrador"
+
+msgctxt "role"
+msgid "User"
+msgstr "Usuario"
+
+msgctxt "permission group"
+msgid "Read"
+msgstr "Lectura"
+
+msgctxt "permission group"
+msgid "Write"
+msgstr "Modificación"
+
+msgctxt "permission group"
+msgid "Delete"
+msgstr "Eliminación"
+
+msgctxt "permission group"
+msgid "Others"
+msgstr "Otros"
+
+msgid "New user"
+msgstr "Nuevo usuario"
+
+msgid "User"
+msgstr "Usuario"
+
+msgid "Permissions"
+msgstr "Permisos"
+
+msgid "Delete this user?"
+msgstr "¿Eliminar este usuario?"
+
+msgid "At least {} characters"
+msgstr "Al menos {} caracteres"
+
+msgid "A lowercase letter"
+msgstr "Una letra minúscula"
+
+msgid "An uppercase letter"
+msgstr "Una letra mayúscula"
+
+msgid "A digit or a symbol"
+msgstr "Un dígito o un símbolo"
+
+msgid "Role"
+msgstr "Rol"
+
+msgid "Reset password"
+msgstr "Restablecer contraseña"
+
+msgid "New password"
+msgstr "Nueva contraseña"
+
+msgid "Change password"
+msgstr "Cambiar contraseña"
+
+msgid "Current password"
+msgstr "Contraseña actual"
+
+msgid "Confirm the new password"
+msgstr "Confirme la nueva contraseña"
+
+msgid "The passwords do not match."
+msgstr "Las contraseñas no coinciden."
+
+msgid "Password changed."
+msgstr "Contraseña cambiada."
+
+msgid "No users yet."
+msgstr "Todavía no hay usuarios."
+
+msgid "Edit serie"
+msgstr "Editar serie"
+
+msgid "Relations on the other series"
+msgstr "Relaciones en las otras series"
+
+msgid "Search to add…"
+msgstr "Buscar para añadir…"
+
+msgid "General"
+msgstr "General"
+
+msgid "Alternative titles"
+msgstr "Títulos alternativos"
+
+msgid "Relations"
+msgstr "Relaciones"
+
+msgid "Similar"
+msgstr "Similares"
+
+msgid "Volumes"
+msgstr "Volúmenes"
+
+msgid "Images"
+msgstr "Imágenes"
+
+msgid "Title"
+msgstr "Título"
+
+msgid "Library"
+msgstr "Biblioteca"
+
+msgid "Set by hand"
+msgstr "Definida a mano"
+
+msgid "No person roles."
+msgstr "No hay roles de persona."
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "No alternative titles."
+msgstr "No hay títulos alternativos."
+
+msgid "Add a title"
+msgstr "Añadir un título"
+
+msgid "First"
+msgstr "Primero"
+
+msgid "Last"
+msgstr "Último"
+
+msgid "No volumes."
+msgstr "No hay volúmenes."
+
+msgid "Add a volume"
+msgstr "Añadir un volumen"
+
+msgid "Banner"
+msgstr "Banner"
+
+msgid "Change the banner…"
+msgstr "Cambiar el banner…"
+
+msgid "Poster"
+msgstr "Póster"
+
+msgid "Change the poster…"
+msgstr "Cambiar el póster…"
+
+msgid "“{}” is the main story of “{}”. What is the latter for it?"
+msgstr "«{}» es la historia principal de «{}». ¿Qué es la segunda para la primera?"
+
+msgid "Add age rating"
+msgstr "Añadir clasificación por edad"
+
+msgid "Add library"
+msgstr "Añadir biblioteca"
+
+msgid "Add save point"
+msgstr "Añadir ubicación"
+
+msgid "Age ratings"
+msgstr "Clasificaciones por edad"
+
+msgid "Allow users to report issues with content they encounter"
+msgstr "Permitir que los usuarios notifiquen problemas en el contenido que encuentren"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Archive format"
+msgstr "Formato de archivo comprimido"
+
+msgid "Automatic issues detection"
+msgstr "Detección automática de incidencias"
+
+msgid "Automatically detect and report issues with chapters and series"
+msgstr "Detectar y notificar automáticamente problemas en capítulos y series"
+
+msgid "Banners"
+msgstr "Banners"
+
+msgid "Checking that the other save points have room for its series…"
+msgstr "Comprobando que las demás ubicaciones tengan espacio para sus series…"
+
+msgid "Could not check whether the other save points have room. The server checks it again before moving anything."
+msgstr "No se pudo comprobar si las demás ubicaciones tienen espacio. El servidor lo comprobará de nuevo antes de mover nada."
+
+msgid "Delete this age rating?"
+msgstr "¿Eliminar esta clasificación por edad?"
+
+msgid "Delete this library?"
+msgstr "¿Eliminar esta biblioteca?"
+
+msgid "Delete this save point?"
+msgstr "¿Eliminar esta ubicación de almacenamiento?"
+
+msgid "Enable user ranking system to let the users rank the series they read"
+msgstr "Activar el sistema de clasificación para que los usuarios clasifiquen las series que leen"
+
+msgid "Features"
+msgstr "Funciones"
+
+msgid "Features updated successfully."
+msgstr "Funciones actualizadas correctamente."
+
+msgid "Image format"
+msgstr "Formato de imagen"
+
+msgid "Issue detection"
+msgstr "Detección de incidencias"
+
+msgid "Its series are not deleted: the server moves them to the other save points. If it fails, the save point is not deleted."
+msgstr "Sus series no se eliminan: el servidor las mueve a las demás ubicaciones. Si falla, la ubicación no se elimina."
+
+msgid "Its series are not deleted: they are no longer in any library."
+msgstr "Sus series no se eliminan: dejan de estar en cualquier biblioteca."
+
+msgid "Libraries"
+msgstr "Bibliotecas"
+
+msgid "Link series to each other through relations (sequel, prequel...) and similarities"
+msgstr "Enlazar series entre sí mediante relaciones (secuela, precuela...) y similitudes"
+
+msgid "Maximum description length"
+msgstr "Longitud máxima de la descripción"
+
+msgid "Maximum page width"
+msgstr "Anchura máxima de página"
+
+msgid "Maximum width"
+msgstr "Anchura máxima"
+
+msgid "Minimum description length"
+msgstr "Longitud mínima de la descripción"
+
+msgid "Minimum page width"
+msgstr "Anchura mínima de página"
+
+msgid "Minimum poster width"
+msgstr "Anchura mínima del póster"
+
+msgid "Moving the series of {}: {}/{}"
+msgstr "Moviendo las series de {}: {}/{}"
+
+msgid "New save point"
+msgstr "Nueva ubicación de almacenamiento"
+
+msgid "No age ratings yet."
+msgstr "Todavía no hay clasificaciones por edad."
+
+msgid "No libraries configured"
+msgstr "No hay bibliotecas configuradas"
+
+msgid "No save points configured"
+msgstr "No hay ubicaciones de almacenamiento configuradas"
+
+msgid "Posters"
+msgstr "Pósteres"
+
+msgid "Quality (1-100)"
+msgstr "Calidad (1-100)"
+
+msgid "Ranks system"
+msgstr "Sistema de rangos"
+
+msgid "Restrict series visibility and access based on user and content age ratings"
+msgstr "Restringir la visibilidad y el acceso a las series según la clasificación por edad de usuarios y contenido"
+
+msgid "Save point added"
+msgstr "Ubicación de almacenamiento añadida"
+
+msgid "Save point {} could not be deleted: {}/{} series were moved, the others stayed there"
+msgstr "No se pudo eliminar la ubicación {}: se movieron {}/{} series, las demás se quedaron allí"
+
+msgid "Save point {} deleted"
+msgstr "Ubicación de almacenamiento {} eliminada"
+
+msgid "Save points"
+msgstr "Ubicaciones de almacenamiento"
+
+msgid "Series to move: {} ({} {})"
+msgstr "Series por mover: {} ({} {})"
+
+msgid "Settings updated successfully."
+msgstr "Ajustes actualizados correctamente."
+
+msgid "Storage"
+msgstr "Almacenamiento"
+
+msgid "This save point is big: moving its series may take some time."
+msgstr "Esta ubicación es grande: mover sus series puede tardar un rato."
+
+msgid "User reported issues"
+msgstr "Incidencias notificadas por usuarios"
+
+msgid "Value (higher for older audiences)"
+msgstr "Valor (más alto para públicos mayores)"
+
+msgid "{} (from {})"
+msgstr "{} (desde {})"
+
+msgctxt "size unit"
+msgid "B"
+msgstr "B"
+
+msgctxt "size unit"
+msgid "KB"
+msgstr "KB"
+
+msgctxt "size unit"
+msgid "MB"
+msgstr "MB"
+
+msgctxt "size unit"
+msgid "GB"
+msgstr "GB"
+
+msgctxt "size unit"
+msgid "TB"
+msgstr "TB"
+
+msgid "Person filled from MangaUpdates."
+msgstr "Persona completada desde MangaUpdates."
+
+msgid "No author found on MangaUpdates."
+msgstr "No se encontró ningún autor en MangaUpdates."
+
+msgid "MangaUpdates has no description or picture for this author."
+msgstr "MangaUpdates no tiene descripción ni imagen de este autor."
+
+msgid "MangaUpdates could not be read."
+msgstr "No se pudo leer MangaUpdates."
+
+msgid "Choose the author"
+msgstr "Elija el autor"
+
+msgid "Fetch from MangaUpdates"
+msgstr "Obtener de MangaUpdates"
+
+msgid "Add a source"
+msgstr "Añadir un origen"
+
+msgid "Auto cleanup"
+msgstr "Limpieza automática"
+
+msgid "Browse..."
+msgstr "Examinar..."
+
+msgid "Distance, in pixels, the images of the manual cleanup move at each wheel step."
+msgstr "Distancia, en píxeles, que avanzan las imágenes de la limpieza manual con cada paso de la rueda."
+
+msgid "Fetch all"
+msgstr "Obtener todo"
+
+msgid "Fetch from sources"
+msgstr "Obtener de los orígenes"
+
+msgid "Folders where the manga and chapter files are"
+msgstr "Carpetas donde están los archivos de manga y capítulos"
+
+msgid "Image width"
+msgstr "Anchura de las imágenes"
+
+msgid "Images per row"
+msgstr "Imágenes por fila"
+
+msgid "Images shorter than this, in pixels, are merged with the one before by the auto cleanup."
+msgstr "La limpieza automática fusiona con la anterior las imágenes más bajas que este valor, en píxeles."
+
+msgid "Manual cleanup scroll speed"
+msgstr "Velocidad de desplazamiento de la limpieza manual"
+
+msgid "Manual cleanup zoom"
+msgstr "Zoom de la limpieza manual"
+
+msgid "No folder selected"
+msgstr "Ninguna carpeta seleccionada"
+
+msgid "Processing folder"
+msgstr "Carpeta de procesamiento"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Skip"
+msgstr "Omitir"
+
+msgid "Small image height"
+msgstr "Altura de imagen pequeña"
+
+msgid "Some files could not be fetched, see the log."
+msgstr "No se pudieron obtener algunos archivos, consulte el registro."
+
+msgid "Source folders"
+msgstr "Carpetas de origen"
+
+msgid "The zoom the manual cleanup opens with: a number of images per row, or the width the images should be close to."
+msgstr "El zoom con el que se abre la limpieza manual: un número de imágenes por fila, o la anchura a la que deben acercarse."
+
+msgid "Upload folders"
+msgstr "Carpetas de subida"
+
+msgid "Upload"
+msgstr "Subir"
+
+msgid "Where the files of the source folders are moved, to be processed before the upload. It needs enough disk space."
+msgstr "Adonde se mueven los archivos de las carpetas de origen para procesarlos antes de la subida. Necesita suficiente espacio en disco."
+
+msgid "{} / {} series"
+msgstr "{} / {} series"
+
+msgid "Failed to extract the rar file {}: {}"
+msgstr "No se pudo extraer el archivo rar {}: {}"
+
+msgid "Failed to extract the zip file {}: {}"
+msgstr "No se pudo extraer el archivo zip {}: {}"
+
+msgid "Failed to convert the image {}: {}"
+msgstr "No se pudo convertir la imagen {}: {}"
+
+msgid "Another image has the same name as {}: rename one of them"
+msgstr "Otra imagen tiene el mismo nombre que {}: cambie el nombre de una de ellas"
+
+msgid "Failed to merge the small images of {}: {}"
+msgstr "No se pudieron fusionar las imágenes pequeñas de {}: {}"
+
+msgid "Failed to load the server settings: {}"
+msgstr "No se pudieron cargar los ajustes del servidor: {}"
+
+msgid "Cleanup stopped: {}"
+msgstr "Limpieza detenida: {}"
+
+msgid "Archive processing"
+msgstr "Procesamiento de archivos comprimidos"
+
+msgid "Image processing"
+msgstr "Procesamiento de imágenes"
+
+msgid "Processing…"
+msgstr "Procesando…"
+
+msgid "Start cleanup"
+msgstr "Iniciar limpieza"
+
+msgid "Errors ({})"
+msgstr "Errores ({})"
+
+msgid "Manual cleanup"
+msgstr "Limpieza manual"
+
+msgid "Formats to delete"
+msgstr "Formatos que eliminar"
+
+msgid "Files with these extensions are deleted during auto cleanup."
+msgstr "Los archivos con estas extensiones se eliminan durante la limpieza automática."
+
+msgid "Extension, e.g. gif"
+msgstr "Extensión, p. ej. gif"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Merge"
+msgstr "Fusionar"
+
+msgid "{}: choose what to do with the new chapter."
+msgstr "{}: elija qué hacer con el nuevo capítulo."
+
+msgid "Current chapter"
+msgstr "Capítulo actual"
+
+msgid "New chapter"
+msgstr "Nuevo capítulo"
+
+msgid "Keep the current chapter"
+msgstr "Conservar el capítulo actual"
+
+msgid "Replace with the new chapter"
+msgstr "Reemplazar por el nuevo capítulo"
+
+msgid "Add to the end of the current chapter"
+msgstr "Añadir al final del capítulo actual"
+
+msgid "Series folders"
+msgstr "Carpetas de series"
+
+msgid "Reload"
+msgstr "Recargar"
+
+msgid "To edit"
+msgstr "Por editar"
+
+msgid "Edit the selection"
+msgstr "Editar la selección"
+
+msgid "Clear the selection"
+msgstr "Anular la selección"
+
+msgid "Tools"
+msgstr "Herramientas"
+
+msgid "Pencil"
+msgstr "Lápiz"
+
+msgid "Crop"
+msgstr "Recortar"
+
+msgid "Circle"
+msgstr "Círculo"
+
+msgid "Rectangle"
+msgstr "Rectángulo"
+
+msgid "Width and height"
+msgstr "Anchura y altura"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Ctrl+click picks a colour, Shift+click draws a line from the last point."
+msgstr "Ctrl+clic toma un color, Mayús+clic traza una línea desde el último punto."
+
+msgid "Drag to select, then Enter or double-click to crop. Drag with the right button to remove rows."
+msgstr "Arrastre para seleccionar y pulse Intro o haga doble clic para recortar. Arrastre con el botón derecho para quitar filas."
+
+msgid "Position"
+msgstr "Posición"
+
+msgid "Save all"
+msgstr "Guardar todo"
+
+msgid "Saving…"
+msgstr "Guardando…"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Redo"
+msgstr "Rehacer"
+
+msgid "Fit"
+msgstr "Ajustar"
+
+msgid "Some images are not saved."
+msgstr "Algunas imágenes no se han guardado."
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Show the merge button on the images of the manual cleanup"
+msgstr "Mostrar el botón de fusión en las imágenes de la limpieza manual"
+
+msgid "Manual cleanup shortcuts"
+msgstr "Atajos de la limpieza manual"
+
+msgid "The chapter shortcuts also move between the images of the editor."
+msgstr "Los atajos de capítulo también cambian de imagen en el editor."
+
+msgid "Merge with the next image"
+msgstr "Fusionar con la imagen siguiente"
+
+msgid "Delete the image"
+msgstr "Eliminar la imagen"
+
+msgid "Delete up to the image"
+msgstr "Eliminar hasta la imagen"
+
+msgid "Edit the image"
+msgstr "Editar la imagen"
+
+msgid "Next chapter"
+msgstr "Capítulo siguiente"
+
+msgid "Previous chapter"
+msgstr "Capítulo anterior"
+
+msgid "Go to the top"
+msgstr "Ir arriba"
+
+msgid "Go to the bottom"
+msgstr "Ir abajo"
+
+msgid "Switch the editor tool"
+msgstr "Cambiar de herramienta del editor"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Press a key or click here (Escape cancels)"
+msgstr "Pulse una tecla o haga clic aquí (Esc cancela)"
+
+msgid "The processing folder cannot be read: choose it in the settings."
+msgstr "No se puede leer la carpeta de procesamiento: elíjala en los ajustes."
+
+msgid "The images could not be merged."
+msgstr "No se pudieron fusionar las imágenes."
+
+msgid "The files could not be changed."
+msgstr "No se pudieron modificar los archivos."
+
+msgid "An image could not be opened."
+msgstr "No se pudo abrir una imagen."
+
+msgid "The image could not be saved."
+msgstr "No se pudo guardar la imagen."
+
+msgid "Only JPEG, PNG and WebP images can be saved: run the auto cleanup first."
+msgstr "Solo se pueden guardar imágenes JPEG, PNG y WebP: ejecute antes la limpieza automática."
+
+msgid "Left click"
+msgstr "Clic izquierdo"
+
+msgid "Right click"
+msgstr "Clic derecho"
+
+msgid "Middle click"
+msgstr "Clic central"
+
+msgid "Auto upload"
+msgstr "Subida automática"
+
+msgid "Change the pages in this folder, then replace the chapter."
+msgstr "Cambie las páginas en esta carpeta y luego reemplace el capítulo."
+
+msgid "Downloading the chapter…"
+msgstr "Descargando el capítulo…"
+
+msgid "Merge split chapters"
+msgstr "Fusionar capítulos divididos"
+
+msgid "Replace"
+msgstr "Reemplazar"
+
+msgid "Replace file…"
+msgstr "Reemplazar archivo…"
+
+msgid "Replace the chapter's file"
+msgstr "Reemplazar el archivo del capítulo"
+
+msgid "The new file is sent: the chapter updates once processed."
+msgstr "El nuevo archivo se ha enviado: el capítulo se actualiza cuando se procese."
+
+msgid "These folders have the same chapter number. Merging moves their pages into the first one and cannot be undone."
+msgstr "Estas carpetas tienen el mismo número de capítulo. Fusionarlas mueve sus páginas a la primera y no se puede deshacer."
+
+msgid "{} — chapter {}"
+msgstr "{} — capítulo {}"
+
+msgctxt "upload status"
+msgid "Pending"
+msgstr "Pendiente"
+
+msgctxt "upload status"
+msgid "Waiting for you"
+msgstr "Esperando su decisión"
+
+msgctxt "upload status"
+msgid "Uploading"
+msgstr "Subiendo"
+
+msgctxt "upload status"
+msgid "Uploaded"
+msgstr "Subida"
+
+msgctxt "upload status"
+msgid "Failed"
+msgstr "Fallida"
+
+msgctxt "upload status"
+msgid "Skipped"
+msgstr "Omitida"
+
+msgid "Choose the serie"
+msgstr "Elija la serie"
+
+msgid "Linked to {}"
+msgstr "Enlazada a {}"
+
+msgid "Chapters: {}, from {} to {}"
+msgstr "Capítulos: {}, del {} al {}"
+
+msgid "Search a serie"
+msgstr "Buscar una serie"
+
+msgid "Same name"
+msgstr "Mismo nombre"
+
+msgid "Follows its chapters"
+msgstr "Sigue sus capítulos"
+
+msgid "Last chapter: {}"
+msgstr "Último capítulo: {}"
+
+msgid "Link"
+msgstr "Enlazar"
+
+msgid "The processing folder does not exist: choose it in the settings."
+msgstr "La carpeta de procesamiento no existe: elíjala en los ajustes."
+
+msgid "An upload is already running."
+msgstr "Ya hay una subida en curso."
+
+msgid "{}: an archive of this name already exists."
+msgstr "{}: ya existe un archivo comprimido con este nombre."
+
+msgid "{}: could not be compressed, see the log."
+msgstr "{}: no se pudo comprimir, consulte el registro."
+
+msgid "{}: no chapter number in the name."
+msgstr "{}: no hay número de capítulo en el nombre."
+
+msgid "Could not load the serie links: {}"
+msgstr "No se pudieron cargar los enlaces de series: {}"
+
+msgid "{}: could not load the matching series: {}"
+msgstr "{}: no se pudieron cargar las series coincidentes: {}"
+
+msgid "{}: upload failed: {}"
+msgstr "{}: la subida falló: {}"
+
+msgid "The upload stopped: {}"
+msgstr "La subida se detuvo: {}"
+
+msgid "Compressed chapters: {} of {}"
+msgstr "Capítulos comprimidos: {} de {}"
+
+msgid "Uploaded chapters: {} of {}"
+msgstr "Capítulos subidos: {} de {}"
+
+msgid "Serie links"
+msgstr "Enlaces de series"
+
+msgid "Which serie each folder of the processing folder is uploaded to."
+msgstr "A qué serie se sube cada carpeta de la carpeta de procesamiento."
+
+msgid "Automatic"
+msgstr "Automáticas"
+
+msgid "Reported"
+msgstr "Notificadas"
+
+msgid "Deleted user"
+msgstr "Usuario eliminado"
+
+msgid "Newest first"
+msgstr "Más recientes primero"
+
+msgid "Oldest first"
+msgstr "Más antiguas primero"
+
+msgid "All libraries"
+msgstr "Todas las bibliotecas"
+
+msgid "Origin"
+msgstr "Origen"
+
+msgid "Applies to"
+msgstr "Se aplica a"
+
+msgid "Series"
+msgstr "Series"
+
+msgid "Filter mode"
+msgstr "Modo de filtrado"
+
+msgid "Match all filters"
+msgstr "Cumplir todos los filtros"
+
+msgid "Problem type"
+msgstr "Tipo de problema"
+
+msgid "Issue type"
+msgstr "Tipo de incidencia"
+
+msgid "Report"
+msgstr "Notificar"
+
+msgid "Close issue"
+msgstr "Cerrar incidencia"
+
+msgid "Chapter: {} • {}"
+msgstr "Capítulo: {} • {}"
+
+msgid "Chapter: {} • User: {} • {}"
+msgstr "Capítulo: {} • Usuario: {} • {}"
+
+msgid "Series: {} • {}"
+msgstr "Serie: {} • {}"
+
+msgid "Series: {} • User: {} • {}"
+msgstr "Serie: {} • Usuario: {} • {}"
+
+msgid "Report an issue with this chapter"
+msgstr "Notificar un problema con este capítulo"
+
+msgid "Report an issue with this serie"
+msgstr "Notificar un problema con esta serie"
+
+msgid "Reporting issues helps the admins fix them."
+msgstr "Notificar problemas ayuda a los administradores a corregirlos."
+
+msgid "Report an issue…"
+msgstr "Notificar un problema…"
+
+msgid "Report an issue"
+msgstr "Notificar un problema"
+
+msgid "Issue reported."
+msgstr "Problema notificado."
+
+msgid "No issues found."
+msgstr "No se encontraron incidencias."
+
+msgid "Image too small"
+msgstr "Imagen demasiado pequeña"
+
+msgid "Poster could not be opened"
+msgstr "No se pudo abrir el póster"
+
+msgid "Poster missing"
+msgstr "Falta el póster"
+
+msgid "Poster too small"
+msgstr "Póster demasiado pequeño"
+
+msgid "Missing chapter"
+msgstr "Falta un capítulo"
+
+msgid "Description too short"
+msgstr "Descripción demasiado corta"
+
+msgid "Description too long"
+msgstr "Descripción demasiado larga"
+
+msgid "The Komga URL is invalid."
+msgstr "La URL de Komga no es válida."
+
+msgid "Failed to connect to the Komga server."
+msgstr "No se pudo conectar con el servidor Komga."
+
+msgid "This Komga account is not an admin. Use an admin account."
+msgstr "Esta cuenta de Komga no es de administrador. Use una cuenta de administrador."
+
+msgid "Select at least one library or user."
+msgstr "Seleccione al menos una biblioteca o un usuario."
+
+msgid "Migration finished."
+msgstr "Migración terminada."
+
+msgid "Migration finished, but the chapter names were not updated."
+msgstr "Migración terminada, pero no se actualizaron los nombres de los capítulos."
+
+msgid "Migration failed."
+msgstr "La migración falló."
+
+msgid "Create the user"
+msgstr "Crear el usuario"
+
+msgid "No library found on the Komga server."
+msgstr "No se encontraron bibliotecas en el servidor Komga."
+
+msgid "No user found on the Komga server."
+msgstr "No se encontraron usuarios en el servidor Komga."
+
+msgid "Import source"
+msgstr "Origen de importación"
+
+msgid "Connect to a Komga server to import its libraries, users, series and chapters into this Manax server, and the reading progress of the Komga account you connect with into your own."
+msgstr "Conéctese a un servidor Komga para importar sus bibliotecas, usuarios, series y capítulos a este servidor Manax, y el progreso de lectura de la cuenta de Komga con la que se conecte a la suya."
+
+msgid "Komga URL"
+msgstr "URL de Komga"
+
+msgid "Komga username"
+msgstr "Nombre de usuario de Komga"
+
+msgid "Komga password"
+msgstr "Contraseña de Komga"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "Select none"
+msgstr "Deseleccionar todo"
+
+msgid "Selected users are created on Manax with their email as username and a generated password, unless they are mapped to an existing user."
+msgstr "Los usuarios seleccionados se crean en Manax con su correo como nombre de usuario y una contraseña generada, salvo que se asignen a un usuario existente."
+
+msgid "Migration"
+msgstr "Migración"
+
+msgid "The migration keeps running when you leave this page."
+msgstr "La migración continúa si sale de esta página."
+
+msgid "Adjust concurrent uploads automatically"
+msgstr "Ajustar automáticamente las subidas simultáneas"
+
+msgid "Concurrent uploads"
+msgstr "Subidas simultáneas"
+
+msgid "Override existing chapters"
+msgstr "Sobrescribir capítulos existentes"
+
+msgid "Import chapter names"
+msgstr "Importar nombres de capítulos"
+
+msgid "When off, names imported by an earlier migration are removed."
+msgstr "Si está desactivado, se quitan los nombres importados por una migración anterior."
+
+msgid "Start"
+msgstr "Iniciar"
+
+msgid "Progress"
+msgstr "Progreso"
+
+msgid "Canceled"
+msgstr "Cancelada"
+
+msgid "Done"
+msgstr "Hecho"
+
+msgid "Created users"
+msgstr "Usuarios creados"
+
+msgid "Give each user their password. They are only shown here until you sign out or close Manax."
+msgstr "Entregue su contraseña a cada usuario. Solo se muestran aquí hasta que cierre sesión o cierre Manax."
+
+msgid "Creating libraries"
+msgstr "Creando bibliotecas"
+
+msgid "Creating users"
+msgstr "Creando usuarios"
+
+msgid "Loading series from Komga"
+msgstr "Cargando series de Komga"
+
+msgid "Creating roles"
+msgstr "Creando roles"
+
+msgid "Creating persons"
+msgstr "Creando personas"
+
+msgid "Creating tags"
+msgstr "Creando etiquetas"
+
+msgid "Creating series"
+msgstr "Creando series"
+
+msgid "Loading chapters from Komga"
+msgstr "Cargando capítulos de Komga"
+
+msgid "Uploading chapters"
+msgstr "Subiendo capítulos"
+
+msgid "Updating chapter names"
+msgstr "Actualizando nombres de capítulos"
+
+msgid "About {} min left"
+msgstr "Quedan unos {} min"
+
+msgid "About {} h left"
+msgstr "Quedan unas {} h"
+
+msgid "About {} h {} min left"
+msgstr "Quedan unas {} h {} min"
+
+msgid "Migrating the reading progress"
+msgstr "Migrando el progreso de lectura"
+
+msgid "Failed to create library '{}': {}"
+msgstr "No se pudo crear la biblioteca '{}': {}"
+
+msgid "Failed to create user '{}': {}"
+msgstr "No se pudo crear el usuario '{}': {}"
+
+msgid "Failed to create role '{}': {}"
+msgstr "No se pudo crear el rol '{}': {}"
+
+msgid "Failed to load roles: {}"
+msgstr "No se pudieron cargar los roles: {}"
+
+msgid "Failed to create person '{}': {}"
+msgstr "No se pudo crear la persona '{}': {}"
+
+msgid "Failed to create tag '{}': {}"
+msgstr "No se pudo crear la etiqueta '{}': {}"
+
+msgid "Failed to create serie '{}': {}"
+msgstr "No se pudo crear la serie '{}': {}"
+
+msgid "Failed to update serie '{}': {}"
+msgstr "No se pudo actualizar la serie '{}': {}"
+
+msgid "Failed to load the existing chapters of serie '{}': {}"
+msgstr "No se pudieron cargar los capítulos existentes de la serie '{}': {}"
+
+msgid "Failed to load the chapters from Komga: {}"
+msgstr "No se pudieron cargar los capítulos de Komga: {}"
+
+msgid "Failed to update the chapter names: {}"
+msgstr "No se pudieron actualizar los nombres de los capítulos: {}"
+
+msgid "This Manax server is too old to change the names of existing chapters. Update it, then start the migration again."
+msgstr "Este servidor Manax es demasiado antiguo para cambiar los nombres de capítulos existentes. Actualícelo e inicie de nuevo la migración."
+
+msgid "Failed to upload the poster of serie '{}': {}"
+msgstr "No se pudo subir el póster de la serie '{}': {}"
+
+msgid "No save point is configured on the Manax server. Create one, then start the migration again."
+msgstr "No hay ninguna ubicación de almacenamiento configurada en el servidor Manax. Cree una e inicie de nuevo la migración."
+
+msgid "Failed to load libraries: {}"
+msgstr "No se pudieron cargar las bibliotecas: {}"
+
+msgid "Failed to load persons: {}"
+msgstr "No se pudieron cargar las personas: {}"
+
+msgid "Failed to load tags: {}"
+msgstr "No se pudieron cargar las etiquetas: {}"
+
+msgid "Failed to load series: {}"
+msgstr "No se pudieron cargar las series: {}"
+
+msgid "{} of {} chapters could not be migrated"
+msgstr "No se pudieron migrar {} de {} capítulos"
+
+msgid "Failed to load your reading progress of serie '{}': {}"
+msgstr "No se pudo cargar su progreso de lectura de la serie '{}': {}"
+
+msgid "The reading progress of {} of {} chapters could not be migrated"
+msgstr "No se pudo migrar el progreso de lectura de {} de {} capítulos"
+
+msgid "Failed"
+msgstr "Fallida"
+
+msgid "Active"
+msgstr "Activos"
+
+msgid "Available"
+msgstr "Disponible"
+
+msgid "Categories"
+msgstr "Categorías"
+
+msgid "Category"
+msgstr "Categoría"
+
+msgid "Chapters progress"
+msgstr "Progreso de capítulos"
+
+msgid "Content"
+msgstr "Contenido"
+
+msgid "Delete this category?"
+msgstr "¿Eliminar esta categoría?"
+
+msgid "Delete this rank?"
+msgstr "¿Eliminar este rango?"
+
+msgid "Disk usage"
+msgstr "Uso del disco"
+
+msgid "In progress"
+msgstr "En curso"
+
+msgid "Inactive"
+msgstr "Inactivos"
+
+msgid "Level (higher for better)"
+msgstr "Nivel (más alto es mejor)"
+
+msgid "Level {}"
+msgstr "Nivel {}"
+
+msgid "Move them to {}"
+msgstr "Moverlas a {}"
+
+msgid "Never read"
+msgstr "Nunca leídas"
+
+msgid "New category"
+msgstr "Nueva categoría"
+
+msgid "New rank"
+msgstr "Nuevo rango"
+
+msgid "No ranks yet."
+msgstr "Todavía no hay rangos."
+
+msgid "Rank"
+msgstr "Rango"
+
+msgid "Rank distribution"
+msgstr "Distribución de rangos"
+
+msgid "Rate"
+msgstr "Clasificar"
+
+msgid "Rate this serie"
+msgstr "Clasificar esta serie"
+
+msgid "Rating saved."
+msgstr "Clasificación guardada."
+
+msgid "Top of the chart"
+msgstr "Máximo del gráfico"
+
+msgid "Reads"
+msgstr "Lecturas"
+
+msgid "Day"
+msgstr "Día"
+
+msgid "Week"
+msgstr "Semana"
+
+msgid "Month"
+msgstr "Mes"
+
+msgid "Year"
+msgstr "Año"
+
+msgid "Remaining"
+msgstr "Restante"
+
+msgid "Remove their ranking"
+msgstr "Quitarles la clasificación"
+
+msgid "Rename"
+msgstr "Cambiar nombre"
+
+msgid "Series per library"
+msgstr "Series por biblioteca"
+
+msgid "Series progress"
+msgstr "Progreso de series"
+
+msgid "Used"
+msgstr "Usado"
+
+msgid "User activity"
+msgstr "Actividad de usuarios"
+
+msgid "What becomes of the series ranked this way, by any user?"
+msgstr "¿Qué pasa con las series clasificadas así, por cualquier usuario?"
+
+msgid "You have no categories yet."
+msgstr "Todavía no tiene categorías."
+
+msgid "Move left"
+msgstr "Mover a la izquierda"
+
+msgid "Move right"
+msgstr "Mover a la derecha"
+
+msgid "Confirm the password"
+msgstr "Confirme la contraseña"
+
+msgid "Claim the server"
+msgstr "Reclamar el servidor"
+
+msgid "Create your first save point"
+msgstr "Cree su primera ubicación de almacenamiento"
+
+msgid "A save point is a folder on the server where series are stored. No series can be added without one."
+msgstr "Una ubicación de almacenamiento es una carpeta del servidor donde se guardan las series. No se puede añadir ninguna serie sin ella."
+
+msgid "Folder path on the server"
+msgstr "Ruta de la carpeta en el servidor"
+
+msgid "Create save point"
+msgstr "Crear ubicación"
+
+msgid "Skip for now"
+msgstr "Omitir por ahora"
+
+msgid "Choose the optional features"
+msgstr "Elija las funciones opcionales"
+
+msgid "They can be changed later in the server settings."
+msgstr "Se pueden cambiar más tarde en los ajustes del servidor."
+
+msgid "Connecting…"
+msgstr "Conectando…"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Change server"
+msgstr "Cambiar de servidor"
+
+msgid "This server has no owner yet. Create your account to claim it. Password: at least 14 characters, with an uppercase letter, a lowercase letter and a digit or a symbol."
+msgstr "Este servidor todavía no tiene propietario. Cree su cuenta para reclamarlo. Contraseña: al menos 14 caracteres, con una mayúscula, una minúscula y un dígito o símbolo."
+
+msgid "Parent folder"
+msgstr "Carpeta superior"
+
+msgid "Pick an existing folder of the server, as the server sees it (inside the container with Docker)."
+msgstr "Elija una carpeta existente del servidor, tal como el servidor la ve (dentro del contenedor con Docker)."
+
+msgid "Manage"
+msgstr "Gestionar"
+
+msgid "Admin"
+msgstr "Admin"
+
+msgid "Owner"
+msgstr "Propietario"
+
+msgid "Newly added"
+msgstr "Novedades"
+
+msgid "No. {}"
+msgstr "N.º {}"
+
+msgid "New chapters"
+msgstr "Nuevos capítulos"
+
+msgid "Ch. {} · p. {}"
+msgstr "Cap. {} · p. {}"
+
+msgid "Ch. {}"
+msgstr "Cap. {}"
+
+msgid "All"
+msgstr "Todas"
+
+msgid "Continue · Ch. {}"
+msgstr "Continuar · Cap. {}"
+
+msgid "Start · Ch. {}"
+msgstr "Empezar · Cap. {}"
+
+msgid "{} p."
+msgstr "{} p."
+
+msgid "{n} volume"
+msgid_plural "{n} volumes"
+msgstr[0] "{n} volumen"
+msgstr[1] "{n} volúmenes"
+
+msgid "Clear"
+msgstr "Borrar"
+
+msgid "Show the password"
+msgstr "Mostrar la contraseña"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Account"
+msgstr "Cuenta"
+
+msgid "Accent color"
+msgstr "Color de acento"
+
+msgid "Hex code"
+msgstr "Código hexadecimal"
+
+msgid "Series previews"
+msgstr "Vistas previas de series"
+
+msgid "Width"
+msgstr "Anchura"
+
+msgid "Grids adjust it by up to 10% to fill their width."
+msgstr "Las cuadrículas la ajustan hasta un 10 % para llenar su anchura."
+
+msgid "Lines of the title"
+msgstr "Líneas del título"
+
+msgid "Same search, filters and order for all libraries"
+msgstr "Misma búsqueda, filtros y orden en todas las bibliotecas"
+
+msgid "Show the chapter count"
+msgstr "Mostrar el número de capítulos"
+
+msgid "Write the title over the cover"
+msgstr "Escribir el título sobre la portada"
+
+msgid "A series with a rather long title"
+msgstr "Una serie con un título bastante largo"
+
+msgid "Collapse {}"
+msgstr "Contraer {}"
+
+msgid "Expand {}"
+msgstr "Expandir {}"
+
+msgid "A category"
+msgstr "Una categoría"
+
+msgid "A library"
+msgstr "Una biblioteca"
+
+msgid "A plugin is a file describing where a source's metadata is read, not code: it only reaches the hosts it lists, over HTTPS."
+msgstr "Un plugin es un archivo que describe dónde se leen los metadatos de un origen, no código: solo accede a los hosts que enumera, por HTTPS."
+
+msgid "Add the plugin {}?"
+msgstr "¿Añadir el plugin {}?"
+
+msgid "Always ask"
+msgstr "Preguntar siempre"
+
+msgid "Another source plugin has this key"
+msgstr "Otro plugin de origen tiene esta clave"
+
+msgid "Ask when unsure"
+msgstr "Preguntar en caso de duda"
+
+msgid "Automatic only"
+msgstr "Solo automático"
+
+msgid "Confirm deletion"
+msgstr "Confirmar eliminación"
+
+msgid "Create missing tags, persons and roles"
+msgstr "Crear las etiquetas, personas y roles que falten"
+
+msgid "Description and poster of the persons"
+msgstr "Descripción y póster de las personas"
+
+msgid "Fields"
+msgstr "Campos"
+
+msgid "Fill empty fields"
+msgstr "Rellenar campos vacíos"
+
+msgid "Filter series"
+msgstr "Filtrar series"
+
+msgid "Import"
+msgstr "Importación"
+
+msgid "Import a plugin…"
+msgstr "Importar un plugin…"
+
+msgid "Import failed."
+msgstr "La importación falló."
+
+msgid "Import finished."
+msgstr "Importación terminada."
+
+msgid "Importing"
+msgstr "Importando"
+
+msgid "Invalid source entry"
+msgstr "Entrada de origen no válida"
+
+msgid "Invalid source plugin"
+msgstr "Plugin de origen no válido"
+
+msgid "It will reach {}"
+msgstr "Accederá a {}"
+
+msgid "Matching"
+msgstr "Correspondencia"
+
+msgid "Merge lists"
+msgstr "Combinar listas"
+
+msgid "No series to import."
+msgstr "No hay series que importar."
+
+msgid "No source plugins yet."
+msgstr "Todavía no hay plugins de origen."
+
+msgid "No sure match found"
+msgstr "No se encontró una coincidencia segura"
+
+msgid "Nothing found: search another title, or skip this serie."
+msgstr "No se encontró nada: busque otro título u omita esta serie."
+
+msgid "Persons"
+msgstr "Personas"
+
+msgid "Picked by hand"
+msgstr "Elegidas a mano"
+
+msgid "Reaches {}"
+msgstr "Accede a {}"
+
+msgid "Replace the plugin {}?"
+msgstr "¿Reemplazar el plugin {}?"
+
+msgid "Reuse the matches of earlier imports"
+msgstr "Reutilizar las coincidencias de importaciones anteriores"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Select at least one field."
+msgstr "Seleccione al menos un campo."
+
+msgid "Select shown"
+msgstr "Seleccionar las mostradas"
+
+msgid "Source"
+msgstr "Origen"
+
+msgid "Source plugin added."
+msgstr "Plugin de origen añadido."
+
+msgid "Source plugin deleted."
+msgstr "Plugin de origen eliminado."
+
+msgid "Source plugin does not exist"
+msgstr "El plugin de origen no existe"
+
+msgid "Source plugin replaced."
+msgstr "Plugin de origen reemplazado."
+
+msgid "Source plugins"
+msgstr "Plugins de origen"
+
+msgid "Web UI"
+msgstr "Interfaz web"
+
+msgid "Sources"
+msgstr "Orígenes"
+
+msgid "The import keeps running when you leave this page."
+msgstr "La importación continúa si sale de esta página."
+
+msgid "The source cannot be reached"
+msgstr "No se puede conectar con el origen"
+
+msgid "The source gave an address outside the hosts of its plugin"
+msgstr "El origen dio una dirección fuera de los hosts de su plugin"
+
+msgid "The source refused the request"
+msgstr "El origen rechazó la solicitud"
+
+msgid "The source's answer cannot be read"
+msgstr "No se puede leer la respuesta del origen"
+
+msgid "The source's answer is too large"
+msgstr "La respuesta del origen es demasiado grande"
+
+msgid "This file is not a valid source plugin"
+msgstr "Este archivo no es un plugin de origen válido"
+
+msgid "Unselect shown"
+msgstr "Deseleccionar las mostradas"
+
+msgid "Use"
+msgstr "Usar"
+
+msgid "Values already set"
+msgstr "Valores ya definidos"
+
+msgid "Which entry is {}?"
+msgstr "¿Qué entrada es {}?"
+
+msgid "{} (version {})"
+msgstr "{} (versión {})"
+
+msgid "{} more: filter to see them"
+msgstr "{} más: filtre para verlas"
+
+msgid "{} selected"
+msgstr "{} seleccionadas"
+
+msgid "{} updated, {} unchanged, {} without a sure match, {} skipped, {} failed"
+msgstr "{} actualizadas, {} sin cambios, {} sin coincidencia segura, {} omitidas, {} fallidas"
+
+msgid "{}: {}"
+msgstr "{}: {}"
+
+msgid "User categories"
+msgstr "Categorías de usuario"
+
+msgid "Credit authors, artists and other persons on the series"
+msgstr "Acreditar autores, artistas y otras personas en las series"
+
+msgid "Group the chapters of series into volumes"
+msgstr "Agrupar los capítulos de las series en volúmenes"
+
+msgid "Let each user sort series into their own categories"
+msgstr "Permitir que cada usuario ordene las series en sus propias categorías"
+
+msgid "Show a wide banner image on top of series"
+msgstr "Mostrar una imagen de banner ancha sobre las series"
+
+msgid "Import series metadata from external sources"
+msgstr "Importar metadatos de series desde orígenes externos"
+
+msgid "A web page served by the server at /web, for reading in a browser."
+msgstr "Una página web servida por el servidor en /web, para leer en un navegador."
+
+msgid "The persons feature is off: the authors of the series are not migrated."
+msgstr "La función de personas está desactivada: los autores de las series no se migran."
+
+msgid "All read"
+msgstr "Todo leído"
+
+msgid "Clear all"
+msgstr "Borrar todo"
+
+msgid "More actions"
+msgstr "Más acciones"
+
+msgid "Remove {}"
+msgstr "Quitar {}"
+
+msgid "p. {} of {}"
+msgstr "p. {} de {}"
+
+msgid "{} of {} read"
+msgstr "{} de {} leídos"
+
+msgid "{} of {} series"
+msgstr "{} de {} series"
+
+msgid "Overview"
+msgstr "Resumen"
+
+msgid "Tier list"
+msgstr "Clasificación por rangos"
+
+msgid "Unranked"
+msgstr "Sin rango"
+
+msgid "Drag a poster to another rank to change it."
+msgstr "Arrastre un póster a otro rango para cambiarlo."
+
+msgid "History"
+msgstr "Historial"
+
+msgid "Clear history"
+msgstr "Borrar historial"
+
+msgid "Show older"
+msgstr "Mostrar anteriores"
+
+msgid "Clear the history?"
+msgstr "¿Borrar el historial?"
+
+msgid "Every serie leaves your history. Your reads and reading time are kept."
+msgstr "Todas las series salen de su historial. Sus lecturas y el tiempo de lectura se conservan."
+
+msgid "Nothing read yet."
+msgstr "Todavía no ha leído nada."
+
+msgid "Reading mode"
+msgstr "Modo de lectura"
+
+msgid "This series"
+msgstr "Esta serie"
+
+msgid "Default for all series"
+msgstr "Predeterminado para todas las series"
+
+msgid "Double page, this series (S shifts the pairs)"
+msgstr "Doble página, esta serie (S desplaza las parejas)"
+
+msgid "Double page for all series"
+msgstr "Doble página en todas las series"
+
+msgid "Off"
+msgstr "No"
+
+msgid "On"
+msgstr "Sí"
+
+msgid "Default"
+msgstr "Predeterminado"
+
+msgid "Auto"
+msgstr "Automático"
+
+msgid "Paged, left to right"
+msgstr "Por páginas, de izquierda a derecha"
+
+msgid "Paged, right to left"
+msgstr "Por páginas, de derecha a izquierda"
+
+msgid "Paged, vertical"
+msgstr "Por páginas, vertical"
+
+msgid "Long strip"
+msgstr "Tira larga"
+
+msgid "Long strip with gaps"
+msgstr "Tira larga con separación"
+
+msgid "Page fit, this series"
+msgstr "Ajuste de página, esta serie"
+
+msgid "Page fit for all series"
+msgstr "Ajuste de página en todas las series"
+
+msgid "Fit screen"
+msgstr "Ajustar a la pantalla"
+
+msgid "Fit width"
+msgstr "Ajustar a la anchura"
+
+msgid "Fit height"
+msgstr "Ajustar a la altura"
+
+msgid "Backup"
+msgstr "Copia de seguridad"
+
+msgid "Backup server"
+msgstr "Servidor de copia de seguridad"
+
+msgid "Address"
+msgstr "Dirección"
+
+msgid "Key"
+msgstr "Clave"
+
+msgid "Unchanged"
+msgstr "Sin cambios"
+
+msgid "Certificate fingerprint"
+msgstr "Huella del certificado"
+
+msgid "Days to keep deleted files"
+msgstr "Días que se conservan los archivos eliminados"
+
+msgid "Server reachable"
+msgstr "Servidor accesible"
+
+msgid "Yes"
+msgstr "Sí"
+
+msgid "No"
+msgstr "No"
+
+msgid "Last complete copy"
+msgstr "Última copia completa"
+
+msgid "Never"
+msgstr "Nunca"
+
+msgid "Pending changes"
+msgstr "Cambios pendientes"
+
+msgid "Last error"
+msgstr "Último error"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "The backup server cannot be reached"
+msgstr "No se puede conectar con el servidor de copia de seguridad"
+
+msgid "The backup server refuses the key"
+msgstr "El servidor de copia de seguridad rechaza la clave"
+
+msgid "The certificate does not match the fingerprint"
+msgstr "El certificado no coincide con la huella"
+
+msgid "The backup server has another version"
+msgstr "El servidor de copia de seguridad tiene otra versión"
+
+msgid "The backup server has no space left"
+msgstr "El servidor de copia de seguridad no tiene espacio"
+
+msgid "A save point is missing: its files are skipped"
+msgstr "Falta una ubicación de almacenamiento: sus archivos se omiten"
+
+msgid "Other error: see the server's log"
+msgstr "Otro error: consulte el registro del servidor"
+
+msgid "The backup server has been unreachable for over 24 hours."
+msgstr "No se puede conectar con el servidor de copia de seguridad desde hace más de 24 horas."
+
+msgid "The backup skips a save point that is missing: check its disk."
+msgstr "La copia de seguridad omite una ubicación de almacenamiento que falta: compruebe su disco."
+
+msgid "State of the copy"
+msgstr "Estado de la copia"
+
+msgid "Limits"
+msgstr "Límites"
+
+msgid "Sessions and passwords"
+msgstr "Sesiones y contraseñas"
+
+msgid "Session lifetime (days)"
+msgstr "Duración de la sesión (días)"
+
+msgid "Unused session ends after (days)"
+msgstr "La sesión sin usar termina tras (días)"
+
+msgid "Minimum password length"
+msgstr "Longitud mínima de la contraseña"
+
+msgid "Days of sign-in history kept"
+msgstr "Días de historial de inicios de sesión conservados"
+
+msgid "Uploads"
+msgstr "Subidas"
+
+msgid "Maximum chapter size (MB)"
+msgstr "Tamaño máximo de capítulo (MB)"
+
+msgid "Maximum pages"
+msgstr "Máximo de páginas"
+
+msgid "Maximum poster or banner size (MB)"
+msgstr "Tamaño máximo de póster o banner (MB)"
+
+msgid "Server"
+msgstr "Servidor"
+
+msgid "Pages per minute for one address"
+msgstr "Páginas por minuto por dirección"
+
+msgid "Days of logs kept, from the next start"
+msgstr "Días de registros conservados, desde el próximo arranque"
+
+msgid "Space left free when moving series (MB)"
+msgstr "Espacio que se deja libre al mover series (MB)"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Version {}"
+msgstr "Versión {}"
+
+msgid "A client for your Manax manga library."
+msgstr "Un cliente para su biblioteca de manga Manax."
+
+msgid "Built with Slint"
+msgstr "Creado con Slint"
+
+msgid "Open-source licenses"
+msgstr "Licencias de código abierto"
+
+msgid "Manax is built on these open-source projects. Open a license to see the projects under it."
+msgstr "Manax se basa en estos proyectos de código abierto. Abra una licencia para ver los proyectos bajo ella."
+
+msgid "{n} project"
+msgid_plural "{n} projects"
+msgstr[0] "{n} proyecto"
+msgstr[1] "{n} proyectos"
+
+msgid "Free software under the MIT or Apache 2.0 license, at your choice."
+msgstr "Software libre bajo la licencia MIT o Apache 2.0, a su elección."
+
+msgid "New serie"
+msgstr "Nueva serie"
+
+msgid "Create the serie “{}”"
+msgstr "Crear la serie «{}»"
+
+msgid "Create and link"
+msgstr "Crear y enlazar"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Reading the Komga database"
+msgstr "Leyendo la base de datos de Komga"
+
+msgid "This file could not be read as a Komga database."
+msgstr "No se pudo leer este archivo como base de datos de Komga."
+
+msgid "This database holds none of the selected users: it is not the one of this Komga server."
+msgstr "Esta base de datos no contiene ninguno de los usuarios seleccionados: no es la de este servidor Komga."
+
+msgid "This Manax server is too old to take the reading progress of other users. Update it, then start the migration again."
+msgstr "Este servidor Manax es demasiado antiguo para recibir el progreso de lectura de otros usuarios. Actualícelo e inicie de nuevo la migración."
+
+msgid "Komga database (optional)"
+msgstr "Base de datos de Komga (opcional)"
+
+msgid "Komga only gives the reading progress of the account you connect with. To also migrate that of every selected user, choose Komga's database.sqlite file on this computer."
+msgstr "Komga solo ofrece el progreso de lectura de la cuenta con la que se conecta. Para migrar también el de todos los usuarios seleccionados, elija el archivo database.sqlite de Komga en este equipo."
+
+msgid "Choose…"
+msgstr "Elegir…"
+
+msgid "With the Komga database, select at least one library and one user."
+msgstr "Con la base de datos de Komga, seleccione al menos una biblioteca y un usuario."
