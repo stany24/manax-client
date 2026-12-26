@@ -3454,7 +3454,7 @@ dependencies = [
 
 [[package]]
 name = "manax-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "criterion",
@@ -3486,7 +3486,7 @@ dependencies = [
 
 [[package]]
 name = "manax-client-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -3494,7 +3494,7 @@ dependencies = [
 
 [[package]]
 name = "manax-library"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytes",
  "chrono",
