@@ -1,14 +1,14 @@
-//! The recent tab: the series added last, one at a time over their banner, then the ones the
-//! user is reading and the ones that got a chapter last, with the number of their chapters left to read.
+//! The recent tab: the series added last, one at a time over their banner, then the ones that got
+//! a chapter last, with the number of their chapters left to read, and the ones the user is reading.
 
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, RefCell, RefMut};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
 use manax_library::dto::action::Action;
-use manax_library::dto::chapter::ChapterDto;
+use manax_library::dto::chapter::LatestChapterDto;
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::read::{ContinueReadingDto, SerieProgressDto};
@@ -46,11 +46,16 @@ struct RecentState {
     updated: Rc<VecModel<RecentCard>>,
     /// What the user is reading.
     items: Load<Vec<ContinueReadingDto>>,
+    /// The series that got a chapter last, as far as the row was scrolled.
+    latest: Load<Vec<LatestChapterDto>>,
+    /// How many of them are asked for: it only grows, so that a refresh keeps the place in the row.
+    asked: Rc<Cell<u32>>,
     /// The posters of the series shown, and the banners of the featured ones.
     pictures: Slots<slint::Image>,
     /// The width the posters are decoded at, in logical pixels.
     poster_width: f32,
     timer: Rc<Timer>,
+    latest_timer: Rc<Timer>,
 }
 
 impl Recent {
@@ -69,9 +74,13 @@ impl Recent {
 pub fn attach(app: &Rc<App>, window: &AppWindow, current: fn(&Rc<App>) -> Option<Rc<Recent>>) {
     window
         .global::<BrowseData>()
-        .on_recent_columns_changed(bind!(app, |app| {
+        .on_updated_wanted_changed(bind!(app, |app| {
             let Some(recent) = current(&app) else { return };
+            // Wider previews, or a row scrolled further.
             render(&app, &recent);
+            if wanted(&app) > recent.state.borrow().asked.get() {
+                refresh_latest(&app, &recent);
+            }
         }));
     window
         .global::<BrowseData>()
@@ -104,6 +113,7 @@ pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {
     }
     render(app, recent);
     refresh(app, recent);
+    refresh_latest(app, recent);
 }
 
 pub fn closed(recent: &Rc<Recent>) {
@@ -111,6 +121,7 @@ pub fn closed(recent: &Rc<Recent>) {
     let mut state = recent.state.borrow_mut();
     state.shown = false;
     state.timer.stop();
+    state.latest_timer.stop();
     // Loads in flight are dropped with their entry.
     state.pictures.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
 }
@@ -148,23 +159,58 @@ fn refresh_later(app: &Rc<App>, recent: &Rc<Recent>) {
     store::refresh_later(app, recent, items, (&timer, REFRESH_DELAY), refresh);
 }
 
+fn latest(recent: &Recent) -> RefMut<'_, Load<Vec<LatestChapterDto>>> {
+    RefMut::map(recent.state.borrow_mut(), |state| &mut state.latest)
+}
+
+/// The cards the row of new chapters asks for.
+fn wanted(app: &App) -> u32 {
+    app.window()
+        .global::<BrowseData>()
+        .get_updated_wanted()
+        .max(1)
+        .unsigned_abs()
+}
+
+/// Asks for the series that got a chapter last.
+fn refresh_latest(app: &Rc<App>, recent: &Rc<Recent>) {
+    if !app.store().can(Permission::ReadChapters) {
+        *latest(recent) = Load::default();
+        render(app, recent);
+        return;
+    }
+    let asked = recent.state.borrow().asked.clone();
+    asked.set(asked.get().max(wanted(app)));
+    store::load_own(
+        app,
+        recent,
+        latest,
+        Load::refresh,
+        move |api| {
+            // Read on each fetch: the row may have been scrolled during the one before.
+            let count = asked.get();
+            async move { api.latest_chapters(count).await }
+        },
+        render,
+    );
+}
+
+fn refresh_latest_later(app: &Rc<App>, recent: &Rc<Recent>) {
+    let timer = {
+        let state = recent.state.borrow();
+        if !state.shown {
+            return;
+        }
+        state.latest_timer.clone()
+    };
+    store::refresh_later(app, recent, latest, (&timer, REFRESH_DELAY), refresh_latest);
+}
+
 /// The series added last, newest first.
 fn newest(mut series: Vec<Rc<SerieDto>>, count: usize) -> Vec<Rc<SerieDto>> {
     series.sort_by_key(|serie| Reverse((serie.creation, serie.id)));
     series.truncate(count);
     series
-}
-
-/// The series modified last, newest first: twice `count`, since an edit of a serie moves that date as a new chapter does.
-fn last_modified(mut series: Vec<Rc<SerieDto>>, count: usize) -> Vec<Rc<SerieDto>> {
-    series.sort_by_key(|serie| Reverse((serie.last_modification, serie.id)));
-    series.truncate(2 * count);
-    series
-}
-
-/// The chapter added last; of chapters added together, the furthest.
-fn latest(chapters: &[ChapterDto]) -> Option<&ChapterDto> {
-    chapters.iter().max_by_key(|chapter| (chapter.creation, chapter.number))
 }
 
 /// How many chapters of a serie are not finished; all of them for a serie not started.
@@ -181,10 +227,16 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
     }
     let store = app.store();
     let series = store.series().unwrap_or_default();
-    // One full row of each.
-    let columns = from_ui::<usize>(app.window().global::<BrowseData>().get_recent_columns().max(1));
-    let featured = newest(series.clone(), FEATURED_COUNT);
-    let updated = updated_series(app, series, columns);
+    let featured = newest(series, FEATURED_COUNT);
+    let updated: Vec<(Rc<SerieDto>, u32)> = recent
+        .state
+        .borrow()
+        .latest
+        .value()
+        .into_iter()
+        .flatten()
+        .filter_map(|latest| Some((store.serie(latest.serie_id)?, latest.number)))
+        .collect();
     store.ensure_progress(app);
     let updated_unread: Vec<usize> = updated.iter().map(|(serie, _)| unread_of(app, serie)).collect();
 
@@ -264,25 +316,6 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
 
 fn poster_of(state: &RecentState, id: i64) -> slint::Image {
     state.pictures.get(Picture::Poster(id)).cloned().unwrap_or_default()
-}
-
-/// The series that got a chapter last, the newest first, with the number of that chapter. Asks for the chapters of the
-/// ones it looks at; `Chapters` renders again.
-fn updated_series(app: &Rc<App>, series: Vec<Rc<SerieDto>>, count: usize) -> Vec<(Rc<SerieDto>, u32)> {
-    let store = app.store();
-    let mut updated = Vec::new();
-    if store.can(Permission::ReadChapters) {
-        for serie in last_modified(series, count) {
-            store.ensure_chapters(app, serie.id);
-            let chapters = store.chapters(serie.id);
-            if let Some(chapter) = chapters.as_deref().and_then(latest) {
-                updated.push((serie, chapter.creation, chapter.number));
-            }
-        }
-    }
-    updated.sort_by_key(|(serie, date, _)| Reverse((*date, serie.id)));
-    updated.truncate(count);
-    updated.into_iter().map(|(serie, _, number)| (serie, number)).collect()
 }
 
 /// The badge of a serie's poster: nothing until the progress is loaded; `Progress` renders again.
@@ -367,22 +400,27 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
     match change {
         Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
         Change::Poster(_) | Change::Banner(_) => render(app, recent),
-        Change::Read(_) | Change::Reads | Change::UnknownChapterRemoved => {
+        Change::Read(_) | Change::Reads => {
             refresh_later(app, recent);
             render(app, recent);
         }
         Change::Progress => render(app, recent),
-        // A new chapter, or a new page count, can finish a serie or open it again.
-        Change::Chapters(_) => {
+        // A new chapter, or a new page count, can finish a serie or open it again, and reorders the new chapters.
+        Change::Chapters(_) | Change::UnknownChapterRemoved => {
             refresh_later(app, recent);
+            refresh_latest_later(app, recent);
             render(app, recent);
         }
         Change::Resync => {
             if recent.state.borrow().shown {
                 refresh(app, recent);
+                refresh_latest(app, recent);
             }
         }
-        Change::Permissions if recent.state.borrow().shown => refresh(app, recent),
+        Change::Permissions if recent.state.borrow().shown => {
+            refresh(app, recent);
+            refresh_latest(app, recent);
+        }
         // Off, the featured series show their poster.
         Change::Features => {
             if !app.store().feature(FeatureType::Banners) {
@@ -400,24 +438,9 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
 
 #[cfg(test)]
 mod tests {
-    use manax_library::dto::chapter::ChapterDto;
     use manax_library::dto::read::SerieProgressDto;
 
-    use super::{latest, unread_badge};
-
-    #[test]
-    fn the_latest_of_chapters_added_together_is_the_furthest() {
-        let chapters: Vec<ChapterDto> = (1..=3)
-            .map(|id| {
-                serde_json::from_value(serde_json::json!({
-                    "id": id, "serieId": 1, "number": id, "title": null, "numberOfPages": 10,
-                    "creation": "2026-12-09T10:20:30Z", "lastModification": "2026-12-09T10:20:30Z"
-                }))
-                .unwrap()
-            })
-            .collect();
-        assert_eq!(latest(&chapters).map(|chapter| chapter.number), Some(3));
-    }
+    use super::unread_badge;
 
     #[test]
     fn a_badge_counts_the_chapters_not_finished() {

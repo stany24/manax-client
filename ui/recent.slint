@@ -375,7 +375,114 @@ component Featured inherits Rectangle {
     }
 }
 
-/// The series added last, then the ones being read, then the ones that got a chapter last.
+/// The series that got a chapter last, in one row scrolling sideways: by swipe, trackpad or its arrows.
+component NewChapters inherits VerticalLayout {
+    in property <length> available;
+    callback open-serie(int);
+    /// The cards up to a page past the ones in sight.
+    callback reached(int);
+
+    property <int> page: CardMetrics.columns(self.available);
+    property <length> card-width: CardMetrics.column-width(self.available);
+    property <length> gap: CardMetrics.column-gap(self.available);
+    property <length> pitch: self.card-width + self.gap;
+    /// Around the cards, for the cover under the pointer: the row clips.
+    property <length> bleed: 8px;
+    property <int> reach: ceil((2 * self.available - flick.content-x) / self.pitch);
+    property <length> room: max(0px, flick.content-width - flick.width);
+
+    changed reach => {
+        root.reached(root.reach);
+    }
+    // Resized or with fewer cards, the row must not stay past its end.
+    changed room => {
+        // Left alone otherwise: setting it would stop a swipe going on as more cards arrive.
+        if flick.content-x < -self.room {
+            flick.content-x = -self.room;
+        }
+    }
+
+    function step(pages: int) {
+        flick.content-x = clamp(flick.content-x - pages * root.page * root.pitch, -root.room, 0px);
+    }
+
+    spacing: 12px;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Heading {
+            text: @tr("New chapters");
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        if root.room > 0: InkButton {
+            icon: @image-url("icons/chevron-left.svg");
+            label: "←";
+            enabled: flick.content-x < 0;
+            clicked => {
+                root.step(-1);
+            }
+        }
+
+        if root.room > 0: InkButton {
+            icon: @image-url("icons/chevron-right.svg");
+            label: "→";
+            enabled: flick.content-x > -root.room;
+            clicked => {
+                root.step(1);
+            }
+        }
+    }
+
+    Rectangle {
+        height: CardMetrics.height(root.card-width);
+
+        flick := Flickable {
+            x: -root.bleed;
+            y: -root.bleed;
+            width: parent.width + 2 * root.bleed;
+            height: parent.height + 2 * root.bleed;
+            content-width: cards.preferred-width;
+            content-height: self.height;
+
+            // Only the arrows' moves are animated: the Flickable's own are not assignments.
+            animate content-x {
+                duration: 250ms;
+                easing: ease-out;
+            }
+
+            cards := HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: self.preferred-width;
+                height: flick.height;
+                padding: root.bleed;
+                spacing: root.gap;
+                alignment: start;
+
+                for card in BrowseData.updated: SerieCardView {
+                    width: root.card-width;
+                    height: CardMetrics.height(root.card-width);
+                    card: {
+                        id: card.id,
+                        title: card.title,
+                        chapter-count: card.chapter-count,
+                        poster: card.poster,
+                    };
+                    detail: card.chapter > 0 ? @tr("Ch. {}", card.chapter) : "";
+                    unread: card.unread;
+                    clicked => {
+                        root.open-serie(card.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The series added last, then the ones that got a chapter last, then the ones being read.
 export component RecentView inherits ScrollView {
     callback open-serie(int);
 
@@ -383,16 +490,19 @@ export component RecentView inherits ScrollView {
     property <length> inner-width: max(0px, self.visible-width - 2 * Theme.page-padding);
     // The series previews of the settings.
     property <int> added-columns: CardMetrics.columns(self.inner-width);
-    property <length> added-width: CardMetrics.column-width(self.inner-width);
     property <int> reading-columns: max(1, floor((self.inner-width + self.gap) / (230px + self.gap)));
     property <length> reading-width: (self.inner-width - (self.reading-columns - 1) * self.gap) / self.reading-columns;
 
+    function want(count: int) {
+        BrowseData.updated-wanted = count;
+        BrowseData.updated-wanted-changed();
+    }
+
     init => {
-        BrowseData.recent-columns = self.added-columns;
+        BrowseData.updated-wanted = 2 * self.added-columns;
     }
     changed added-columns => {
-        BrowseData.recent-columns = self.added-columns;
-        BrowseData.recent-columns-changed();
+        self.want(2 * self.added-columns);
     }
 
     VerticalLayout {
@@ -413,30 +523,13 @@ export component RecentView inherits ScrollView {
             spacing: 28px;
             alignment: start;
 
-            if BrowseData.updated.length > 0: VerticalLayout {
-                spacing: 12px;
-                Heading {
-                    text: @tr("New chapters");
+            if BrowseData.updated.length > 0: NewChapters {
+                available: root.inner-width;
+                open-serie(id) => {
+                    root.open-serie(id);
                 }
-
-                FlexboxLayout {
-                    spacing-horizontal: CardMetrics.column-gap(root.inner-width);
-                    spacing-vertical: 18px;
-                    for card in BrowseData.updated: SerieCardView {
-                        width: root.added-width;
-                        height: CardMetrics.height(self.width);
-                        card: {
-                            id: card.id,
-                            title: card.title,
-                            chapter-count: card.chapter-count,
-                            poster: card.poster,
-                        };
-                        detail: card.chapter > 0 ? @tr("Ch. {}", card.chapter) : "";
-                        unread: card.unread;
-                        clicked => {
-                            root.open-serie(card.id);
-                        }
-                    }
+                reached(cards) => {
+                    root.want(cards);
                 }
             }
             if BrowseData.continuing.length > 0: VerticalLayout {
