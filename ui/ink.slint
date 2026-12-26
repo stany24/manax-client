@@ -40,6 +40,8 @@ export component InkButton inherits Rectangle {
     in property <bool> menu;
     /// What an icon button does.
     in property <string> label;
+    /// Shows the `label` of an icon button under the pointer.
+    in property <bool> hint;
     in property <bool> primary;
     in property <bool> enabled: true;
     in property <length> control-height: Theme.control-height;
@@ -128,6 +130,10 @@ export component InkButton inherits Rectangle {
                 accessible-role: none;
             }
         }
+    }
+
+    if root.iconic && root.hint: Tooltip {
+        text: @markdown("\{root.label}");
     }
 
     if root.iconic: Image {

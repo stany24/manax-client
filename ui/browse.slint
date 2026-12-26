@@ -1,5 +1,5 @@
 import { PopupData } from "popup.slint";
-import { BulkAction, PopupKind } from "types.slint";
+import { PopupKind } from "types.slint";
 import { BrowseData } from "browse-data.slint";
 import { CategoriesData } from "categories.slint";
 import { FilterBar } from "filter.slint";
@@ -77,103 +77,6 @@ component Tab inherits Rectangle {
 }
 
 /// The recent tab, the one of every serie and one tab per library, or one tab per category.
-/// What can be done with the series selected.
-component SelectionBar inherits Rectangle {
-    property <bool> any: BrowseData.selected-count > 0;
-
-    background: Theme.colors.surface;
-
-    Rectangle {
-        y: 0px;
-        height: 1px;
-        background: Theme.colors.border;
-    }
-
-    VerticalLayout {
-        padding-left: Theme.page-padding;
-        padding-right: Theme.page-padding;
-        padding-top: Theme.spacing;
-        padding-bottom: Theme.spacing;
-
-        FlexboxLayout {
-            flex-wrap: wrap;
-            spacing: Theme.spacing;
-
-            Text {
-                text: @tr("{n} selected" | "{n} selected" % BrowseData.selected-count);
-                color: Theme.colors.foreground;
-                font-family: Theme.body-font;
-                font-size: Theme.font-size;
-                font-weight: 600;
-                height: Theme.control-height;
-                vertical-alignment: center;
-            }
-
-            InkButton {
-                text: @tr("Select all");
-                clicked => {
-                    BrowseData.select-all();
-                }
-            }
-
-            if BrowseData.can-mark: InkButton {
-                text: @tr("Mark read");
-                enabled: root.any;
-                clicked => {
-                    BrowseData.act(BulkAction.mark-read);
-                }
-            }
-
-            if BrowseData.can-mark: InkButton {
-                text: @tr("Mark unread");
-                enabled: root.any;
-                clicked => {
-                    BrowseData.act(BulkAction.mark-unread);
-                }
-            }
-
-            if BrowseData.can-categorize: InkButton {
-                text: @tr("Categories");
-                enabled: root.any;
-                clicked => {
-                    BrowseData.act(BulkAction.categories);
-                }
-            }
-
-            if BrowseData.can-rank: InkButton {
-                text: @tr("Rank");
-                enabled: root.any;
-                clicked => {
-                    BrowseData.act(BulkAction.rank);
-                }
-            }
-
-            if BrowseData.can-edit: InkButton {
-                text: @tr("Edit");
-                enabled: root.any;
-                clicked => {
-                    BrowseData.act(BulkAction.edit);
-                }
-            }
-
-            if BrowseData.can-delete: InkButton {
-                text: @tr("Delete");
-                enabled: root.any;
-                clicked => {
-                    BrowseData.act(BulkAction.delete);
-                }
-            }
-
-            InkButton {
-                text: @tr("Done");
-                clicked => {
-                    BrowseData.select-mode(false);
-                }
-            }
-        }
-    }
-}
-
 export component BrowseView inherits Rectangle {
     in property <[SerieRow]> rows;
     // A key of `Texts`, about the series of the library shown.
@@ -307,7 +210,7 @@ export component BrowseView inherits Rectangle {
                     width: body.width - self.x;
                     // The last card lines up with the page's content too.
                     right-padding: Theme.page-padding;
-                    height: body.height - self.y - (BrowseData.selecting && body.library ? actions.height : 0px);
+                    height: body.height - self.y;
                     rows: root.rows;
                     status: root.status;
                     columns-changed(columns) => {
@@ -325,13 +228,6 @@ export component BrowseView inherits Rectangle {
                         scope.focus();
                         BrowseData.pick-serie(id, range);
                     }
-                }
-
-                actions := SelectionBar {
-                    visible: BrowseData.selecting && body.library;
-                    y: body.height - self.height;
-                    width: body.width;
-                    height: self.preferred-height;
                 }
 
                 bar := FilterBar {

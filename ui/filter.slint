@@ -1,3 +1,4 @@
+import { BulkAction } from "types.slint";
 import { ScrollView } from "std-widgets.slint";
 import { BrowseData } from "browse-data.slint";
 import { InkButton, InkField, Pill } from "ink.slint";
@@ -175,6 +176,115 @@ component PeopleButton inherits HorizontalLayout {
     }
 }
 
+/// An icon of the selection, named under the pointer.
+component Tool inherits InkButton {
+    side: Theme.control-height;
+    // As high as the filters, but narrower: all of them leave room beside in the smallest window.
+    min-width: 32px;
+    max-width: 32px;
+    hint: true;
+}
+
+/// The button that starts a selection of series, then what can be done with them.
+component SelectionTools inherits HorizontalLayout {
+    property <bool> any: BrowseData.selected-count > 0;
+
+    spacing: 2px;
+    alignment: end;
+
+    if BrowseData.can-select && !BrowseData.selecting: Tool {
+        icon: @image-url("icons/select.svg");
+        label: @tr("Select");
+        clicked => {
+            BrowseData.select-mode(true);
+        }
+    }
+
+    if BrowseData.selecting: Text {
+        min-width: 20px;
+        height: Theme.control-height;
+        text: BrowseData.selected-count;
+        color: Theme.colors.foreground;
+        font-family: Theme.body-font;
+        font-size: Theme.font-size;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-label: @tr("{n} selected" | "{n} selected" % BrowseData.selected-count);
+    }
+
+    if BrowseData.selecting: Tool {
+        icon: @image-url("icons/select-all.svg");
+        label: @tr("Select all");
+        clicked => {
+            BrowseData.select-all();
+        }
+    }
+
+    if BrowseData.selecting && BrowseData.can-mark: Tool {
+        icon: @image-url("icons/eye.svg");
+        label: @tr("Mark read");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.mark-read);
+        }
+    }
+
+    if BrowseData.selecting && BrowseData.can-mark: Tool {
+        icon: @image-url("icons/eye-off.svg");
+        label: @tr("Mark unread");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.mark-unread);
+        }
+    }
+
+    if BrowseData.selecting && BrowseData.can-categorize: Tool {
+        icon: @image-url("icons/folder.svg");
+        label: @tr("Categories");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.categories);
+        }
+    }
+
+    if BrowseData.selecting && BrowseData.can-rank: Tool {
+        icon: @image-url("icons/star.svg");
+        label: @tr("Rank");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.rank);
+        }
+    }
+
+    if BrowseData.selecting && BrowseData.can-edit: Tool {
+        icon: @image-url("icons/edit.svg");
+        label: @tr("Edit");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.edit);
+        }
+    }
+
+    if BrowseData.selecting && BrowseData.can-delete: Tool {
+        icon: @image-url("icons/trash.svg");
+        label: @tr("Delete");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.delete);
+        }
+    }
+
+    if BrowseData.selecting: Tool {
+        icon: @image-url("icons/close.svg");
+        label: @tr("Done");
+        clicked => {
+            BrowseData.select-mode(false);
+        }
+    }
+}
+
 /// The filter and order of a library, in one bar over its grid; it wraps on narrow windows.
 export component FilterBar inherits Rectangle {
     property <[string]> sorts: [@tr("Name"), @tr("Random"), @tr("Last updated"), @tr("Date added"), @tr("Chapter count")];
@@ -197,143 +307,147 @@ export component FilterBar inherits Rectangle {
         padding-bottom: 4px;
         spacing: Theme.spacing;
 
-        FlexboxLayout {
+        HorizontalLayout {
             spacing: Theme.spacing;
 
-            InkField {
-                width: min(300px, root.width - 2 * Theme.page-padding);
-                icon: @image-url("icons/search.svg");
-                text <=> BrowseData.search;
-                placeholder: @tr("Search a title");
-                edited(text) => {
-                    BrowseData.search-edited(text);
-                }
-            }
+            FlexboxLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacing;
 
-            InkButton {
-                glyph: @image-url("icons/sort.svg");
-                text: root.sorts[BrowseData.sort] + (BrowseData.descending ? "  ↓" : "  ↑");
-                menu: true;
-                clicked => {
-                    sort-popup.show();
+                InkField {
+                    // Shorter beside the selection tools, for the buttons to stay on its line.
+                    width: clamp(root.width - 2 * Theme.page-padding - selection.preferred-width - 320px, 200px, 300px);
+                    icon: @image-url("icons/search.svg");
+                    text <=> BrowseData.search;
+                    placeholder: @tr("Search a title");
+                    edited(text) => {
+                        BrowseData.search-edited(text);
+                    }
                 }
 
-                sort-popup := PopupWindow {
-                    x: 0px;
-                    y: parent.height + 4px;
-                    width: 220px;
+                InkButton {
+                    glyph: @image-url("icons/sort.svg");
+                    text: root.sorts[BrowseData.sort] + (BrowseData.descending ? "  ↓" : "  ↑");
+                    menu: true;
+                    clicked => {
+                        sort-popup.show();
+                    }
 
-                    Panel {
-                        for name[index] in root.sorts: Option {
-                            text: name + (BrowseData.sort != index ? "" : BrowseData.descending ? "  ↓" : "  ↑");
-                            selected: BrowseData.sort == index;
-                            clicked => {
-                                BrowseData.sort-by(index);
+                    sort-popup := PopupWindow {
+                        x: 0px;
+                        y: parent.height + 4px;
+                        width: 220px;
+
+                        Panel {
+                            for name[index] in root.sorts: Option {
+                                text: name + (BrowseData.sort != index ? "" : BrowseData.descending ? "  ↓" : "  ↑");
+                                selected: BrowseData.sort == index;
+                                clicked => {
+                                    BrowseData.sort-by(index);
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            InkButton {
-                text: @tr("Status");
-                count: root.status-count();
-                menu: true;
-                clicked => {
-                    status-popup.show();
-                }
+                InkButton {
+                    text: @tr("Status");
+                    count: root.status-count();
+                    menu: true;
+                    clicked => {
+                        status-popup.show();
+                    }
 
-                status-popup := PopupWindow {
-                    x: 0px;
-                    y: parent.height + 4px;
-                    width: 220px;
-                    // Stays open: several statuses can be chosen.
-                    close-policy: close-on-click-outside;
+                    status-popup := PopupWindow {
+                        x: 0px;
+                        y: parent.height + 4px;
+                        width: 220px;
+                        // Stays open: several statuses can be chosen.
+                        close-policy: close-on-click-outside;
 
-                    Panel {
-                        for name[index] in root.statuses: Option {
-                            text: (BrowseData.status-states[index] == 2 ? "− " : "") + name;
-                            selected: BrowseData.status-states[index] == 1;
-                            excluded: BrowseData.status-states[index] == 2;
-                            clicked => {
-                                BrowseData.cycle-status(index);
+                        Panel {
+                            for name[index] in root.statuses: Option {
+                                text: (BrowseData.status-states[index] == 2 ? "− " : "") + name;
+                                selected: BrowseData.status-states[index] == 1;
+                                excluded: BrowseData.status-states[index] == 2;
+                                clicked => {
+                                    BrowseData.cycle-status(index);
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            InkButton {
-                text: @tr("Tags");
-                count: BrowseData.chosen-tags.length;
-                menu: true;
-                clicked => {
-                    tags-popup.show();
-                }
+                InkButton {
+                    text: @tr("Tags");
+                    count: BrowseData.chosen-tags.length;
+                    menu: true;
+                    clicked => {
+                        tags-popup.show();
+                    }
 
-                tags-popup := PopupWindow {
-                    x: 0px;
-                    y: parent.height + 4px;
-                    width: 320px;
-                    close-policy: close-on-click-outside;
+                    tags-popup := PopupWindow {
+                        x: 0px;
+                        y: parent.height + 4px;
+                        width: 320px;
+                        close-policy: close-on-click-outside;
 
-                    Panel {
-                        HorizontalLayout {
-                            spacing: Theme.spacing-small;
-                            alignment: start;
-                            Pill {
-                                text: @tr("Match any");
-                                state: BrowseData.match-all ? 0 : 1;
-                                clicked => {
-                                    BrowseData.set-match-all(0);
-                                }
-                            }
-
-                            Pill {
-                                text: @tr("Match all");
-                                state: BrowseData.match-all ? 1 : 0;
-                                clicked => {
-                                    BrowseData.set-match-all(1);
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.colors.border;
-                        }
-
-                        ScrollView {
-                            height: min(240px, tag-pills.preferred-height);
-                            tag-pills := FlexboxLayout {
-                                width: parent.visible-width;
+                        Panel {
+                            HorizontalLayout {
                                 spacing: Theme.spacing-small;
-                                for tag in BrowseData.tags: Pill {
-                                    text: tag.name;
-                                    state: tag.state;
+                                alignment: start;
+                                Pill {
+                                    text: @tr("Match any");
+                                    state: BrowseData.match-all ? 0 : 1;
                                     clicked => {
-                                        BrowseData.cycle-tag(tag.id);
+                                        BrowseData.set-match-all(0);
+                                    }
+                                }
+
+                                Pill {
+                                    text: @tr("Match all");
+                                    state: BrowseData.match-all ? 1 : 0;
+                                    clicked => {
+                                        BrowseData.set-match-all(1);
                                     }
                                 }
                             }
-                        }
 
-                        if BrowseData.tags.length == 0: Text {
-                            text: @tr("No tag available");
-                            color: Theme.colors.muted;
-                            wrap: word-wrap;
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.colors.border;
+                            }
+
+                            ScrollView {
+                                height: min(240px, tag-pills.preferred-height);
+                                tag-pills := FlexboxLayout {
+                                    width: parent.visible-width;
+                                    spacing: Theme.spacing-small;
+                                    for tag in BrowseData.tags: Pill {
+                                        text: tag.name;
+                                        state: tag.state;
+                                        clicked => {
+                                            BrowseData.cycle-tag(tag.id);
+                                        }
+                                    }
+                                }
+                            }
+
+                            if BrowseData.tags.length == 0: Text {
+                                text: @tr("No tag available");
+                                color: Theme.colors.muted;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }
+
+                if BrowseData.show-persons: PeopleButton { }
             }
 
-            if BrowseData.show-persons: PeopleButton { }
-
-            if BrowseData.can-select && !BrowseData.selecting: InkButton {
-                text: @tr("Select");
-                clicked => {
-                    BrowseData.select-mode(true);
-                }
+            VerticalLayout {
+                alignment: start;
+                selection := SelectionTools { }
             }
         }
 
