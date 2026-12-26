@@ -18,8 +18,10 @@ export global BrowseData {
     in property <bool> selecting;
     in property <int> selected-count;
     in property <bool> can-mark;
+    in property <bool> can-categorize;
+    in property <bool> can-rank;
     // Whether there is anything to select series for.
-    out property <bool> can-select: self.can-mark;
+    out property <bool> can-select: self.can-mark || self.can-categorize || self.can-rank;
     callback select-mode(bool);
     // A serie clicked while selecting; `range` with Shift.
     callback pick-serie(int, bool);

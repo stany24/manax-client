@@ -139,7 +139,7 @@ fn rename_of(name: String) -> Option<UserCategoryUpdateDto> {
 }
 
 /// The category the popup of a serie makes: `Some(None)` with the field left empty, as it is optional.
-fn new_category_of(name: String) -> Option<Option<UserCategoryCreateDto>> {
+pub(crate) fn new_category_of(name: String) -> Option<Option<UserCategoryCreateDto>> {
     match name.is_empty() {
         true => Some(None),
         false => category_of(name).map(Some),

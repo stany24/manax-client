@@ -1,9 +1,9 @@
 import { ListView } from "std-widgets.slint";
-import { AgeOption, FailureRow, PermissionRow, PopupKind, SerieOption, SplitRow } from "types.slint";
+import { AgeOption, FailureRow, PermissionRow, PopupKind, SerieOption, SplitRow, TagOption } from "types.slint";
 import { Permissions } from "permissions.slint";
 import { PasswordChecklist, PasswordChecks } from "password.slint";
 import { Texts } from "texts.slint";
-import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkRow, InkText, InkTextEdit } from "ink.slint";
+import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkRow, InkText, InkTextEdit, InkTriCheckBox } from "ink.slint";
 import { Theme } from "theme.slint";
 import { FolderPicker } from "folder-picker.slint";
 import { InverseForm, SerieEditData, SerieEditForm } from "serie-edit.slint";
@@ -110,6 +110,8 @@ export global PopupData {
     // How many series an action on several touches, and those it could not change.
     in property <int> count;
     in property <[FailureRow]> failures;
+    // Three state checkboxes: 0 unchanged, 1 add, 2 remove.
+    in-out property <[TagOption]> choices;
     // The MangaUpdates authors to pick one of, and its index; -1 for none.
     in property <[string]> candidates;
     in-out property <int> candidate;
@@ -208,6 +210,8 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.delete-tag { return @tr("Delete this tag?"); }
         if kind == PopupKind.bulk-read { return @tr("Mark as read?"); }
         if kind == PopupKind.bulk-unread { return @tr("Mark as unread?"); }
+        if kind == PopupKind.bulk-categories { return @tr("Categories"); }
+        if kind == PopupKind.bulk-rank { return @tr("Rank"); }
         if kind == PopupKind.bulk-failures { return @tr("Some series were not changed"); }
         if kind == PopupKind.delete-person { return @tr("Delete this person?"); }
         if kind == PopupKind.delete-user { return @tr("Delete this user?"); }
@@ -274,6 +278,52 @@ export component PopupLayer inherits Rectangle {
                 wrap: word-wrap;
                 init => {
                     scope.focus();
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-categories: VerticalLayout {
+                spacing: 8px;
+                if PopupData.choices.length == 0: InkText {
+                    text: @tr("You have no categories yet.");
+                    color: Theme.colors.muted;
+                }
+                for category[index] in PopupData.choices: InkTriCheckBox {
+                    text: category.name;
+                    state: category.state;
+                    toggled => {
+                        PopupData.choices[index].state = self.state;
+                        PopupData.edited();
+                    }
+                }
+
+                Field {
+                    label: @tr("New category");
+                    text <=> PopupData.name;
+                }
+            }
+            if PopupData.kind == PopupKind.bulk-rank: VerticalLayout {
+                spacing: 8px;
+                init => {
+                    scope.focus();
+                }
+                FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing: 6px;
+                    for rank[index] in PopupData.problems: InkChoice {
+                        text: rank;
+                        selected: PopupData.problem == index;
+                        clicked => {
+                            PopupData.problem = index;
+                            PopupData.edited();
+                        }
+                    }
+                    InkChoice {
+                        text: @tr("No rank");
+                        selected: PopupData.problem == PopupData.problems.length;
+                        clicked => {
+                            PopupData.problem = PopupData.problems.length;
+                            PopupData.edited();
+                        }
+                    }
                 }
             }
             if PopupData.kind == PopupKind.bulk-failures: VerticalLayout {

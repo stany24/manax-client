@@ -2573,3 +2573,6 @@ msgstr[0] "Semua bab dari {n} seri akan ditandai sudah dibaca."
 msgid "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
 msgid_plural "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
 msgstr[0] "Semua bab dari {n} seri akan ditandai belum dibaca. Posisi baca Anda di dalamnya akan hilang."
+
+msgid "No rank"
+msgstr "Tanpa peringkat"

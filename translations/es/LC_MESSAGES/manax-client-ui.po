@@ -2580,3 +2580,6 @@ msgid "Every chapter of {n} series will be marked as unread. Your reading positi
 msgid_plural "Every chapter of {n} series will be marked as unread. Your reading positions in them are lost."
 msgstr[0] "Todos los capítulos de {n} serie se marcarán como no leídos. Se perderán sus posiciones de lectura en ella."
 msgstr[1] "Todos los capítulos de {n} series se marcarán como no leídos. Se perderán sus posiciones de lectura en ellas."
+
+msgid "No rank"
+msgstr "Sin rango"
