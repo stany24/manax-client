@@ -99,9 +99,19 @@ mod tests {
         texts
     }
 
-    /// The French catalog: each text with its translations (one per plural form).
-    fn french() -> HashMap<Msg, Vec<String>> {
-        let po = read("translations/fr/LC_MESSAGES/manax-client-ui.po");
+    /// The codes of the bundled languages, sorted.
+    fn bundled() -> Vec<String> {
+        let mut bundled: Vec<String> = std::fs::read_dir(Path::new(ROOT).join("translations"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        bundled.sort();
+        bundled
+    }
+
+    /// The catalog of a language: each text with its translations (one per plural form).
+    fn catalog(language: &str) -> HashMap<Msg, Vec<String>> {
+        let po = read(format!("translations/{language}/LC_MESSAGES/manax-client-ui.po"));
         let mut catalog = HashMap::new();
         for block in po.split("\n\n") {
             let (mut context, mut id, mut plural, mut translations) = (String::new(), None, None, Vec::new());
@@ -152,38 +162,50 @@ mod tests {
     #[test]
     fn every_error_code_has_a_text_in_every_language() {
         let keys = keys();
-        let french = french();
         // The codes are small numbers; `from_code` only knows the defined ones.
         let codes: Vec<ErrorCode> = (0..10_000).filter_map(ErrorCode::from_code).collect();
         assert!(codes.len() > 50);
-        let missing: Vec<&str> = codes
-            .iter()
-            .map(|code| code.name())
-            .filter(|name| {
-                keys.get(*name)
-                    .is_none_or(|english| !translated(&french, &(String::new(), english.clone(), None)))
-            })
-            .collect();
-        assert!(missing.is_empty(), "no text in every language for {missing:?}");
+        for language in bundled() {
+            let catalog = catalog(&language);
+            let missing: Vec<&str> = codes
+                .iter()
+                .map(|code| code.name())
+                .filter(|name| {
+                    keys.get(*name)
+                        .is_none_or(|english| !translated(&catalog, &(String::new(), english.clone(), None)))
+                })
+                .collect();
+            assert!(missing.is_empty(), "no text in {language} for {missing:?}");
+        }
     }
 
     #[test]
     fn every_text_is_translated() {
-        let french = french();
-        let mut missing: Vec<Msg> = ui_texts()
-            .into_iter()
-            .filter(|text| !translated(&french, text))
-            .collect();
-        missing.sort();
-        assert!(missing.is_empty(), "not translated in French: {missing:?}");
+        for language in bundled() {
+            let catalog = catalog(&language);
+            let mut missing: Vec<Msg> = ui_texts()
+                .into_iter()
+                .filter(|text| !translated(&catalog, text))
+                .collect();
+            missing.sort();
+            assert!(missing.is_empty(), "not translated in {language}: {missing:?}");
+        }
     }
 
     #[test]
     fn every_translation_is_used() {
         let texts = ui_texts();
-        let mut unused: Vec<Msg> = french().into_keys().filter(|text| !texts.contains(text)).collect();
-        unused.sort();
-        assert!(unused.is_empty(), "translated but not in the UI: {unused:?}");
+        for language in bundled() {
+            let mut unused: Vec<Msg> = catalog(&language)
+                .into_keys()
+                .filter(|text| !texts.contains(text))
+                .collect();
+            unused.sort();
+            assert!(
+                unused.is_empty(),
+                "translated in {language} but not in the UI: {unused:?}"
+            );
+        }
     }
 
     #[test]
@@ -205,13 +227,8 @@ mod tests {
             .find(|line| line.contains("property <[string]> codes:"))
             .unwrap();
         let codes = line.split_once(':').unwrap().1.trim().trim_end_matches(';');
-        let mut bundled: Vec<String> = std::fs::read_dir(Path::new(ROOT).join("translations"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        bundled.sort();
         let expected = std::iter::once("en".to_string())
-            .chain(bundled)
+            .chain(bundled())
             .map(|code| format!("\"{code}\""));
         assert_eq!(codes, format!("[{}]", expected.collect::<Vec<_>>().join(", ")));
     }
