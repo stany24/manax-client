@@ -164,8 +164,11 @@ export component TagsView inherits Rectangle {
     VerticalLayout {
         PageHeader {
             title: @tr("Tags ({})", TagsData.count);
+            whole-title: true;
             InkField {
-                width: 200px;
+                min-width: 120px;
+                preferred-width: 200px;
+                max-width: 200px;
                 icon: @image-url("icons/search.svg");
                 placeholder: @tr("Search a tag");
                 text <=> TagsData.search;
