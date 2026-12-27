@@ -1,5 +1,6 @@
-//! The home page: the recent tab, then one of every serie and one per library, each with its filtered grid. The categories page is the same
-//! page with one tab per category of the user and no recent tab.
+//! The home page: the recent tab, then one of every serie and one per library, each with its filtered grid. The
+//! categories page is the same page with one tab per category of the user and no recent tab. The page alone follows
+//! the store: it tells its tabs of every change, and loads the one shown again when what the user may see changes.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -19,6 +20,7 @@ use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
 use crate::store::{Change, Domain, Load};
 use crate::ui_int::{to_ui, ui_index};
+use crate::view::{self, View};
 use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, bulk, categories, collate};
 
 /// The tab id of the recent tab, and of no tab on the categories page; library and category ids start at 1.
@@ -53,6 +55,7 @@ impl Categories {
 
 #[derive(Default)]
 struct BrowseState {
+    shown: bool,
     /// The library shown, `ALL` or `RECENT`.
     selected: i64,
     /// Made when their tab is first shown; each keeps its scroll position.
@@ -90,7 +93,7 @@ impl BrowsePage {
                 ..BrowseState::default()
             }),
         });
-        app.store().subscribe(&page, changed);
+        view::subscribe(app, &page);
         page
     }
 
@@ -121,6 +124,11 @@ impl BrowsePage {
     pub fn grid(&self) -> Option<Rc<SeriesPage>> {
         let state = self.state.borrow();
         state.grids.get(&state.selected).cloned()
+    }
+
+    /// The grids made so far, of the tab shown and of the others.
+    fn grids(&self) -> Vec<Rc<SeriesPage>> {
+        self.state.borrow().grids.values().cloned().collect()
     }
 }
 
@@ -225,7 +233,8 @@ fn edit(app: &Rc<App>, page: &Rc<BrowsePage>, change: impl FnOnce(&SeriesPage)) 
 /// Binds the page to the browse view, loads what it needs and shows its tab.
 pub fn opened(app: &Rc<App>, page: &Rc<BrowsePage>) {
     {
-        let state = page.state.borrow();
+        let mut state = page.state.borrow_mut();
+        state.shown = true;
         let data = app.window();
         let data = data.global::<BrowseData>();
         data.set_tabs(ModelRc::from(state.tabs.clone()));
@@ -234,17 +243,23 @@ pub fn opened(app: &Rc<App>, page: &Rc<BrowsePage>) {
         data.set_person_query(state.person_query.as_str().into());
         data.set_home(page.recent().is_some());
     }
+    load_shared(app, page);
+    sync_tabs(app, page);
+    show_tab(app, page);
+}
+
+/// Asks for what every tab needs, and offers what the user may do.
+fn load_shared(app: &Rc<App>, page: &Rc<BrowsePage>) {
     app.store().ensure_catalogs(app);
     app.store().ensure_series(app);
     bulk::show_actions(app);
     if page.recent().is_none() {
         categories::opened(app);
     }
-    sync_tabs(app, page);
-    show_tab(app, page);
 }
 
 pub fn closed(app: &Rc<App>, page: &Rc<BrowsePage>) {
+    page.state.borrow_mut().shown = false;
     hide_tab(app, page);
 }
 
@@ -289,7 +304,7 @@ fn show_tab(app: &Rc<App>, page: &Rc<BrowsePage>) {
         .borrow_mut()
         .grids
         .entry(selected)
-        .or_insert_with(|| SeriesPage::new(app, source, filter.clone()))
+        .or_insert_with(|| SeriesPage::new(source, filter.clone()))
         .clone();
     series::use_filter(app, &grid, filter);
     series::opened(app, &grid);
@@ -497,44 +512,59 @@ fn forget_gone(app: &Rc<App>, domain: Domain) -> bool {
 
 /// Applies a change of the filters to every grid of the page.
 fn refilter_all(app: &Rc<App>, page: &Rc<BrowsePage>) {
-    let grids: Vec<Rc<SeriesPage>> = page.state.borrow().grids.values().cloned().collect();
-    for grid in grids {
+    for grid in page.grids() {
         series::refilter(app, &grid);
     }
 }
 
-/// Follows the store: the libraries, the tags and persons the filters offer, and what the user may do to the series.
-fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
-    match change {
-        Change::Resync if is_current(app, page) => {
-            app.store().ensure_catalogs(app);
-            app.store().ensure_series(app);
-            if page.recent().is_none() {
-                categories::reload(app);
+impl View for BrowsePage {
+    fn shown(&self) -> bool {
+        self.state.borrow().shown
+    }
+
+    fn load(app: &Rc<App>, page: &Rc<Self>) {
+        load_shared(app, page);
+        match (page.grid(), page.recent()) {
+            (Some(grid), _) => series::load_shown(app, &grid),
+            (None, Some(recent)) => recent::load(app, &recent),
+            (None, None) => {}
+        }
+    }
+
+    fn shows(&self, change: &Change) -> bool {
+        matches!(change, Change::Catalog(Domain::Tags | Domain::Persons))
+    }
+
+    fn render(app: &Rc<App>, page: &Rc<Self>) {
+        sync_tabs(app, page);
+        show_filter(app, page);
+    }
+
+    /// The tabs hidden, and those of a page hidden, follow too: they are shown again as they were left.
+    fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
+        match change {
+            Change::Catalog(Domain::Libraries) if page.recent().is_some() => {
+                set_status(app, page, String::new());
+                sync_tabs(app, page);
             }
-        }
-        Change::Catalog(Domain::Libraries) if page.recent().is_some() => {
-            set_status(app, page, String::new());
-            sync_tabs(app, page);
-        }
-        Change::CatalogFailed(Domain::Libraries, key) if page.recent().is_some() => set_status(app, page, key.clone()),
-        Change::Catalog(domain @ (Domain::Tags | Domain::Persons)) => {
-            if forget_gone(app, *domain) {
+            Change::CatalogFailed(Domain::Libraries, key) if page.recent().is_some() => {
+                set_status(app, page, key.clone());
+            }
+            Change::Catalog(domain @ (Domain::Tags | Domain::Persons)) if forget_gone(app, *domain) => {
                 refilter_all(app, page);
-                show_filter(app, page);
             }
-        }
-        // They arrive after the first page of a session is opened.
-        Change::Permissions => bulk::show_actions(app),
-        Change::Features => {
-            bulk::show_actions(app);
             // With the person filter gone, no person filters.
-            if !persons_on(app) {
+            Change::Features if !persons_on(app) => {
                 app.filters.for_each(|filter| filter.persons.clear());
                 refilter_all(app, page);
             }
-            show_filter(app, page);
+            _ => {}
         }
-        _ => {}
+        if let Some(recent) = page.recent() {
+            recent::changed(app, &recent, change);
+        }
+        for grid in page.grids() {
+            series::changed(app, &grid, change);
+        }
     }
 }

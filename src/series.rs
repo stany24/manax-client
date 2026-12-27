@@ -66,14 +66,12 @@ pub struct SeriesPage {
 
 impl SeriesPage {
     /// Follows the store as long as it lives.
-    pub fn new(app: &Rc<App>, source: Source, filter: SharedFilter) -> Rc<Self> {
-        let page = Rc::new(Self {
+    pub fn new(source: Source, filter: SharedFilter) -> Rc<Self> {
+        Rc::new(Self {
             source: RefCell::new(source),
             filter: RefCell::new(filter),
             state: RefCell::default(),
-        });
-        app.store().subscribe(&page, changed);
-        page
+        })
     }
 
     /// The filter of the grid; [`refilter`] applies a change to it.
@@ -286,7 +284,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 /// Binds the page to the series view and puts its scroll position back; loads the series the first time.
 pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let window = app.window();
-    let first = {
+    {
         let mut state = page.state.borrow_mut();
         window.set_serie_rows(ModelRc::from(state.rows.clone()));
         window.set_series_status(state.status.as_str().into());
@@ -302,13 +300,18 @@ pub fn opened(app: &Rc<App>, page: &Rc<SeriesPage>) {
         // The list reports its height only when it changes, and every grid shares it: a page bound for the first
         // time would load a single screen row.
         state.height = window.get_series_viewport_height();
-        matches!(state.load, Load::NotStarted)
-    };
-    if first {
+    }
+    load_shown(app, page);
+}
+
+/// Loads what the grid on screen lacks: its series, how far the user is in them, the posters.
+pub fn load_shown(app: &Rc<App>, page: &Rc<SeriesPage>) {
+    if page.state.borrow().load == Load::NotStarted {
         load(app, page);
     } else {
-        update_visible(app, page);
+        app.store().ensure_progress(app);
     }
+    update_visible(app, page);
 }
 
 /// Saves the scroll position and keeps only the posters on screen, so coming back shows them at once.
@@ -518,22 +521,17 @@ fn is_current(app: &Rc<App>, page: &Rc<SeriesPage>) -> bool {
     app.current_series().is_some_and(|current| Rc::ptr_eq(&current, page))
 }
 
-/// Follows the store: the series as they are loaded, created, renamed and removed, and their posters.
-fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
+/// Told of every change by the page: the series as they are loaded, created, renamed and removed, and their posters.
+/// The page loads the grid on screen again itself ([`load_shown`]).
+pub fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
     let state = page.state.borrow().load;
     let done = state == Load::Done;
     match change {
         Change::Resync => {
-            {
-                let mut state = page.state.borrow_mut();
-                // The grid stays as it is until the series come back, without its posters.
-                state.drop_posters();
-                state.load = Load::NotStarted;
-            }
-            if is_current(app, page) {
-                load(app, page);
-                update_visible(app, page);
-            }
+            let mut state = page.state.borrow_mut();
+            // The grid stays as it is until the series come back, without its posters.
+            state.drop_posters();
+            state.load = Load::NotStarted;
         }
         Change::SeriesLoaded if state == Load::Loading => build(app, page),
         Change::SeriesFailed(key) if state == Load::Loading => {
