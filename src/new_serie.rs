@@ -6,7 +6,6 @@ use std::rc::Rc;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::serie::SerieCreateDto;
 use slint::ComponentHandle;
-use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
 use crate::navigation::Page;
@@ -27,27 +26,19 @@ pub fn show(app: &App) {
 }
 
 fn create(app: &Rc<App>) {
-    let (sender, mut created) = mpsc::unbounded_channel();
     let popup = Popup::checked(
         PopupKind::NewSerie,
         NameForm(String::new()),
         |title| Some(SerieCreateDto { title }).filter(|serie| !serie.title.is_empty()),
-        move |api, serie| {
-            let sender = sender.clone();
-            async move {
-                let title = serie.title.clone();
-                let id = api.create_serie(&serie).await?;
-                let _ = sender.send((id, title));
-                Ok(())
-            }
+        |api, serie| async move {
+            let id = api.create_serie(&serie).await?;
+            Ok((id, serie.title))
         },
-    );
-    popup::open(app, popup);
-    let app = app.clone();
-    App::spawn(async move {
-        // None when the popup was cancelled or closed with its page.
-        if let Some((id, title)) = created.recv().await {
-            app.open_page(Page::Serie(SeriePage::new(&app, id, title)));
+    )
+    .then(|app, (id, title), open| {
+        if open {
+            app.open_page(Page::Serie(SeriePage::new(app, id, title)));
         }
     });
+    popup::open(app, popup);
 }

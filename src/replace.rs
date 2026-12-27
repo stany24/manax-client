@@ -63,7 +63,7 @@ pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
     let popup = Popup::new(PopupKind::ReplaceChapter, form, move |api, ()| {
         send(api, source.clone(), sent.clone())
     })
-    .then(|app| notices::show(app, "ReplacementQueued"));
+    .then(|app, (), _| notices::show(app, "ReplacementQueued"));
     let popup = popup::open(app, popup);
 
     let chapter_id = chapter.id;

@@ -9,11 +9,13 @@ use std::sync::Arc;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
+use crate::session::Session;
 use crate::store::{Change, Stage};
 use crate::ui_int::to_ui;
-use crate::{AgeOption, AppWindow, PopupData, PopupKind};
+use crate::{AgeOption, AppWindow, PopupData, PopupKind, notices};
 
 /// What a popup asks for. Each form lives beside the page opening it.
 pub trait Form: 'static {
@@ -30,48 +32,54 @@ pub trait Form: 'static {
     fn read(&self, app: &Rc<App>) -> Option<Self::Value>;
 }
 
-pub type Call = Pin<Box<dyn Future<Output = Result<(), ApiError>> + Send>>;
-
 /// What is asked of the open popup.
 type Ask<T> = dyn Fn(&Rc<App>) -> T;
-type Done = Box<Ask<()>>;
-type Submit = dyn Fn(&Rc<App>, Arc<ManaxApi>) -> Option<Call>;
+type Call<T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send>>;
+/// Makes the call of the confirm button; `None` when the form is not ready.
+type Submit<T> = dyn Fn(&Rc<App>, Arc<ManaxApi>) -> Option<Call<T>>;
+/// What follows a call that succeeded, given what it answered and whether the popup was still open.
+type Done<T> = dyn Fn(&Rc<App>, T, bool);
+/// The call sent, then what follows it when it succeeded; `None` once the session ended.
+type Sent = Pin<Box<dyn Future<Output = Option<Result<Finish, ApiError>>>>>;
+/// Sends what the form reads; `None` when it is not ready.
+type SendForm = dyn Fn(&Rc<App>, Session) -> Option<Sent>;
+type Finish = Box<dyn FnOnce(&Rc<App>, bool)>;
 
-pub struct Popup {
+/// A popup to [`open`], whose call answers a `T`.
+pub struct Popup<T> {
     kind: PopupKind,
-    fill: Done,
-    changed: Done,
+    fill: Box<Ask<()>>,
+    changed: Box<Ask<()>>,
     ready: Box<Ask<bool>>,
-    /// The call of the confirm button; `None` when the form is not ready.
-    call: Box<Submit>,
-    done: Option<Done>,
+    call: Box<Submit<T>>,
+    done: Rc<Done<T>>,
 }
 
-impl Popup {
+impl<T: Send + 'static> Popup<T> {
     /// `send` makes the call of the confirm button from what the form reads.
     pub fn new<F, R>(kind: PopupKind, form: F, send: impl Fn(Arc<ManaxApi>, F::Value) -> R + 'static) -> Self
     where
         F: Form,
-        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+        R: Future<Output = Result<T, ApiError>> + Send + 'static,
     {
         Self::checked(kind, form, Some, send)
     }
 
     /// As `new`, with what `build` makes of the fields, the DTO the call sends: `None` when the server would refuse it.
-    pub fn checked<F, T, R>(
+    pub fn checked<F, D, R>(
         kind: PopupKind,
         form: F,
-        build: impl Fn(F::Value) -> Option<T> + 'static,
-        send: impl Fn(Arc<ManaxApi>, T) -> R + 'static,
+        build: impl Fn(F::Value) -> Option<D> + 'static,
+        send: impl Fn(Arc<ManaxApi>, D) -> R + 'static,
     ) -> Self
     where
         F: Form,
-        T: 'static,
-        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+        D: 'static,
+        R: Future<Output = Result<T, ApiError>> + Send + 'static,
     {
         let form = Rc::new(form);
         let (filled, changed) = (form.clone(), form.clone());
-        let read: Rc<Ask<Option<T>>> = Rc::new(move |app| form.read(app).and_then(&build));
+        let read: Rc<Ask<Option<D>>> = Rc::new(move |app| form.read(app).and_then(&build));
         let ready = read.clone();
         Self {
             kind,
@@ -79,7 +87,7 @@ impl Popup {
             changed: Box::new(move |app| changed.changed(app)),
             ready: Box::new(move |app| ready(app).is_some()),
             call: Box::new(move |app, api| Some(Box::pin(send(api, read(app)?)))),
-            done: None,
+            done: Rc::new(|_, _, _| ()),
         }
     }
 
@@ -90,17 +98,28 @@ impl Popup {
         send: impl Fn(Arc<ManaxApi>) -> R + 'static,
     ) -> Self
     where
-        R: Future<Output = Result<(), ApiError>> + Send + 'static,
+        R: Future<Output = Result<T, ApiError>> + Send + 'static,
     {
         Self::new(kind, Confirmation(name.into()), move |api, ()| send(api))
     }
 
-    /// Runs after the call succeeded.
-    pub fn then(mut self, done: impl Fn(&Rc<App>) + 'static) -> Self {
-        self.done = Some(Box::new(done));
+    /// Runs after the call succeeded, with what it answered, even when the user left the popup meanwhile: its last
+    /// argument is whether they had not. Once they left, it opens no page and no popup.
+    pub fn then(mut self, done: impl Fn(&Rc<App>, T, bool) + 'static) -> Self {
+        self.done = Rc::new(done);
         self
     }
+}
 
+/// The popup shown, or one that was.
+pub struct OpenPopup {
+    kind: PopupKind,
+    changed: Box<Ask<()>>,
+    ready: Box<Ask<bool>>,
+    send: Box<SendForm>,
+}
+
+impl OpenPopup {
     /// Shows what arrived since the popup opened, then checks the form again. Nothing happens once it is closed.
     pub fn update(self: &Rc<Self>, app: &Rc<App>, show: impl FnOnce(&AppWindow)) {
         if is_open(app, self) {
@@ -207,10 +226,30 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 }
 
 /// Shows the popup in place of any other.
-pub fn open(app: &Rc<App>, popup: Popup) -> Rc<Popup> {
+pub fn open<T: Send + 'static>(app: &Rc<App>, popup: Popup<T>) -> Rc<OpenPopup> {
     close(app);
-    let popup = Rc::new(popup);
     (popup.fill)(app);
+    let Popup {
+        kind,
+        changed,
+        ready,
+        call,
+        done,
+        ..
+    } = popup;
+    let popup = Rc::new(OpenPopup {
+        kind,
+        changed,
+        ready,
+        send: Box::new(move |app, session| {
+            let call = call(app, session.api())?;
+            let done = done.clone();
+            Some(Box::pin(async move {
+                let result = session.ask(|_| call).await?;
+                Some(result.map(|answer| Box::new(move |app: &Rc<App>, open| done(app, answer, open)) as Finish))
+            }))
+        }),
+    });
     let window = app.window();
     let data = window.global::<PopupData>();
     data.set_busy(false);
@@ -222,7 +261,21 @@ pub fn open(app: &Rc<App>, popup: Popup) -> Rc<Popup> {
     popup
 }
 
-fn is_open(app: &App, popup: &Rc<Popup>) -> bool {
+/// Opens the popup and waits for what its call answers, given even when the user left the popup during the call. `None`
+/// when they left it without a call that succeeded.
+pub async fn ask<T: Send + 'static>(app: &Rc<App>, popup: Popup<T>) -> Option<T> {
+    let (sender, mut answers) = mpsc::unbounded_channel();
+    // Leaving the popup drops it, and the sender with it once no call is out.
+    open(
+        app,
+        popup.then(move |_, answer, _| {
+            let _ = sender.send(answer);
+        }),
+    );
+    answers.recv().await
+}
+
+fn is_open(app: &App, popup: &Rc<OpenPopup>) -> bool {
     app.popup.borrow().as_ref().is_some_and(|open| Rc::ptr_eq(open, popup))
 }
 
@@ -248,7 +301,7 @@ pub fn revalidate(app: &Rc<App>) {
     validate(app);
 }
 
-/// Sends the form; `then` also runs once the server took it.
+/// Sends the form; `then` runs once the server took it, unless the user left the popup meanwhile.
 pub fn confirm_then(app: &Rc<App>, then: impl FnOnce(&Rc<App>) + 'static) {
     let Some(popup) = app.popup.borrow().clone() else {
         return;
@@ -260,33 +313,35 @@ pub fn confirm_then(app: &Rc<App>, then: impl FnOnce(&Rc<App>) + 'static) {
         return;
     }
     let Some(session) = app.session() else { return };
-    let Some(call) = (popup.call)(app, session.api()) else {
+    let Some(sent) = (popup.send)(app, session.clone()) else {
         return;
     };
     data.set_busy(true);
     data.set_error(Default::default());
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session.ask(|_| call).await else {
-            return;
-        };
+        let Some(result) = sent.await else { return };
         match result {
-            Ok(()) => {
-                if is_open(&app, &popup) {
+            Ok(finish) => {
+                let open = is_open(&app, &popup);
+                if open {
                     close(&app);
                 }
-                if let Some(done) = &popup.done {
-                    done(&app);
+                finish(&app, open);
+                if open {
+                    then(&app);
                 }
-                then(&app);
             }
             Err(error) => {
+                // May end the session, and close the popup with its page.
                 let key = session.failed(&error);
                 if is_open(&app, &popup) {
                     let window = app.window();
                     let data = window.global::<PopupData>();
                     data.set_busy(false);
                     data.set_error(key.into());
+                } else if session.is_current() {
+                    notices::show(&app, &key);
                 }
             }
         }
@@ -295,7 +350,7 @@ pub fn confirm_then(app: &Rc<App>, then: impl FnOnce(&Rc<App>) + 'static) {
 
 /// Offers the age ratings in the popup: with the feature on, to those who may read them. `select_first` picks
 /// the lowest when none is chosen. Returns whether they are offered.
-pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -> bool {
+pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<OpenPopup>, select_first: bool) -> bool {
     if !app.store().allows(Permission::ReadAgeRatings) {
         return false;
     }
@@ -317,7 +372,7 @@ pub fn offer_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) -
     true
 }
 
-fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>, select_first: bool) {
+fn show_age_ratings(app: &Rc<App>, popup: &Rc<OpenPopup>, select_first: bool) {
     let Stage::Ready(ratings) = app.store().age_ratings() else {
         return;
     };

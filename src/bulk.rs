@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::batch::{
@@ -14,11 +14,12 @@ use manax_library::dto::user_category::UserCategoryCreateDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Form, OpenPopup, Popup};
 use crate::series::{self, SeriesPage};
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::{
     AgeOption, AppWindow, BrowseData, BulkAction, FailureRow, PopupData, PopupKind, TagOption, categories, collate,
+    notices,
 };
 
 /// The serie and the title of each serie selected, in the order shown.
@@ -94,38 +95,30 @@ impl Form for Count {
     }
 }
 
-/// The series a call of several could not change, filled by the call and read once it succeeded.
-#[derive(Clone, Default)]
-struct Failures(Arc<Mutex<Vec<BatchFailureDto>>>);
-
-impl Failures {
-    async fn keep(self, call: impl Future<Output = Result<Vec<BatchFailureDto>, ApiError>>) -> Result<(), ApiError> {
-        let failed = call.await?;
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = failed;
-        Ok(())
+/// Names the series that could not be changed, and why; they stay selected. Once the user left, a notice tells there
+/// are some.
+fn report(app: &Rc<App>, failed: &[BatchFailureDto], selected: &Selected, open: bool) {
+    if failed.is_empty() {
+        return;
     }
-
-    /// Names the series that could not be changed, and why; they stay selected.
-    fn report(&self, app: &Rc<App>, selected: &Selected) {
-        let failed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if failed.is_empty() {
-            return;
-        }
-        let rows: Vec<FailureRow> = failed
-            .iter()
-            .map(|failure| {
-                let title = selected.iter().find(|(id, _)| *id == failure.serie_id);
-                FailureRow {
-                    title: title.map_or_else(String::new, |(_, title)| title.clone()).into(),
-                    reason: failure.code.name().into(),
-                }
-            })
-            .collect();
-        popup::open(
-            app,
-            Popup::new(PopupKind::BulkFailures, Report(rows), |_, ()| async { Ok(()) }),
-        );
+    if !open {
+        notices::show(app, "BulkFailures");
+        return;
     }
+    let rows: Vec<FailureRow> = failed
+        .iter()
+        .map(|failure| {
+            let title = selected.iter().find(|(id, _)| *id == failure.serie_id);
+            FailureRow {
+                title: title.map_or_else(String::new, |(_, title)| title.clone()).into(),
+                reason: failure.code.name().into(),
+            }
+        })
+        .collect();
+    popup::open(
+        app,
+        Popup::new(PopupKind::BulkFailures, Report(rows), |_, ()| async { Ok(()) }),
+    );
 }
 
 struct Report(Vec<FailureRow>);
@@ -152,19 +145,16 @@ fn open<F, T, R>(
     selected: Selected,
     send: impl Fn(Arc<ManaxApi>, T) -> R + 'static,
     done: impl Fn(&Rc<App>) + 'static,
-) -> Rc<Popup>
+) -> Rc<OpenPopup>
 where
     F: Form,
     T: 'static,
     R: Future<Output = Result<Vec<BatchFailureDto>, ApiError>> + Send + 'static,
 {
-    let failures = Failures::default();
-    let kept = failures.clone();
-    let popup =
-        Popup::checked(kind, form, build, move |api, value| kept.clone().keep(send(api, value))).then(move |app| {
-            done(app);
-            failures.report(app, &selected);
-        });
+    let popup = Popup::checked(kind, form, build, send).then(move |app, failed: Vec<BatchFailureDto>, open| {
+        done(app);
+        report(app, &failed, &selected, open);
+    });
     popup::open(app, popup)
 }
 

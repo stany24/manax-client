@@ -25,6 +25,7 @@ export component NoticeStack inherits VerticalLayout {
         if notice.key == "RankSet" { return @tr("Rating saved."); }
         if notice.key == "IssueReported" { return @tr("Issue reported."); }
         if notice.key == "ReplacementQueued" { return @tr("The new file is sent: the chapter updates once processed."); }
+        if notice.key == "BulkFailures" { return @tr("Some series were not changed"); }
         return Texts.text(notice.key);
     }
 

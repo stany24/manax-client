@@ -126,7 +126,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             "",
             |api| async move { api.clear_history().await },
         )
-        .then(|app| {
+        .then(|app, (), _| {
             let Some(page) = app.current_history() else { return };
             {
                 let mut state = page.state.borrow_mut();

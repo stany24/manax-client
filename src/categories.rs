@@ -32,7 +32,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             category_of,
             |api, category| async move { api.create_category(&category).await.map(drop) },
         )
-        .then(reload);
+        .then(|app, (), _| reload(app));
         popup::open(&app, popup);
     }));
 
@@ -45,7 +45,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             rename_of,
             move |api, category| async move { api.update_category(id, &category).await },
         )
-        .then(reload);
+        .then(|app, (), _| reload(app));
         popup::open(&app, popup);
     }));
 
@@ -55,7 +55,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let popup = Popup::confirmation(PopupKind::DeleteCategory, category.name, move |api| async move {
             api.delete_category(id).await
         })
-        .then(reload);
+        .then(|app, (), _| reload(app));
         popup::open(&app, popup);
     }));
 

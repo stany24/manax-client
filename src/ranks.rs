@@ -2,7 +2,7 @@
 //! there. Deleting offers to move the series ranked this way to the neighbouring rank, only where there is one. The
 //! rank of the user on a serie page is picked with [`choose`].
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use manax_library::dto::permission::Permission;
@@ -172,19 +172,16 @@ pub fn choose(app: &Rc<App>, serie_id: i64) {
     let Some(mut ranks) = app.store().ranks() else { return };
     let current = app.store().my_rank(serie_id);
     ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
-    // What the confirmed call picked, for the store once the server took it.
-    let picked = Rc::new(Cell::new(None));
-    let popup = Popup::new(PopupKind::ChooseRank, ChoiceForm { ranks, current }, {
-        let picked = picked.clone();
-        move |api, rank_id| {
-            picked.set(Some(rank_id));
-            async move { api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await }
-        }
-    })
-    .then(move |app| {
-        if let Some(rank_id) = picked.get() {
-            app.store().rank_given(app, serie_id, Some(rank_id));
-        }
+    let popup = Popup::new(
+        PopupKind::ChooseRank,
+        ChoiceForm { ranks, current },
+        move |api, rank_id| async move {
+            api.set_my_rank(&UserRankCreateDto { serie_id, rank_id }).await?;
+            Ok(rank_id)
+        },
+    )
+    .then(move |app, rank_id, _| {
+        app.store().rank_given(app, serie_id, Some(rank_id));
         notices::show(app, "RankSet");
     });
     popup::open(app, popup);
