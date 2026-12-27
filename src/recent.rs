@@ -59,14 +59,11 @@ struct RecentState {
 }
 
 impl Recent {
-    /// Follows the store as long as it lives.
     pub fn new(app: &Rc<App>) -> Rc<Self> {
-        let recent = Rc::new(Self {
+        Rc::new(Self {
             open: OpenChapter::new(app),
             ..Self::default()
-        });
-        app.store().subscribe(&recent, changed);
-        recent
+        })
     }
 }
 
@@ -112,6 +109,11 @@ pub fn opened(app: &Rc<App>, recent: &Rc<Recent>) {
         data.set_updated(ModelRc::from(state.updated.clone()));
     }
     render(app, recent);
+    load(app, recent);
+}
+
+/// Asks for what the tab shows again.
+pub fn load(app: &Rc<App>, recent: &Rc<Recent>) {
     refresh(app, recent);
     refresh_latest(app, recent);
 }
@@ -394,8 +396,9 @@ fn poster_width(app: &App) -> f32 {
     POSTER_WIDTH.max(app.window().global::<CardMetrics>().get_max_width())
 }
 
-/// Follows the store: the series and what their cards show, and what changes the series in progress.
-fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
+/// Told of every change by the page: the series and what their cards show, and what changes the series in progress.
+/// The page loads the tab again itself ([`load`]).
+pub fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
     recent.state.borrow_mut().pictures.invalidate(change);
     match change {
         Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
@@ -410,16 +413,6 @@ fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             refresh_later(app, recent);
             refresh_latest_later(app, recent);
             render(app, recent);
-        }
-        Change::Resync => {
-            if recent.state.borrow().shown {
-                refresh(app, recent);
-                refresh_latest(app, recent);
-            }
-        }
-        Change::Permissions if recent.state.borrow().shown => {
-            refresh(app, recent);
-            refresh_latest(app, recent);
         }
         // Off, the featured series show their poster.
         Change::Features => {
