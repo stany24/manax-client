@@ -503,7 +503,7 @@ fn refilter_all(app: &Rc<App>, page: &Rc<BrowsePage>) {
     }
 }
 
-/// Follows the store: the libraries, and the tags and persons the filters offer.
+/// Follows the store: the libraries, the tags and persons the filters offer, and what the user may do to the series.
 fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
     match change {
         Change::Resync if is_current(app, page) => {
@@ -524,7 +524,10 @@ fn changed(app: &Rc<App>, page: &Rc<BrowsePage>, change: &Change) {
                 show_filter(app, page);
             }
         }
+        // They arrive after the first page of a session is opened.
+        Change::Permissions => bulk::show_actions(app),
         Change::Features => {
+            bulk::show_actions(app);
             // With the person filter gone, no person filters.
             if !persons_on(app) {
                 app.filters.for_each(|filter| filter.persons.clear());
