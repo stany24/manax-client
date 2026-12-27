@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use manax_library::api::ApiError;
 use slint::{ComponentHandle, ModelRc, VecModel};
-use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::chapters::{self, name_of};
@@ -135,7 +134,6 @@ impl Form for MergeForm {
 
 /// Asks which split chapters to merge and merges them; ends once the popup is closed.
 pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
-    let (sender, mut closed) = mpsc::unbounded_channel();
     let rows: Vec<SplitRow> = found
         .iter()
         .map(|split| SplitRow {
@@ -153,7 +151,6 @@ pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
         .collect();
     let popup = Popup::new(PopupKind::MergeChapters, MergeForm(rows), move |_, checked| {
         let selected: Vec<Split> = checked.iter().filter_map(|&index| found.get(index).cloned()).collect();
-        let sender = sender.clone();
         async move {
             let mut failure = None;
             // The others are merged even when one cannot be.
@@ -163,15 +160,10 @@ pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
                     failure = Some(ApiError::Decode(error.to_string()));
                 }
             }
-            if failure.is_none() {
-                let _ = sender.send(());
-            }
             failure.map_or(Ok(()), Err)
         }
     });
-    popup::open(app, popup);
-    // Cancelling drops the popup, and the sender with it.
-    closed.recv().await;
+    popup::ask(app, popup).await;
 }
 
 #[cfg(test)]

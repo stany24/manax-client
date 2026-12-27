@@ -22,7 +22,7 @@ use crate::migration;
 use crate::navigation::Page;
 use crate::notices::{self, Notices};
 use crate::onboarding;
-use crate::popup::Popup;
+use crate::popup::OpenPopup;
 use crate::runtime::background;
 use crate::session::{Current, Session};
 use crate::sources;
@@ -55,7 +55,7 @@ pub struct App {
     /// The signed-in user, as it was at sign-in.
     user: RefCell<Option<UserDto>>,
     /// The popup on screen.
-    pub(crate) popup: RefCell<Option<Rc<Popup>>>,
+    pub(crate) popup: RefCell<Option<Rc<OpenPopup>>>,
     pub serie_edit: serie_edit::Slot,
     pub(crate) notices: RefCell<Notices>,
     pub trash: Arc<UploadTrash>,

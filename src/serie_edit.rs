@@ -19,7 +19,7 @@ use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched};
 use crate::browse::full_name;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Form, OpenPopup, Popup};
 use crate::prepare;
 use crate::store::{Change, Stage};
 use crate::ui_int::{to_ui, ui_index};
@@ -362,7 +362,11 @@ fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     };
     let popup = Popup::new(PopupKind::Serie, form, |api, work| async move { work.save(&api).await }).then({
         let edit = edit.clone();
-        move |app| ask_inverses(app, &edit)
+        move |app, (), open| {
+            if open {
+                ask_inverses(app, &edit);
+            }
+        }
     });
 
     let popup = popup::open(app, popup);
@@ -386,7 +390,7 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
 }
 
 /// Puts the age ratings in the form, once loaded; the one chosen stays.
-fn show_age_ratings(app: &Rc<App>, popup: &Rc<Popup>) {
+fn show_age_ratings(app: &Rc<App>, popup: &Rc<OpenPopup>) {
     let Stage::Ready(ratings) = app.store().age_ratings() else {
         return;
     };

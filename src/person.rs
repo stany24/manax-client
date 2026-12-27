@@ -4,7 +4,6 @@ use std::cell::{RefCell, RefMut};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use manax_library::api::ManaxApi;
 use manax_library::dto::permission::Permission;
@@ -105,7 +104,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             api.delete_person(id).await
         })
         // Back from the page of a person deleted from it.
-        .then(move |app| {
+        .then(move |app, (), _| {
             if app.current_person().is_some_and(|page| page.person_id == id) {
                 app.go_back();
             }
@@ -247,9 +246,6 @@ fn enrich(app: &Rc<App>, page: &Rc<PersonPage>) {
 }
 
 fn pick_author(app: &Rc<App>, page: Rc<PersonPage>, name: &str, candidates: Vec<Candidate>) {
-    // Nothing goes to the server before the popup closes.
-    let chosen = Arc::new(AtomicUsize::new(0));
-    let choice = chosen.clone();
     let names: Vec<SharedString> = candidates
         .iter()
         .map(|candidate| candidate.name.as_str().into())
@@ -258,21 +254,20 @@ fn pick_author(app: &Rc<App>, page: Rc<PersonPage>, name: &str, candidates: Vec<
         name: name.to_owned(),
         candidates: names,
     };
-    let popup = Popup::new(PopupKind::PickAuthor, form, move |_, picked| {
-        choice.store(picked, Ordering::Relaxed);
-        async { Ok(()) }
-    })
-    .then(move |app| {
-        let Some(candidate) = candidates.get(chosen.load(Ordering::Relaxed)) else {
-            return;
-        };
-        let (app, page, author) = (app.clone(), page.clone(), candidate.id);
-        set_enriching(&app, &page, true);
-        App::spawn(async move {
-            apply(&app, page.person_id, author).await;
-            set_enriching(&app, &page, false);
-        });
-    });
+    // Nothing goes to the server before the popup closes.
+    let popup = Popup::new(PopupKind::PickAuthor, form, |_, picked| async move { Ok(picked) }).then(
+        move |app, picked: usize, _| {
+            let Some(candidate) = candidates.get(picked) else {
+                return;
+            };
+            let (app, page, author) = (app.clone(), page.clone(), candidate.id);
+            set_enriching(&app, &page, true);
+            App::spawn(async move {
+                apply(&app, page.person_id, author).await;
+                set_enriching(&app, &page, false);
+            });
+        },
+    );
     popup::open(app, popup);
 }
 

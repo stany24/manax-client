@@ -362,7 +362,7 @@ fn edit_age_rating(app: &Rc<App>, rating: Option<AgeRatingDto>) {
         },
     )
     // Without waiting for the event.
-    .then(|app| app.store().reload_age_ratings(app));
+    .then(|app, (), _| app.store().reload_age_ratings(app));
     popup::open(app, popup);
 }
 
@@ -376,7 +376,7 @@ fn delete_age_rating(app: &Rc<App>, id: i64) {
     let popup = Popup::confirmation(PopupKind::DeleteAgeRating, rating.name, move |api| async move {
         api.delete_age_rating(id).await
     })
-    .then(|app| app.store().reload_age_ratings(app));
+    .then(|app, (), _| app.store().reload_age_ratings(app));
     popup::open(app, popup);
 }
 
@@ -389,7 +389,7 @@ fn create_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
         |api, save_point| async move { api.create_save_point(&save_point).await.map(drop) },
     )
     // No event tells of a new save point.
-    .then(move |app| {
+    .then(move |app, (), _| {
         notices::show(app, "SavePointAdded");
         if let Some(page) = weak.upgrade() {
             load_save_points(app, &page);

@@ -10,7 +10,6 @@ use manax_library::dto::permission::Permission;
 use manax_library::dto::serie::{SerieCreateDto, SerieDto};
 use manax_library::dto::serie_link::{SerieLinkCandidateDto, SerieLinkDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched, Picture};
@@ -120,10 +119,9 @@ impl Form for Rc<PickForm> {
     }
 }
 
-/// Asks which serie `directory` goes to and links it. `None` when skipped, or closed with the page.
+/// Asks which serie `directory` goes to and links it. `None` when skipped, or closed with the page before the call.
 pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<SerieLinkCandidateDto>) -> Option<i64> {
     app.store().ensure_series(app);
-    let (sender, mut picked) = mpsc::unbounded_channel();
     let form = Rc::new(PickForm {
         directory: directory.to_owned(),
         about,
@@ -133,9 +131,8 @@ pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<
     let linked = directory.to_owned();
     // The serie created by a try whose link failed: the next try links it rather than creating another.
     let created: Arc<Mutex<Option<(String, i64)>>> = Arc::default();
-    // Cancelling drops the popup, and the sender with it.
     let popup = Popup::new(PopupKind::PickSerie, form, move |api, choice| {
-        let (sender, directory, created) = (sender.clone(), linked.clone(), created.clone());
+        let (directory, created) = (linked.clone(), created.clone());
         async move {
             let serie_id = match choice {
                 Choice::Existing(id) => id,
@@ -152,12 +149,10 @@ pub async fn pick(app: &Rc<App>, directory: &str, about: About, candidates: Vec<
                 }
             };
             api.set_serie_link(&SerieLinkDto { directory, serie_id }).await?;
-            let _ = sender.send(serie_id);
-            Ok(())
+            Ok(serie_id)
         }
     });
-    popup::open(app, popup);
-    picked.recv().await
+    popup::ask(app, popup).await
 }
 
 /// The series matching the search, else the candidates.

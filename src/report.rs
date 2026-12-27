@@ -12,7 +12,7 @@ use manax_library::dto::issue::{IssueChapterReportedCreateDto, IssueReportedType
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::app::App;
-use crate::popup::{self, Form, Popup};
+use crate::popup::{self, Form, OpenPopup, Popup};
 use crate::store::Change;
 use crate::ui_int::{to_ui, ui_index};
 use crate::{PopupData, PopupKind, notices};
@@ -25,7 +25,7 @@ pub fn allowed(app: &App) -> bool {
 /// What the open report popup offers.
 struct Report {
     chapter: bool,
-    popup: RefCell<Weak<Popup>>,
+    popup: RefCell<Weak<OpenPopup>>,
     /// The id of each problem offered, in the order shown.
     problems: RefCell<Vec<i64>>,
 }
@@ -80,7 +80,7 @@ where
     } else {
         PopupKind::ReportSerieIssue
     };
-    let popup = Popup::new(kind, report.clone(), send).then(|app| notices::show(app, "IssueReported"));
+    let popup = Popup::new(kind, report.clone(), send).then(|app, (), _| notices::show(app, "IssueReported"));
     let popup = popup::open(app, popup);
     *report.popup.borrow_mut() = Rc::downgrade(&popup);
     app.store().ensure_problems(app);
