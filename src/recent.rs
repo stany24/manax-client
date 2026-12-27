@@ -16,7 +16,7 @@ use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slot, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slot, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
@@ -125,7 +125,7 @@ pub fn closed(recent: &Rc<Recent>) {
     state.timer.stop();
     state.latest_timer.stop();
     // Loads in flight are dropped with their entry.
-    state.pictures.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
+    state.pictures.release(|_, slot| matches!(slot, Slot::Loaded(_)));
 }
 
 fn items(recent: &Recent) -> RefMut<'_, Load<Vec<ContinueReadingDto>>> {
@@ -294,25 +294,31 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         )
         .collect();
     drop(state);
-    for picture in loads {
-        // Posters at the size of the featured one; a banner as wide as the window, already in physical pixels.
-        let window = app.window();
-        let window = window.window();
-        let decode = if let Picture::Banner(_) = picture {
-            Decode::Width(window.size().width)
-        } else {
-            let width = (poster_width(app) * window.scale_factor()).round() as u32;
-            Decode::Cover(width, width * 3 / 2)
-        };
-        artwork::want(
-            app,
-            recent,
-            |recent| RefMut::map(recent.state.borrow_mut(), |state| &mut state.pictures),
-            picture,
-            decode,
-            |_, image| image,
-            |app, recent, _| render(app, recent),
-        );
+    // Posters at the size of the featured one; a banner as wide as the window, already in physical pixels.
+    let window = app.window();
+    let window = window.window();
+    let width = (poster_width(app) * window.scale_factor()).round() as u32;
+    let banner = Decode::Width(window.size().width);
+    let loads = loads.into_iter().map(|picture| match picture {
+        Picture::Banner(_) => (picture, banner),
+        _ => (picture, Decode::Cover(width, width * 3 / 2)),
+    });
+    artwork::want(app, recent, loads);
+}
+
+impl Pictured for Recent {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.pictures)
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(app: &Rc<App>, page: &Rc<Self>, _: Picture) {
+        render(app, page);
     }
 }
 
@@ -399,10 +405,9 @@ fn poster_width(app: &App) -> f32 {
 /// Told of every change by the page: the series and what their cards show, and what changes the series in progress.
 /// The page loads the tab again itself ([`load`]).
 pub fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
-    recent.state.borrow_mut().pictures.invalidate(change);
+    artwork::changed(app, recent, change);
     match change {
         Change::SeriesLoaded | Change::Serie(_) | Change::SerieRemoved(_) | Change::Catalog(_) => render(app, recent),
-        Change::Poster(_) | Change::Banner(_) => render(app, recent),
         Change::Read(_) | Change::Reads => {
             refresh_later(app, recent);
             render(app, recent);

@@ -14,7 +14,7 @@ use manax_library::dto::stats::{ServerStatsDto, UserStatsDto};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slots};
 use crate::models::patch;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
@@ -143,7 +143,7 @@ pub fn user_closed(page: &Rc<UserStatsPage>) {
     page.state.borrow_mut().shown = false;
     // Posters are released; the response cache gives them back.
     let tiers = &page.tiers;
-    tiers.posters.borrow_mut().clear();
+    tiers.posters.borrow_mut().release(|_, _| false);
     tiers.series.borrow_mut().clear();
     tiers.rows.set_vec(Vec::new());
     tiers.unranked.set_vec(Vec::new());
@@ -178,11 +178,7 @@ impl View for UserStatsPage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        let forgotten = page.tiers.posters.borrow_mut().invalidate(change);
-        // Missing again: the render fetches it.
-        if forgotten && matches!(change, Change::Poster(_)) {
-            render_user(page, app);
-        }
+        artwork::changed(app, page, change);
     }
 }
 
@@ -207,11 +203,7 @@ impl View for ServerStatsPage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        let forgotten = page.posters.borrow_mut().invalidate(change);
-        // Missing again: the render fetches it.
-        if forgotten && matches!(change, Change::Poster(_)) {
-            render_server(page, app);
-        }
+        artwork::changed(app, page, change);
     }
 }
 
@@ -248,7 +240,7 @@ pub fn server_opened(app: &Rc<App>, page: &Rc<ServerStatsPage>) {
 pub fn server_closed(page: &Rc<ServerStatsPage>) {
     page.state.borrow_mut().shown = false;
     // Posters are released; the response cache gives them back.
-    page.posters.borrow_mut().clear();
+    page.posters.borrow_mut().release(|_, _| false);
     page.never_read.set_vec(Vec::new());
 }
 
@@ -389,21 +381,28 @@ fn render_tiers(page: &Rc<UserStatsPage>, app: &Rc<App>) {
 
     let decode = Decode::cover(app, (TIER_POSTER_WIDTH, TIER_POSTER_WIDTH * 1.5));
     drop(posters);
-    for serie in &series {
-        artwork::want(
-            app,
-            page,
-            |page| page.tiers.posters.borrow_mut(),
-            Picture::Poster(serie.id),
-            decode,
-            |_, image| image,
-            |_, page, picture| {
-                let Picture::Poster(id) = picture else { return };
-                if let Some(image) = page.tiers.posters.borrow().get(picture) {
-                    set_tier_poster(page, id, image);
-                }
-            },
-        );
+    artwork::want(
+        app,
+        page,
+        series.iter().map(|serie| (Picture::Poster(serie.id), decode)),
+    );
+}
+
+impl Pictured for UserStatsPage {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        self.tiers.posters.borrow_mut()
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(_: &Rc<App>, page: &Rc<Self>, picture: Picture) {
+        let Picture::Poster(id) = picture else { return };
+        let image = page.tiers.posters.borrow().get(picture).cloned().unwrap_or_default();
+        set_tier_poster(page, id, &image);
     }
 }
 
@@ -581,21 +580,24 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
     let width = window.global::<CardMetrics>().get_max_width();
     let decode = Decode::cover(app, (width, width * 1.5));
     drop(posters);
-    for serie in never {
-        artwork::want(
-            app,
-            page,
-            |page| page.posters.borrow_mut(),
-            Picture::Poster(serie.id),
-            decode,
-            |_, image| image,
-            |_, page, picture| {
-                let Picture::Poster(id) = picture else { return };
-                if let Some(image) = page.posters.borrow().get(picture) {
-                    set_poster_in(&page.never_read, id, image);
-                }
-            },
-        );
+    artwork::want(app, page, never.iter().map(|serie| (Picture::Poster(serie.id), decode)));
+}
+
+impl Pictured for ServerStatsPage {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        self.posters.borrow_mut()
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(_: &Rc<App>, page: &Rc<Self>, picture: Picture) {
+        let Picture::Poster(id) = picture else { return };
+        let image = page.posters.borrow().get(picture).cloned().unwrap_or_default();
+        set_poster_in(&page.never_read, id, &image);
     }
 }
 

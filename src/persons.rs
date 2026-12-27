@@ -10,7 +10,7 @@ use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto, Person
 use slint::{ComponentHandle, Model, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::person::PersonForm;
@@ -70,10 +70,10 @@ impl PersonsState {
         self.rows.set_vec(rows);
     }
 
-    /// Gives the card of the person the poster that arrived.
-    fn set_poster(&mut self, picture: Picture) {
+    /// Gives the card of the person their poster as the slots hold it.
+    fn show_poster(&mut self, picture: Picture) {
         let Picture::PersonPoster(id) = picture else { return };
-        let (Some(image), Some(&position)) = (self.posters.get(picture).cloned(), self.positions.get(&id)) else {
+        let Some(&position) = self.positions.get(&id) else {
             return;
         };
         let columns = self.columns.max(1);
@@ -81,7 +81,7 @@ impl PersonsState {
             return;
         };
         if let Some(mut card) = cards.row_data(position % columns) {
-            card.poster = image;
+            card.poster = self.posters.get(picture).cloned().unwrap_or_default();
             cards.set_row_data(position % columns, card);
         }
     }
@@ -213,7 +213,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<PersonsPage>) {
     state.shown = false;
     state.scroll = app.window().global::<PersonsData>().get_content_y();
     // Posters are released; the response cache gives them back.
-    state.posters.clear();
+    state.posters.release(|_, _| false);
     state.row_models.clear();
     state.rows.set_vec(Vec::new());
 }
@@ -273,16 +273,24 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     state.show(cards);
 
     drop(state);
-    for person in &persons {
-        artwork::want(
-            app,
-            page,
-            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
-            Picture::PersonPoster(person.id),
-            Decode::cover(app, POSTER),
-            |_, image| image,
-            |_, page, picture| page.state.borrow_mut().set_poster(picture),
-        );
+    let decode = Decode::cover(app, POSTER);
+    let posters = persons.iter().map(|person| (Picture::PersonPoster(person.id), decode));
+    artwork::want(app, page, posters);
+}
+
+impl Pictured for PersonsPage {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.posters)
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(_: &Rc<App>, page: &Rc<Self>, picture: Picture) {
+        page.state.borrow_mut().show_poster(picture);
     }
 }
 
@@ -307,11 +315,7 @@ impl View for PersonsPage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        let forgotten = page.state.borrow_mut().posters.invalidate(change);
-        // Missing again: the render fetches it.
-        if forgotten && matches!(change, Change::PersonPoster(_)) {
-            render(app, page);
-        }
+        artwork::changed(app, page, change);
     }
 }
 
