@@ -11,7 +11,7 @@ use manax_library::dto::person::{PersonDto, PersonSerieDto, PersonUpdateDto};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slots};
 use crate::browse::full_name;
 use crate::manga_updates::{self, Author, Candidate};
 use crate::models::patch;
@@ -344,8 +344,7 @@ fn reload_poster(app: &Rc<App>, person_id: i64) {
     let Some(page) = app.current_person().filter(|page| page.person_id == person_id) else {
         return;
     };
-    page.state.borrow_mut().posters.forget(Picture::PersonPoster(person_id));
-    render(app, &page);
+    artwork::changed(app, &page, &Change::PersonPoster(person_id));
 }
 
 /// Binds the page to the person view, loads what is missing and puts the scroll position back.
@@ -368,7 +367,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<PersonPage>) {
     state.shown = false;
     state.scroll = app.window().global::<PersonData>().get_content_y();
     // Released; the response cache gives them back.
-    state.posters.clear();
+    state.posters.release(|_, _| false);
 }
 
 fn load(app: &Rc<App>) {
@@ -473,21 +472,27 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
         .collect();
     drop(state);
 
-    for picture in loads {
-        let size = if let Picture::PersonPoster(_) = picture {
-            POSTER
-        } else {
-            SERIE_POSTER
-        };
-        artwork::want(
-            app,
-            page,
-            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
-            picture,
-            Decode::cover(app, size),
-            |_, image| image,
-            |app, page, _| render(app, page),
-        );
+    let (own, series) = (Decode::cover(app, POSTER), Decode::cover(app, SERIE_POSTER));
+    let loads = loads.into_iter().map(|picture| match picture {
+        Picture::PersonPoster(_) => (picture, own),
+        _ => (picture, series),
+    });
+    artwork::want(app, page, loads);
+}
+
+impl Pictured for PersonPage {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.posters)
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(app: &Rc<App>, page: &Rc<Self>, _: Picture) {
+        render(app, page);
     }
 }
 
@@ -516,11 +521,7 @@ impl View for PersonPage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        let forgotten = page.state.borrow_mut().posters.invalidate(change);
-        // Missing again: the render fetches it.
-        if forgotten && matches!(change, Change::Poster(_) | Change::PersonPoster(_)) {
-            render(app, page);
-        }
+        artwork::changed(app, page, change);
     }
 }
 

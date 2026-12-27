@@ -23,6 +23,18 @@ pub enum Picture {
     PersonPoster(i64),
 }
 
+impl Picture {
+    /// The one `change` is about.
+    fn of(change: &Change) -> Option<Self> {
+        match change {
+            Change::Poster(id) => Some(Self::Poster(*id)),
+            Change::Banner(id) => Some(Self::Banner(*id)),
+            Change::PersonPoster(id) => Some(Self::PersonPoster(*id)),
+            _ => None,
+        }
+    }
+}
+
 /// The size a picture is decoded at, in physical pixels.
 #[derive(Debug, Clone, Copy)]
 pub enum Decode {
@@ -104,32 +116,61 @@ pub fn fetch(
     });
 }
 
-/// Fetches `picture` into the page's slots unless it is there or loading; `arrived` runs on the UI thread only when
-/// the picture is loaded and still wanted, with the page still alive. `slots` must not be borrowed by the caller.
-pub fn want<P: 'static, V: 'static>(
-    app: &Rc<App>,
-    page: &Rc<P>,
-    slots: fn(&P) -> RefMut<'_, Slots<V>>,
-    picture: Picture,
-    decode: Decode,
-    store: fn(&P, slint::Image) -> V,
-    arrived: fn(&Rc<App>, &Rc<P>, Picture),
-) {
-    let Some(load) = slots(page).ask(picture) else { return };
+/// A page showing pictures: [`want`] gives it those it asks for, [`changed`] the ones that changed since.
+pub trait Pictured: 'static {
+    /// What is kept of a picture.
+    type Kept: 'static;
+
+    fn slots(&self) -> RefMut<'_, Slots<Self::Kept>>;
+
+    /// The slots are not borrowed: it may read the page.
+    fn keep(&self, image: slint::Image) -> Self::Kept;
+
+    /// Shows the picture as the slots now hold it: arrived, or forgotten.
+    fn show(app: &Rc<App>, page: &Rc<Self>, picture: Picture);
+}
+
+/// The pictures the page shows from now on, all of them: fetches the ones it lacks. The slots must not be borrowed by
+/// the caller.
+pub fn want<P: Pictured>(app: &Rc<App>, page: &Rc<P>, wanted: impl IntoIterator<Item = (Picture, Decode)>) {
+    let missing = page.slots().want(wanted);
+    for load in missing {
+        start(app, page, load);
+    }
+}
+
+/// Forgets what `change` puts out of date, and fetches again the picture changed if the page shows it. To be told of
+/// every change, even hidden. After a `Resync` the page asks again itself, as it renders.
+pub fn changed<P: Pictured>(app: &Rc<App>, page: &Rc<P>, change: &Change) {
+    let forgotten = page.slots().invalidate(change);
+    let Some(picture) = Picture::of(change) else { return };
+    if forgotten {
+        P::show(app, page, picture);
+    }
+    let missing = page.slots().want_again(picture);
+    if let Some(load) = missing {
+        start(app, page, load);
+    }
+}
+
+/// Fetches into the slots; the page shows the picture only when it is loaded and its slot not forgotten meanwhile.
+fn start<P: Pictured>(app: &Rc<App>, page: &Rc<P>, (picture, decode, load): Load) {
     let app_ref = Rc::downgrade(app);
     let page = Rc::downgrade(page);
     fetch(app, picture, decode, load.clone(), move |fetched| {
         let (Some(app), Some(page)) = (app_ref.upgrade(), page.upgrade()) else {
             return;
         };
-        // Before the slots are borrowed: `store` may read the page.
-        let fetched = fetched.map(|image| store(&page, image));
-        let wanted = settle(&mut slots(&page), picture, &load, fetched);
-        if wanted {
-            arrived(&app, &page, picture);
+        let fetched = fetched.map(|image| page.keep(image));
+        let arrived = settle(&mut page.slots(), picture, &load, fetched);
+        if arrived {
+            P::show(&app, &page, picture);
         }
     });
 }
+
+/// A load to start; the flag cancels it.
+type Load = (Picture, Decode, Arc<AtomicBool>);
 
 /// Finishes the load; whether its picture is there to be shown.
 fn settle<V>(slots: &mut Slots<V>, picture: Picture, load: &Arc<AtomicBool>, fetched: Fetched<V>) -> bool {
@@ -147,17 +188,45 @@ pub enum Slot<V> {
 /// The pictures a page holds. A load is only asked once, until its slot is forgotten.
 pub struct Slots<V> {
     slots: HashMap<Picture, Slot<V>>,
+    /// Those the page shows, to fetch again when they change.
+    wanted: HashMap<Picture, Decode>,
 }
 
 impl<V> Default for Slots<V> {
     fn default() -> Self {
-        Self { slots: HashMap::new() }
+        Self {
+            slots: HashMap::new(),
+            wanted: HashMap::new(),
+        }
     }
 }
 
 impl<V> Slots<V> {
+    /// Wants these pictures and no other; the loads to start for the ones not there, in this order. What is not wanted
+    /// any more stays until it is forgotten.
+    fn want(&mut self, wanted: impl IntoIterator<Item = (Picture, Decode)>) -> Vec<Load> {
+        let wanted: Vec<_> = wanted.into_iter().collect();
+        self.wanted = wanted.iter().copied().collect();
+        wanted
+            .into_iter()
+            .filter_map(|(picture, decode)| Some((picture, decode, self.ask(picture)?)))
+            .collect()
+    }
+
+    /// The load to start if the picture is wanted and not there.
+    fn want_again(&mut self, picture: Picture) -> Option<Load> {
+        let decode = *self.wanted.get(&picture)?;
+        Some((picture, decode, self.ask(picture)?))
+    }
+
+    /// Wants no picture any more, as the page closes, and forgets the slots `keep` refuses.
+    pub fn release(&mut self, keep: impl FnMut(Picture, &Slot<V>) -> bool) {
+        self.wanted.clear();
+        self.retain(keep);
+    }
+
     /// The flag of the load to start, if one must.
-    pub fn ask(&mut self, picture: Picture) -> Option<Arc<AtomicBool>> {
+    fn ask(&mut self, picture: Picture) -> Option<Arc<AtomicBool>> {
         if self.slots.contains_key(&picture) {
             return None;
         }
@@ -167,7 +236,7 @@ impl<V> Slots<V> {
     }
 
     /// Records how the load of `load` ended; false when that load was canceled or superseded.
-    pub fn finish(&mut self, picture: Picture, load: &Arc<AtomicBool>, fetched: Fetched<V>) -> bool {
+    fn finish(&mut self, picture: Picture, load: &Arc<AtomicBool>, fetched: Fetched<V>) -> bool {
         if !matches!(self.slots.get(&picture), Some(Slot::Loading(current)) if Arc::ptr_eq(current, load)) {
             return false;
         }
@@ -230,17 +299,14 @@ impl<V> Slots<V> {
     }
 
     /// Forgets what `change` puts out of date; whether there was something.
-    pub fn invalidate(&mut self, change: &Change) -> bool {
+    fn invalidate(&mut self, change: &Change) -> bool {
         match change {
-            Change::Poster(id) => self.forget(Picture::Poster(*id)),
-            Change::Banner(id) => self.forget(Picture::Banner(*id)),
-            Change::PersonPoster(id) => self.forget(Picture::PersonPoster(*id)),
             Change::Resync => {
                 let any = !self.slots.is_empty();
                 self.clear();
                 any
             }
-            _ => false,
+            _ => Picture::of(change).is_some_and(|picture| self.forget(picture)),
         }
     }
 }
@@ -249,7 +315,7 @@ impl<V> Slots<V> {
 mod tests {
     use std::sync::atomic::Ordering;
 
-    use super::{Fetched, Picture, Slots, settle};
+    use super::{Decode, Fetched, Picture, Slots, settle};
     use crate::store::Change;
 
     const POSTER: Picture = Picture::Poster(1);
@@ -302,6 +368,37 @@ mod tests {
         let load = slots.ask(POSTER).unwrap();
         assert!(!settle(&mut slots, POSTER, &load, Fetched::Canceled));
         assert!(slots.ask(POSTER).is_some());
+    }
+
+    #[test]
+    fn the_pictures_wanted_are_fetched_in_their_order() {
+        let mut slots = Slots::<u8>::default();
+        let all: Vec<_> = (0..50).map(|id| (Picture::Poster(id), Decode::Width(1))).collect();
+        slots.want(all[10..12].iter().copied());
+        let loads: Vec<_> = slots.want(all.iter().copied()).into_iter().map(|load| load.0).collect();
+        let missing = all[..10].iter().chain(&all[12..]).map(|(picture, _)| *picture);
+        assert!(loads.into_iter().eq(missing));
+    }
+
+    #[test]
+    fn a_picture_wanted_is_fetched_again_once_forgotten_until_released() {
+        let mut slots = Slots::<u8>::default();
+        let banner = Picture::Banner(1);
+        let all = [(POSTER, Decode::Width(1)), (banner, Decode::Width(2))];
+        assert_eq!(slots.want(all).len(), 2);
+        assert!(slots.want(all).is_empty());
+        assert!(slots.want_again(POSTER).is_none());
+        assert!(slots.invalidate(&Change::Poster(1)));
+        let (picture, decode, _) = slots.want_again(POSTER).unwrap();
+        assert!(picture == POSTER && matches!(decode, Decode::Width(1)));
+
+        // Only the last pictures wanted are.
+        slots.want([(POSTER, Decode::Width(1))]);
+        slots.invalidate(&Change::Banner(1));
+        assert!(slots.want_again(banner).is_none());
+
+        slots.release(|_, _| false);
+        assert!(slots.want_again(POSTER).is_none());
     }
 
     #[test]

@@ -16,7 +16,7 @@ use manax_library::dto::permission::Permission;
 use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slot, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slot, Slots};
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::popup::{self, Popup};
@@ -163,7 +163,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<HistoryPage>) {
     let mut state = page.state.borrow_mut();
     state.shown = false;
     state.timer.stop();
-    state.posters.retain(|_, slot| matches!(slot, Slot::Loaded(_)));
+    state.posters.release(|_, slot| matches!(slot, Slot::Loaded(_)));
     state.scroll = app.window().global::<HistoryData>().get_content_y();
 }
 
@@ -329,16 +329,23 @@ fn render(app: &Rc<App>, page: &Rc<HistoryPage>) {
         data.set_loading_more(state.loading_more());
         patch(&state.rows, rows, |row| row.serie_id);
     }
-    for picture in wanted {
-        artwork::want(
-            app,
-            page,
-            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
-            picture,
-            Decode::cover(app, POSTER),
-            |_, image| image,
-            |app, page, _| render(app, page),
-        );
+    let decode = Decode::cover(app, POSTER);
+    artwork::want(app, page, wanted.into_iter().map(|picture| (picture, decode)));
+}
+
+impl Pictured for HistoryPage {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.posters)
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(app: &Rc<App>, page: &Rc<Self>, _: Picture) {
+        render(app, page);
     }
 }
 
@@ -354,11 +361,7 @@ impl View for HistoryPage {
     fn shows(&self, change: &Change) -> bool {
         matches!(
             change,
-            Change::SeriesLoaded
-                | Change::SeriesFailed(_)
-                | Change::Serie(_)
-                | Change::SerieRemoved(_)
-                | Change::Poster(_)
+            Change::SeriesLoaded | Change::SeriesFailed(_) | Change::Serie(_) | Change::SerieRemoved(_)
         )
     }
 
@@ -367,7 +370,7 @@ impl View for HistoryPage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        page.state.borrow_mut().posters.invalidate(change);
+        artwork::changed(app, page, change);
         if !page.shown() {
             return;
         }

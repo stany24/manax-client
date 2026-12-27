@@ -11,7 +11,7 @@ use manax_library::dto::serie::SerieDto;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slot, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slot, Slots};
 use crate::filter::Filter;
 use crate::filter_memory::SharedFilter;
 use crate::selection::Selection;
@@ -30,7 +30,7 @@ pub struct SerieEntry {
     pub chapter_count: i32,
 }
 
-struct Cover {
+pub struct Cover {
     image: slint::Image,
     /// The tick it was last around the screen.
     seen: u64,
@@ -325,7 +325,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let wanted = state.wanted(window.get_series_row_height());
     let state = &mut *state;
     let mut released = Vec::new();
-    state.posters.retain(|picture, slot| {
+    state.posters.release(|picture, slot| {
         let Picture::Poster(id) = picture else { return true };
         let kept = match slot {
             Slot::Loading(_) => false,
@@ -524,6 +524,7 @@ fn is_current(app: &Rc<App>, page: &Rc<SeriesPage>) -> bool {
 /// Told of every change by the page: the series as they are loaded, created, renamed and removed, and their posters.
 /// The page loads the grid on screen again itself ([`load_shown`]).
 pub fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
+    artwork::changed(app, page, change);
     let state = page.state.borrow().load;
     let done = state == Load::Done;
     match change {
@@ -540,18 +541,6 @@ pub fn changed(app: &Rc<App>, page: &Rc<SeriesPage>, change: &Change) {
         }
         Change::Serie(_) | Change::SerieRemoved(_) if done => build(app, page),
         Change::Progress => show_progress(app, page),
-        Change::Poster(id) => {
-            {
-                let mut state = page.state.borrow_mut();
-                if !state.posters.invalidate(change) {
-                    return;
-                }
-                state.refresh_card(*id);
-            }
-            if is_current(app, page) {
-                update_visible(app, page);
-            }
-        }
         _ => {}
     }
 }
@@ -568,7 +557,7 @@ fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let card_width = (metrics.get_max_width() * scale).round() as u32;
     let card_height = card_width * 3 / 2;
 
-    let mut to_load = Vec::new();
+    let on_screen: Vec<Picture>;
     {
         let mut state = page.state.borrow_mut();
         if state.poster_width != card_width {
@@ -580,12 +569,13 @@ fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
         let tick = state.tick;
 
         let state = &mut *state;
-        for serie in &state.series[wanted.clone()] {
-            let picture = Picture::Poster(serie.id);
+        on_screen = state.series[wanted.clone()]
+            .iter()
+            .map(|serie| Picture::Poster(serie.id))
+            .collect();
+        for &picture in &on_screen {
             if let Some(cover) = state.posters.get_mut(picture) {
                 cover.seen = tick;
-            } else {
-                to_load.push(picture);
             }
         }
 
@@ -614,22 +604,26 @@ fn update_visible(app: &Rc<App>, page: &Rc<SeriesPage>) {
     }
 
     let decode = Decode::Cover(card_width, card_height);
-    for picture in to_load {
-        artwork::want(
-            app,
-            page,
-            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.posters),
-            picture,
-            decode,
-            |page, image| Cover {
-                image,
-                seen: page.state.borrow().tick,
-            },
-            |_, page, picture| {
-                let Picture::Poster(id) = picture else { return };
-                page.state.borrow().refresh_card(id);
-            },
-        );
+    artwork::want(app, page, on_screen.into_iter().map(|picture| (picture, decode)));
+}
+
+impl Pictured for SeriesPage {
+    type Kept = Cover;
+
+    fn slots(&self) -> RefMut<'_, Slots<Cover>> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.posters)
+    }
+
+    fn keep(&self, image: slint::Image) -> Cover {
+        Cover {
+            image,
+            seen: self.state.borrow().tick,
+        }
+    }
+
+    fn show(_: &Rc<App>, page: &Rc<Self>, picture: Picture) {
+        let Picture::Poster(id) = picture else { return };
+        page.state.borrow().refresh_card(id);
     }
 }
 

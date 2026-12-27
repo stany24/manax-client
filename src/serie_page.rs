@@ -20,7 +20,7 @@ use manax_library::dto::volume::{VolumeDto, volume_range};
 use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::{self, Decode, Picture, Slots};
+use crate::artwork::{self, Decode, Picture, Pictured, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::navigation::Page;
@@ -255,7 +255,7 @@ pub fn closed(app: &Rc<App>, page: &Rc<SeriePage>) {
     state.shown = false;
     state.scroll = app.window().global::<SerieData>().get_content_y();
     // Released; the response cache gives them back.
-    state.pictures.clear();
+    state.pictures.release(|_, _| false);
 }
 
 /// Asks the store for what the page shows; it does nothing for what it already has.
@@ -482,22 +482,30 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     patch(&state.rows, rows, |row| (row.kind, row.id));
     drop(state);
 
-    for picture in loads {
-        // The banner is as wide as the window, already in physical pixels.
-        let decode = match picture {
-            Picture::Banner(_) => Decode::Width(app.window().window().size().width),
-            _ if picture == Picture::Poster(page.serie_id) => Decode::cover(app, POSTER),
-            _ => Decode::cover(app, LINKED_POSTER),
-        };
-        artwork::want(
-            app,
-            page,
-            |page| RefMut::map(page.state.borrow_mut(), |state| &mut state.pictures),
-            picture,
-            decode,
-            |_, image| image,
-            |app, page, _| render(app, page),
-        );
+    // The banner is as wide as the window, already in physical pixels.
+    let banner = Decode::Width(app.window().window().size().width);
+    let (own, linked) = (Decode::cover(app, POSTER), Decode::cover(app, LINKED_POSTER));
+    let loads = loads.into_iter().map(|picture| match picture {
+        Picture::Banner(_) => (picture, banner),
+        _ if picture == Picture::Poster(page.serie_id) => (picture, own),
+        _ => (picture, linked),
+    });
+    artwork::want(app, page, loads);
+}
+
+impl Pictured for SeriePage {
+    type Kept = slint::Image;
+
+    fn slots(&self) -> RefMut<'_, Slots<slint::Image>> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.pictures)
+    }
+
+    fn keep(&self, image: slint::Image) -> slint::Image {
+        image
+    }
+
+    fn show(app: &Rc<App>, page: &Rc<Self>, _: Picture) {
+        render(app, page);
     }
 }
 
@@ -636,10 +644,8 @@ impl View for SeriePage {
     }
 
     fn react(app: &Rc<App>, page: &Rc<Self>, change: &Change) {
-        let forgotten = page.state.borrow_mut().pictures.invalidate(change);
+        artwork::changed(app, page, change);
         match change {
-            // Missing again: the render fetches it.
-            Change::Poster(_) if forgotten => render(app, page),
             Change::Permissions | Change::Features if !app.store().feature(FeatureType::Banners) => {
                 page.state.borrow_mut().pictures.forget(Picture::Banner(page.serie_id));
             }
