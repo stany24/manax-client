@@ -2627,3 +2627,21 @@ msgstr "Spezialkapitel"
 
 msgid "Bonus scenes of a volume or season, listed and read between the numbered chapters"
 msgstr "Bonusszenen eines Bandes oder einer Staffel, zwischen den nummerierten Kapiteln aufgeführt und gelesen"
+
+msgid "Special · {}"
+msgstr "Spezial · {}"
+
+msgid "Special chapter…"
+msgstr "Spezialkapitel…"
+
+msgid "Special chapter"
+msgstr "Spezialkapitel"
+
+msgid "Not special"
+msgstr "Nicht spezial"
+
+msgid "Title and place…"
+msgstr "Titel und Position…"
+
+msgid "After chapter (empty for before the first one)"
+msgstr "Nach Kapitel (leer für vor dem ersten)"

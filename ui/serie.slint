@@ -51,6 +51,7 @@ export global SerieData {
     in property <bool> can-replace;
     callback replace(int);
     in property <bool> can-report;
+    callback edit-special(int);
     callback report-chapter(int);
     callback report-serie();
     in property <bool> can-rank;
@@ -457,6 +458,12 @@ component ChapterRow inherits Rectangle {
                 title: @tr("Replace file…");
                 activated => {
                     SerieData.replace(root.item.id);
+                }
+            }
+            if SerieData.can-replace && root.special: MenuItem {
+                title: @tr("Title and place…");
+                activated => {
+                    SerieData.edit-special(root.item.id);
                 }
             }
             if SerieData.can-report && !root.special: MenuItem {

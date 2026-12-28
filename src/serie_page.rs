@@ -30,7 +30,7 @@ use crate::ui_int::{chapter_to_ui, to_ui};
 use crate::view::{self, View};
 use crate::{
     AppWindow, ChapterOrder, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip,
-    categories, collate, ranks, replace, report, serie_edit,
+    categories, collate, ranks, replace, report, serie_edit, special,
 };
 
 /// The sizes of the images, in logical pixels.
@@ -161,6 +161,14 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
         let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
         if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == i64::from(id)) {
             replace::open(&app, chapter);
+        }
+    }));
+
+    data.on_edit_special(bind!(app, |app, id| {
+        let Some(page) = app.current_serie() else { return };
+        let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
+        if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == i64::from(id)) {
+            special::edit(&app, chapter);
         }
     }));
 

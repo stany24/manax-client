@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use manax_library::dto::feature::FeatureType;
 use slint::{ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
 use crate::app::{App, bind};
@@ -17,7 +18,10 @@ use crate::runtime::{compute, page_permits};
 use crate::ui_int::{to_ui, ui_index};
 use crate::upload::{UploadPage, page_quality};
 use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
-use crate::{CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures, storage};
+use crate::{
+    CleanupChapter, CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures,
+    special, split, storage,
+};
 
 pub const MAX_COLUMNS: u32 = 20;
 const SPACING: f32 = 8.0;
@@ -161,6 +165,7 @@ pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     data.set_to_edit(ModelRc::from(state.to_edit_rows.clone()));
     data.set_scroll_step(settings.scroll_step as f32);
     data.set_show_merge(settings.show_merge_button);
+    data.set_can_mark(app.store().feature(FeatureType::SpecialChapters));
     data.set_chapter(
         state
             .selected
@@ -171,6 +176,9 @@ pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
             .into(),
     );
     data.set_scroll_y(state.scroll.get());
+    if let Some(chapter) = state.selected.borrow().as_deref() {
+        show_mark(app, page, chapter);
+    }
     // The view only tells its size when it changes: another upload page may have had it last.
     if data.get_view_width() > 0.0 {
         state.view.set((data.get_view_width(), data.get_view_height()));
@@ -182,10 +190,47 @@ pub fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
     }
 }
 
+fn chapter_row(chapter: &Path) -> CleanupChapter {
+    let mark = special::read(chapter).unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not read the mark of a special chapter");
+        None
+    });
+    CleanupChapter {
+        name: chapters::name_of(chapter).into(),
+        special: special::is_marked(chapter),
+        title: mark.map(|mark| mark.title).unwrap_or_default().into(),
+    }
+}
+
+/// Shows whether the chapter is marked as special, in the list and above its images.
+fn show_mark(app: &Rc<App>, page: &Rc<UploadPage>, chapter: &Path) {
+    let state = &page.manual;
+    let row = chapter_row(chapter);
+    let place = state.series.borrow().iter().enumerate().find_map(|(serie, folder)| {
+        let index = folder.chapters.iter().position(|c| c == chapter)?;
+        Some((serie, index))
+    });
+    if let Some((serie, index)) = place
+        && let Some(serie) = state.serie_rows.row_data(serie)
+        && index < serie.chapters.row_count()
+    {
+        serie.chapters.set_row_data(index, row.clone());
+    }
+    if state.selected.borrow().as_deref() == Some(chapter) && is_current(app, page) {
+        let window = app.window();
+        let data = window.global::<ManualData>();
+        data.set_special(row.special);
+        data.set_special_title(row.title);
+    }
+}
+
 /// Reads the processing folder again, keeping the chapter shown if it is still there.
 fn reload(app: &Rc<App>, page: &Rc<UploadPage>) {
     let state = &page.manual;
     let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
+    if let Err(error) = special::forget_missing(&processing) {
+        tracing::warn!(%error, "could not remove the marks of chapters gone");
+    }
     let series = chapters::series(&processing).unwrap_or_else(|error| {
         tracing::warn!(%error, "could not read the processing folder");
         notices::show(app, "CleanupFolderMissing");
@@ -195,10 +240,10 @@ fn reload(app: &Rc<App>, page: &Rc<UploadPage>) {
         series
             .iter()
             .map(|serie| {
-                let names: Vec<SharedString> = serie.chapters.iter().map(|c| chapters::name_of(c).into()).collect();
+                let rows: Vec<CleanupChapter> = serie.chapters.iter().map(|chapter| chapter_row(chapter)).collect();
                 CleanupSerie {
                     name: serie.name.as_str().into(),
-                    chapters: ModelRc::new(VecModel::from(names)),
+                    chapters: ModelRc::new(VecModel::from(rows)),
                 }
             })
             .collect::<Vec<_>>(),
@@ -224,6 +269,8 @@ fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
     if is_current(app, page) {
         let data = app.window();
         let data = data.global::<ManualData>();
+        data.set_special(false);
+        data.set_special_title(SharedString::default());
         data.set_chapter(chapter.as_deref().map(chapters::name_of).unwrap_or_default().into());
         let (serie, index) = chapter
             .as_ref()
@@ -236,6 +283,9 @@ fn select(app: &Rc<App>, page: &Rc<UploadPage>, chapter: Option<PathBuf>) {
             .unwrap_or((-1, -1));
         data.set_serie_index(serie);
         data.set_chapter_index(index);
+    }
+    if let Some(chapter) = &chapter {
+        show_mark(app, page, chapter);
     }
     load_images(app, page, true);
 }
@@ -715,6 +765,30 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
         let Some(page) = current(&app) else { return };
         let Some(index) = ui_index(index) else { return };
         run(&app, &page, Command::Merge, Some(index))
+    }));
+    data.on_mark_special(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        let Some(chapter) = page.manual.selected.borrow().clone() else {
+            return;
+        };
+        // Offered after the chapter its name tells: 12 for "Chapter 12.5".
+        let current = special::read(&chapter).ok().flatten().unwrap_or_else(|| special::Mark {
+            title: String::new(),
+            after: split::chapter_number(&chapters::name_of(&chapter)),
+        });
+        let marked = chapter.clone();
+        special::mark(&app, chapter, current, move |app| show_mark(app, &page, &marked));
+    }));
+    data.on_unmark_special(bind!(app, |app| {
+        let Some(page) = current(&app) else { return };
+        let Some(chapter) = page.manual.selected.borrow().clone() else {
+            return;
+        };
+        if let Err(error) = special::remove(&chapter) {
+            tracing::warn!(%error, "could not remove the mark of a special chapter");
+            notices::show(&app, "FileActionFailed");
+        }
+        show_mark(&app, &page, &chapter);
     }));
     data.on_remove_to_edit(bind!(app, |app, index| {
         let Some(page) = current(&app) else { return };

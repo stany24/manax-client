@@ -70,6 +70,7 @@ mod sidebar;
 mod source_engine;
 mod source_import;
 mod sources;
+mod special;
 mod split;
 mod stats;
 mod storage;
