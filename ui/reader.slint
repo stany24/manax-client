@@ -26,6 +26,7 @@ export component ReaderView inherits Rectangle {
     in property <length> content-height;
     in property <string> serie-title;
     // -1 when the serie has no such chapter.
+    // -1 for a special chapter, named by its title, or for none.
     in property <int> chapter-number;
     in property <string> chapter-title;
     // A key of `Texts`, shown instead of the position.
@@ -192,7 +193,7 @@ export component ReaderView inherits Rectangle {
                     }
 
                     InkText {
-                        text: root.chapter-number < 0 ? root.serie-title
+                        text: root.chapter-number < 0 ? (root.chapter-title != "" ? root.serie-title + " — " + root.chapter-title : root.serie-title)
                             : root.chapter-title != "" ? @tr("{} — Chapter {}: {}", root.serie-title, root.chapter-number, root.chapter-title)
                             : @tr("{} — Chapter {}", root.serie-title, root.chapter-number);
                         font-weight: 600;

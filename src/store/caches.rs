@@ -57,7 +57,7 @@ impl<T: 'static> Load<HashMap<i64, Rc<T>>> {
 #[derive(Default)]
 pub struct Caches {
     pub(super) series: Catalog<SerieDto>,
-    /// By serie, by number.
+    /// By serie, in the order they are read.
     pub(super) chapters: HashMap<i64, Load<Rc<[ChapterDto]>>>,
     /// The serie of each chapter in `chapters`.
     pub(super) chapter_series: HashMap<i64, i64>,
@@ -114,9 +114,11 @@ impl Caches {
             Notification::VolumeDeleted(id) => self.volume_deleted(id),
             Notification::FeatureModified(feature) => self.feature_modified(feature),
             Notification::ChapterAdded(chapter) => {
-                effects.push(Effect::Uploads(Uploads::Added {
-                    serie_id: chapter.serie_id,
-                    number: chapter.number,
+                effects.extend(chapter.number.map(|number| {
+                    Effect::Uploads(Uploads::Added {
+                        serie_id: chapter.serie_id,
+                        number,
+                    })
                 }));
                 effects.push(Effect::ReloadProgress);
                 self.chapter_changed(chapter)
@@ -306,8 +308,9 @@ impl Caches {
             features.insert(key, value);
         });
         match (feature.key, feature.value) {
-            // The series come with their credits or without: everything is loaded again, the features kept.
-            (FeatureType::Persons, _) => {
+            // The series come with their credits or without, and with their special chapters counted or not: everything is
+            // loaded again, the features kept.
+            (FeatureType::Persons | FeatureType::SpecialChapters, _) => {
                 *self = Caches {
                     generation: self.generation + 1,
                     connected_before: self.connected_before,
@@ -352,7 +355,7 @@ impl Caches {
         if let Some(load) = self.chapters.get_mut(&serie_id) {
             load.patch(move |chapters| {
                 let others = chapters.iter().filter(|known| known.id != chapter.id);
-                *chapters = by_number(others.chain([&chapter]).cloned().collect());
+                *chapters = by_place(others.chain([&chapter]).cloned().collect());
             });
             self.index_chapters(serie_id);
         }
@@ -459,7 +462,7 @@ impl Caches {
         let Some(load) = self.chapters.get_mut(&serie_id) else {
             return Finish::Dropped;
         };
-        let finish = load.finish(result.map(by_number));
+        let finish = load.finish(result.map(by_place));
         self.index_chapters(serie_id);
         finish
     }
@@ -582,8 +585,8 @@ impl Caches {
 }
 
 /// As the chapters of a serie are cached.
-pub(super) fn by_number(mut chapters: Vec<ChapterDto>) -> Rc<[ChapterDto]> {
-    chapters.sort_by_key(|chapter| chapter.number);
+pub(super) fn by_place(mut chapters: Vec<ChapterDto>) -> Rc<[ChapterDto]> {
+    chapters.sort_by_key(ChapterDto::place);
     chapters.into()
 }
 
@@ -1094,7 +1097,7 @@ mod tests {
             .issue_chapters
             .insert(11, Load::loaded(std::rc::Rc::new(chapter(11, 1, 1))));
         changes(&mut caches, Notification::ChapterUpdated(chapter(11, 1, 7)));
-        assert_eq!(caches.issue_chapters[&11].value().unwrap().number, 7);
+        assert_eq!(caches.issue_chapters[&11].value().unwrap().number, Some(7));
         assert!(!caches.issue_chapters.contains_key(&12), "only the known ones");
     }
 

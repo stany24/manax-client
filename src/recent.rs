@@ -22,7 +22,7 @@ use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::serie_page::tag_chips;
 use crate::store::{self, Change, Load};
-use crate::ui_int::{from_ui, to_ui};
+use crate::ui_int::{chapter_to_ui, from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, PersonChip, RecentCard};
 
 const CONTINUE_COUNT: u32 = 30;
@@ -386,7 +386,8 @@ fn continue_cards(state: &RecentState, continuing: &[(Rc<SerieDto>, &ContinueRea
             chapter_id: to_ui(item.chapter.id),
             serie_id: to_ui(serie.id),
             title: serie.title.as_str().into(),
-            number: to_ui(item.chapter.number),
+            number: chapter_to_ui(item.chapter.number),
+            chapter_title: item.chapter.title.as_deref().unwrap_or_default().into(),
             page: item.read.as_ref().map_or(0, |read| to_ui(read.page).saturating_add(1)),
             poster: poster_of(state, serie.id),
             started: item.read.is_some(),

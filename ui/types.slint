@@ -120,7 +120,7 @@ export struct AgeOption {
     name: string,
 }
 
-export enum PopupKind { none, tag, person, role, new-user, user, permissions, delete-tag, delete-person, delete-role, delete-user, serie, inverse, library, delete-library, age-rating, delete-age-rating, save-point, delete-save-point, pick-author, replace-chapter, merge-chapters, pick-serie, report-chapter-issue, report-serie-issue, rank, delete-rank, choose-rank, category, delete-category, serie-categories, clear-history, new-serie, bulk-read, bulk-unread, bulk-categories, bulk-rank, bulk-edit, bulk-delete, bulk-failures }
+export enum PopupKind { none, tag, person, role, new-user, user, permissions, delete-tag, delete-person, delete-role, delete-user, serie, inverse, library, delete-library, age-rating, delete-age-rating, save-point, delete-save-point, pick-author, replace-chapter, special-chapter, merge-chapters, pick-serie, report-chapter-issue, report-serie-issue, rank, delete-rank, choose-rank, category, delete-category, serie-categories, clear-history, new-serie, bulk-read, bulk-unread, bulk-categories, bulk-rank, bulk-edit, bulk-delete, bulk-failures }
 
 /// What the action bar of a selection of series does.
 export enum BulkAction { mark-read, mark-unread, categories, rank, edit, delete }
@@ -196,7 +196,9 @@ export struct HistoryRow {
     // Set on the first entry of a day.
     day: string,
     title: string,
+    // -1 for a special chapter, named by `chapter-title`.
     number: int,
+    chapter-title: string,
     time: string,
     poster: image,
 }
@@ -206,7 +208,9 @@ export struct ContinueCard {
     chapter-id: int,
     serie-id: int,
     title: string,
+    // -1 for a special chapter, named by `chapter-title`.
     number: int,
+    chapter-title: string,
     // The page reached, from 1; 0 when the chapter was never opened.
     page: int,
     poster: image,
@@ -237,6 +241,7 @@ export struct SeriePageRow {
     kind: SerieRowKind,
     // The chapter or volume; of the chapter below for `no-volume`.
     id: int,
+    // -1 for a special chapter.
     number: int,
     // A chapter or volume title; a key of `Texts` for `status`.
     title: string,

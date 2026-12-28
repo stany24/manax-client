@@ -2609,3 +2609,39 @@ msgstr "Togli"
 msgctxt "age rating"
 msgid "Automatic"
 msgstr "Automatica"
+
+msgid "Special"
+msgstr "Speciale"
+
+msgid "Continue · {}"
+msgstr "Continua · {}"
+
+msgid "Start · {}"
+msgstr "Inizia · {}"
+
+msgid "{} · p. {}"
+msgstr "{} · p. {}"
+
+msgid "Special chapters"
+msgstr "Capitoli speciali"
+
+msgid "Bonus scenes of a volume or season, listed and read between the numbered chapters"
+msgstr "Scene bonus di un volume o di una stagione, elencate e lette tra i capitoli numerati"
+
+msgid "Special · {}"
+msgstr "Speciale · {}"
+
+msgid "Special chapter…"
+msgstr "Capitolo speciale…"
+
+msgid "Special chapter"
+msgstr "Capitolo speciale"
+
+msgid "Not special"
+msgstr "Non speciale"
+
+msgid "Title and place…"
+msgstr "Titolo e posizione…"
+
+msgid "After chapter (empty for before the first one)"
+msgstr "Dopo il capitolo (vuoto per prima del primo)"

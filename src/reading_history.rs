@@ -21,7 +21,7 @@ use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::popup::{self, Popup};
 use crate::store::{self, Change, Load, Stage};
-use crate::ui_int::{to_ui, ui_index};
+use crate::ui_int::{chapter_to_ui, to_ui, ui_index};
 use crate::view::{self, View};
 use crate::{AppWindow, HistoryData, HistoryRow, PopupKind, notices};
 
@@ -309,7 +309,8 @@ fn render(app: &Rc<App>, page: &Rc<HistoryPage>) {
                     serie_id: to_ui(serie.id),
                     day: if header { day.into() } else { Default::default() },
                     title: serie.title.as_str().into(),
-                    number: to_ui(entry.chapter.number),
+                    number: chapter_to_ui(entry.chapter.number),
+                    chapter_title: entry.chapter.title.as_deref().unwrap_or_default().into(),
                     time: time.into(),
                     poster: state
                         .posters

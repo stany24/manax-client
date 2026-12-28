@@ -18,6 +18,11 @@ pub fn to_ui<T: TryInto<i32> + PartialOrd + Default + Copy>(value: T) -> i32 {
         .unwrap_or(if value < T::default() { i32::MIN } else { i32::MAX })
 }
 
+/// The number of a chapter for the UI: -1 for a special one, which goes by its title.
+pub fn chapter_to_ui(number: Option<u32>) -> i32 {
+    number.map_or(-1, to_ui)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

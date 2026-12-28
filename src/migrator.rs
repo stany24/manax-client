@@ -875,7 +875,7 @@ impl Migrator {
             let ids = self.api.serie_chapter_ids(serie.serie_id).await.map_err(load_failed)?;
             for batch in ids.chunks(MAX_CHAPTERS_PER_REQUEST) {
                 for chapter in self.api.chapters(batch).await.map_err(load_failed)? {
-                    if let Some(book) = serie.books.get(&chapter.number)
+                    if let Some(book) = chapter.number.and_then(|number| serie.books.get(&number))
                         && let Some(title) = renamed(chapter.title.as_deref(), book, self.plan.chapter_names)
                     {
                         changes.push(ChapterTitleDto { id: chapter.id, title });
@@ -1003,12 +1003,12 @@ impl Migrator {
                 .await
                 .map_err(|error| api_fail("ChaptersLoadFailed", title, &error))?;
             for chapter in chapters {
-                if !numbers.contains(&chapter.number) {
+                let Some(number) = chapter.number.filter(|number| numbers.contains(number)) else {
                     continue;
-                }
+                };
                 found += 1;
                 for user in &serie.users {
-                    let Some(progress) = user.progress.get(&chapter.number) else {
+                    let Some(progress) = user.progress.get(&number) else {
                         continue;
                     };
                     let page = page_of(progress, chapter.number_of_pages);
@@ -1019,7 +1019,7 @@ impl Migrator {
                         user_id: user.user_id,
                         serie_title: title.to_owned(),
                         serie_id: serie.serie_id,
-                        number: chapter.number,
+                        number,
                         chapter_id: chapter.id,
                         page,
                         date: progress.read_date,

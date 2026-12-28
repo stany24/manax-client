@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::chapters::{self, name_of};
 use crate::popup::{self, Form, Popup};
 use crate::ui_int::to_ui;
-use crate::{PopupData, PopupKind, SplitRow};
+use crate::{PopupData, PopupKind, SplitRow, special};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Split {
@@ -78,7 +78,8 @@ pub fn find(processing: &Path) -> io::Result<Vec<Split>> {
     let mut splits = Vec::new();
     for serie in chapters::series(processing)? {
         let first = splits.len();
-        for part in serie.chapters {
+        // A special chapter has no number: it is no part of one.
+        for part in serie.chapters.into_iter().filter(|part| !special::is_marked(part)) {
             let Some(number) = chapter_number(&name_of(&part)) else {
                 continue;
             };
@@ -198,8 +199,13 @@ mod tests {
             fs::write(serie.join(folder).join("1.png"), page).unwrap();
         }
 
+        // A special chapter is no part of the chapter its name tells.
+        fs::create_dir_all(serie.join("Chapter 1.5")).unwrap();
+        crate::special::write(&serie.join("Chapter 1.5"), &Default::default()).unwrap();
+
         let splits = find(test.path()).unwrap();
         assert_eq!(splits.len(), 1);
+        assert_eq!(splits[0].parts.len(), 2);
         assert_eq!((splits[0].serie.as_str(), splits[0].number), ("Serie", 1));
         merge(&splits[0].parts).unwrap();
 

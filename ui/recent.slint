@@ -46,7 +46,8 @@ component ReadingCard inherits Rectangle {
             }
 
             Text {
-                text: root.card.page > 0 ? @tr("Ch. {} · p. {}", root.card.number, root.card.page) : @tr("Ch. {}", root.card.number);
+                text: root.card.number < 0 ? (root.card.page > 0 ? @tr("{} · p. {}", root.card.chapter-title, root.card.page) : root.card.chapter-title)
+                    : root.card.page > 0 ? @tr("Ch. {} · p. {}", root.card.number, root.card.page) : @tr("Ch. {}", root.card.number);
                 color: Theme.colors.muted;
                 font-size: Theme.font-size-small;
                 overflow: elide;

@@ -23,7 +23,7 @@ use crate::reader_settings::{self, PageFit};
 use crate::runtime::{compute, page_permits};
 use crate::session::Session;
 use crate::store::Change;
-use crate::ui_int::{to_ui, ui_index};
+use crate::ui_int::{chapter_to_ui, to_ui, ui_index};
 
 mod state;
 mod time;
@@ -388,7 +388,7 @@ fn show_chapter(app: &Rc<App>, page: &Rc<ReaderPage>) {
     let index = state.chapter_index;
     let chapter = page.chapters.get(index);
     window.set_reader_serie_title(page.serie_title.as_str().into());
-    window.set_reader_chapter_number(chapter.map_or(-1, |chapter| to_ui(chapter.number)));
+    window.set_reader_chapter_number(chapter.map_or(-1, |chapter| chapter_to_ui(chapter.number)));
     window.set_reader_chapter_title(
         chapter
             .and_then(|chapter| chapter.title.as_deref())

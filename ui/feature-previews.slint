@@ -503,5 +503,30 @@ export component FeaturePreview inherits Rectangle {
                 }
             }
         }
+
+        // Special chapters: one between two numbered chapters.
+        if root.key == 11: Rectangle {
+            for line in 3: Rectangle {
+                x: 12px;
+                y: 10px + line * 21px;
+                width: 104px;
+                height: 18px;
+                border-radius: 3px;
+                background: line == 1 ? Theme.colors.accent-soft : transparent;
+
+                Bar {
+                    x: 6px;
+                    y: (parent.height - self.height) / 2;
+                    width: line == 1 ? 26px : 14px;
+                    tone: line == 1 ? Theme.colors.accent-soft-text : Theme.colors.secondary;
+                }
+
+                Bar {
+                    x: line == 1 ? 40px : 28px;
+                    y: (parent.height - self.height) / 2;
+                    width: line == 1 ? 54px : 44px;
+                }
+            }
+        }
     }
 }

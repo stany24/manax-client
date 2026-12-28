@@ -60,6 +60,10 @@ them. PDF and EPUB are not read.
 else the last number outside brackets. They are whole numbers: a chapter 10.5 cannot be told from chapter 10.
 Volumes are not read from the names; set them on the series page.
 
+**Special chapters** (the bonus scenes of a volume or a season) have a title and a place instead of a number. Once
+their feature is on, mark their folder with "Special chapter…" in the manual cleanup: the auto upload then sends it as
+one. They are never guessed from a decimal in the name.
+
 The steps, each on its own tab:
 
 1. **Fetch** moves what is in the source folders to the processing folder.

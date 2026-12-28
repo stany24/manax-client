@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
-use manax_library::dto::chapter::NewChapterDto;
+use manax_library::dto::chapter::{NewChapterDto, NewSpecialChapterDto};
 use slint::{Model, SharedString};
 use tokio::sync::mpsc;
 
@@ -26,7 +26,7 @@ use crate::session::Session;
 use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
 use crate::upload_trash::UploadTrash;
-use crate::{AutoSerie, ConflictChoice, UploadError, archives, cleanup, fetch, prepare, split};
+use crate::{AutoSerie, ConflictChoice, UploadError, archives, cleanup, fetch, prepare, special, split};
 
 /// One run at a time, whatever the page: two would upload the same chapters.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -41,7 +41,10 @@ struct SerieFolder {
 
 impl SerieFolder {
     fn numbers(&self) -> impl Iterator<Item = u32> {
-        self.chapters.iter().filter_map(|file| number_of(file))
+        self.chapters
+            .iter()
+            .filter(|file| !special::is_marked(file))
+            .filter_map(|file| number_of(file))
     }
 }
 
@@ -199,7 +202,12 @@ async fn run(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session) -> Result<
     }
 
     let folder = processing.clone();
-    let splits = compute(move || split::find(&folder)).await.map_err(unexpected)?;
+    let splits = compute(move || {
+        special::forget_missing(&folder)?;
+        split::find(&folder)
+    })
+    .await
+    .map_err(unexpected)?;
     if !splits.is_empty() {
         // Not asked over another page, and nothing is uploaded unasked.
         if !is_current(app, page) {
@@ -454,11 +462,62 @@ async fn upload_chapter(
     file: &Path,
     serie_id: i64,
 ) -> Result<(), Refusal> {
+    if special::is_marked(file) {
+        return send_special(session, serie, file, serie_id).await;
+    }
     let Some(number) = number_of(file) else {
         let name = format!("{}/{}", serie.name, name_of(file));
         return Err(Refusal::Failed(error_of("NoChapterNumber", name, String::new())));
     };
     send(app, session, serie, file, (serie_id, number), Sending::New).await
+}
+
+/// Uploads a chapter marked as special, with the title and the place of its mark.
+async fn send_special(session: &Session, serie: &SerieFolder, file: &Path, serie_id: i64) -> Result<(), Refusal> {
+    let name = format!("{}/{}", serie.name, name_of(file));
+    transfer_special(session.api(), file, serie_id).await.map_err(|unsent| {
+        let detail = match unsent {
+            Unsent::File(error) => error.to_string(),
+            Unsent::Refused(error) => session.failed(&error),
+        };
+        Refusal::Failed(error_of("Upload", name, detail))
+    })
+}
+
+/// Sends the file, then deletes it with its mark. Not kept in the trash as a numbered one: the server answers once the
+/// chapter is made, and no event would tell which file it was.
+async fn transfer_special(api: Arc<ManaxApi>, file: &Path, serie_id: i64) -> Result<(), Unsent> {
+    let path = file.to_path_buf();
+    let (mark, archive) = compute(move || {
+        let mark = special::read(&path)?.ok_or(io::ErrorKind::NotFound)?;
+        Ok((mark, fs::read(path)?))
+    })
+    .await
+    .map_err(|error: io::Error| {
+        tracing::warn!(%error, "could not read a special chapter to upload");
+        Unsent::File(error)
+    })?;
+    background(async move {
+        let archive = prepare::chapter(&api, archive).await?;
+        let chapter = NewSpecialChapterDto {
+            serie_id,
+            after: mark.after,
+            title: mark.title,
+        };
+        api.upload_special_chapter(&chapter, archive).await
+    })
+    .await
+    .map_err(Unsent::Refused)?;
+    let path = file.to_path_buf();
+    compute(move || {
+        fs::remove_file(&path)?;
+        special::remove(&path)
+    })
+    .await
+    .map_err(|error| {
+        tracing::warn!(%error, "could not delete an uploaded special chapter");
+        Unsent::File(error)
+    })
 }
 
 /// What a file becomes on the server.
@@ -686,7 +745,7 @@ mod tests {
                 "creation": "2026-01-01T00:00:00Z", "lastModification": "2026-01-01T00:00:00Z"
             }])),
             ("GET", "/api/chapters/12/archive") => (200, zip_of(&[("1.webp", page(200)), ("2.webp", page(100))])),
-            ("POST", "/api/chapters" | "/api/chapters/replacements") => upload(),
+            ("POST", "/api/chapters" | "/api/chapters/replacements" | "/api/chapters/specials") => upload(),
             _ => (500, Vec::new()),
         })
     }
@@ -771,6 +830,31 @@ mod tests {
         assert!(matches!(sent, Err(Unsent::Refused(_))));
         assert!(file.is_file());
         assert!(!test.path().join("trash").exists());
+    }
+
+    #[test]
+    fn a_marked_chapter_is_uploaded_with_its_title_and_place_instead_of_a_number() {
+        let bonus = crate::special::Mark {
+            title: "Bonus".into(),
+            after: Some(4),
+        };
+        for answer in [done, || refused(ErrorCode::InvalidChapterData)] {
+            let test = TestFolder::new();
+            let stub = server(answer);
+            let file = test.path().join("4.5.cbz");
+            fs::write(&file, zip_of(&[("1.webp", page(10))])).unwrap();
+            crate::special::write(&file, &bonus).unwrap();
+            let api = Arc::new(ManaxApi::new(&stub.address).unwrap());
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(api.login("owner", "password")).unwrap();
+            let sent = runtime.block_on(super::transfer_special(api, &file, 7));
+            let request = &stub.requests("POST", "/api/chapters/specials")[0];
+            let fields = ["SerieId", "Title", "After"].map(|name| request.field(name));
+            assert_eq!(fields, ["7", "Bonus", "4"]);
+            // Kept with its mark until the server takes it.
+            assert_eq!(file.exists(), sent.is_err());
+            assert_eq!(crate::special::is_marked(&file), sent.is_err());
+        }
     }
 
     #[test]

@@ -71,7 +71,9 @@ export global SavePointDeletionData {
 
 /// Replacing the file of a chapter, filled by `src/replace.rs`.
 export global ChapterReplacementData {
-    in property <string> number;
+    // -1 for a special chapter, named by `title`.
+    in property <int> number;
+    in property <string> title;
     // 0 while downloading, 1 once there, 2 when it could not be.
     in property <int> preview;
     // Where the chapter was extracted.
@@ -216,6 +218,7 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.tag { return @tr("Tag"); }
         if kind == PopupKind.person { return @tr("Person"); }
         if kind == PopupKind.replace-chapter { return @tr("Replace the chapter's file"); }
+        if kind == PopupKind.special-chapter { return @tr("Special chapter"); }
         if kind == PopupKind.merge-chapters { return @tr("Merge split chapters"); }
         if kind == PopupKind.pick-serie { return @tr("Choose the serie"); }
         if kind == PopupKind.new-serie { return @tr("New serie"); }
@@ -610,7 +613,7 @@ export component PopupLayer inherits Rectangle {
                     scope.focus();
                 }
                 InkText {
-                    text: @tr("Chapter {}", ChapterReplacementData.number);
+                    text: ChapterReplacementData.number < 0 ? ChapterReplacementData.title : @tr("Chapter {}", ChapterReplacementData.number);
                     wrap: word-wrap;
                 }
 
@@ -780,6 +783,16 @@ export component PopupLayer inherits Rectangle {
                 label: @tr("Title");
                 text <=> PopupData.name;
                 first: true;
+            }
+            if PopupData.kind == PopupKind.special-chapter: Field {
+                label: @tr("Title");
+                text <=> PopupData.name;
+                first: true;
+            }
+            if PopupData.kind == PopupKind.special-chapter: Field {
+                label: @tr("After chapter (empty for before the first one)");
+                text <=> PopupData.value;
+                input-type: InputType.number;
             }
             if PopupData.kind == PopupKind.rank: Field {
                 label: @tr("Level (higher for better)");
