@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::action::Action;
-use manax_library::dto::chapter::ChapterDto;
+use manax_library::dto::chapter::{ChapterDto, ChapterPlace};
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::permission::Permission;
 use manax_library::dto::read::{ChapterProgress, ReadCreateDto, ReadDto, is_finished, last_page, reading_position};
@@ -26,7 +26,7 @@ use crate::models::patch;
 use crate::navigation::Page;
 use crate::reader::ReaderPage;
 use crate::store::{Change, Stage, Store};
-use crate::ui_int::to_ui;
+use crate::ui_int::{chapter_to_ui, to_ui};
 use crate::view::{self, View};
 use crate::{
     AppWindow, ChapterOrder, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip,
@@ -286,9 +286,9 @@ fn row(kind: SerieRowKind, id: i64) -> SeriePageRow {
     }
 }
 
-/// The chapters by number, from the last one when `newest_first`, a header starting each run of chapters of one
-/// volume, or of none, when the serie has volumes (the library's `volume_range::runs`). `chapters` are by number,
-/// `volumes` by first chapter and do not overlap.
+/// The chapters in the order they are read, from the last one when `newest_first`, a header starting each run of chapters of one
+/// volume, or of none, when the serie has volumes (the library's `volume_range::runs`). `chapters` are in
+/// that order, `volumes` by first chapter and do not overlap.
 fn chapter_rows(
     chapters: &[ChapterDto],
     volumes: &[VolumeDto],
@@ -296,7 +296,8 @@ fn chapter_rows(
     read: impl Fn(i64) -> Option<ReadDto>,
 ) -> Vec<SeriePageRow> {
     let mut rows = Vec::with_capacity(chapters.len() + volumes.len());
-    let numbers: Vec<u32> = chapters.iter().map(|chapter| chapter.number).collect();
+    let places: Vec<ChapterPlace> = chapters.iter().map(ChapterDto::place).collect();
+    let numbers = ChapterPlace::volume_numbers(&places);
     let ranges: Vec<(u32, u32)> = volumes
         .iter()
         .map(|volume| (volume.start_index, volume.end_index))
@@ -333,7 +334,7 @@ fn chapter_rows(
                 rows[header].finished += i32::from(finished);
             }
             rows.push(SeriePageRow {
-                number: to_ui(chapter.number),
+                number: chapter_to_ui(chapter.number),
                 title: chapter.title.as_deref().unwrap_or_default().into(),
                 pages: to_ui(chapter.number_of_pages),
                 read: match &read {
@@ -351,7 +352,7 @@ fn chapter_rows(
 }
 
 /// The chapter to go on with (the library's `read::reading_position`), and whether the user started reading the
-/// serie. None when all are read. `chapters` are by number.
+/// serie. None when all are read. `chapters` are in the order they are read.
 fn next_chapter(chapters: &[ChapterDto], read: impl Fn(i64) -> Option<ReadDto>) -> Option<(&ChapterDto, bool)> {
     let progress: Vec<ChapterProgress> = chapters
         .iter()
@@ -550,7 +551,12 @@ fn set_continue(store: &Store, data: &SerieData, serie_id: i64, chapters: Option
         .filter(|_| store.reads_settled(serie_id))
         .and_then(|chapters| next_chapter(chapters, |id| store.read(id)));
     data.set_continue_chapter(next.map_or(0, |(chapter, _)| to_ui(chapter.id)));
-    data.set_continue_number(next.map_or(0, |(chapter, _)| to_ui(chapter.number)));
+    data.set_continue_number(next.map_or(0, |(chapter, _)| chapter_to_ui(chapter.number)));
+    data.set_continue_title(
+        next.and_then(|(chapter, _)| chapter.title.as_deref())
+            .unwrap_or_default()
+            .into(),
+    );
     data.set_continue_started(next.is_some_and(|(_, started)| started));
     data.set_chapter_count(chapters.map_or(0, |chapters| to_ui(chapters.len())));
 }
@@ -662,7 +668,7 @@ impl View for SeriePage {
 mod tests {
     use crate::store::Change;
     use crate::view::View;
-    use manax_library::dto::chapter::ChapterDto;
+    use manax_library::dto::chapter::{ChapterDto, SpecialPlaceDto};
     use manax_library::dto::read::ReadDto;
     use manax_library::dto::volume::VolumeDto;
 
@@ -725,6 +731,34 @@ mod tests {
                 (Chapter, 102),
                 (NoVolume, 101),
                 (Chapter, 101),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_special_chapter_is_in_the_volume_of_the_chapter_it_follows() {
+        let special = ChapterDto {
+            id: 1 << 30,
+            number: None,
+            special: Some(SpecialPlaceDto {
+                after: Some(2),
+                position: 0,
+            }),
+            title: Some("Bonus".into()),
+            ..chapter(1)
+        };
+        let chapters = [chapter(1), chapter(2), special, chapter(3)];
+        let rows = chapter_rows(&chapters, &[volume(1, 1, 2)], false, |_| None);
+        let rows: Vec<_> = rows.iter().map(|row| (row.kind, row.number, row.count)).collect();
+        assert_eq!(
+            rows,
+            [
+                (Volume, 0, 3),
+                (Chapter, 1, 0),
+                (Chapter, 2, 0),
+                (Chapter, -1, 0),
+                (NoVolume, 0, 1),
+                (Chapter, 3, 0),
             ]
         );
     }
@@ -796,7 +830,7 @@ mod tests {
                     user_id: 1,
                 })
             };
-            next_chapter(&chapters, read).map(|(chapter, started)| (chapter.number, started))
+            next_chapter(&chapters, read).map(|(chapter, started)| (chapter.number.unwrap(), started))
         };
         assert_eq!(next(&[]), Some((1, false)));
         assert_eq!(next(&[(104, 9, 2)]), Some((1, true)));

@@ -172,7 +172,7 @@ pub async fn existing(api: &ManaxApi, serie_id: i64, number: u32) -> Result<Chap
     let chapters = api.chapters(&ids).await?;
     chapters
         .into_iter()
-        .find(|chapter| chapter.number == number)
+        .find(|chapter| chapter.number == Some(number))
         .ok_or_else(|| ApiError::Decode(format!("chapter {number} is not listed")))
 }
 

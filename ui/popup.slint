@@ -71,7 +71,9 @@ export global SavePointDeletionData {
 
 /// Replacing the file of a chapter, filled by `src/replace.rs`.
 export global ChapterReplacementData {
-    in property <string> number;
+    // -1 for a special chapter, named by `title`.
+    in property <int> number;
+    in property <string> title;
     // 0 while downloading, 1 once there, 2 when it could not be.
     in property <int> preview;
     // Where the chapter was extracted.
@@ -610,7 +612,7 @@ export component PopupLayer inherits Rectangle {
                     scope.focus();
                 }
                 InkText {
-                    text: @tr("Chapter {}", ChapterReplacementData.number);
+                    text: ChapterReplacementData.number < 0 ? ChapterReplacementData.title : @tr("Chapter {}", ChapterReplacementData.number);
                     wrap: word-wrap;
                 }
 

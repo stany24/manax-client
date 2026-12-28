@@ -81,7 +81,8 @@ export component HistoryView inherits Rectangle {
                         }
 
                         InkMuted {
-                            text: @tr("Chapter {}", row.number);
+                            text: row.number < 0 ? row.chapter-title : @tr("Chapter {}", row.number);
+                            overflow: elide;
                             font-size: Theme.font-size-small;
                         }
                     }

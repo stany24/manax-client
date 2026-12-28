@@ -390,7 +390,7 @@ fn library_of_serie(store: &Store, serie_id: i64) -> Option<i64> {
 /// The number of a chapter, once the chapter is fetched.
 fn chapter_number(chapter: Option<&ChapterDto>) -> SharedString {
     chapter
-        .map(|chapter| chapter.number.to_string())
+        .and_then(|chapter| Some(chapter.number?.to_string()))
         .unwrap_or_default()
         .into()
 }

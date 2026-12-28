@@ -2602,3 +2602,21 @@ msgstr "Keluarkan"
 msgctxt "age rating"
 msgid "Automatic"
 msgstr "Otomatis"
+
+msgid "Special"
+msgstr "Spesial"
+
+msgid "Continue · {}"
+msgstr "Lanjutkan · {}"
+
+msgid "Start · {}"
+msgstr "Mulai · {}"
+
+msgid "{} · p. {}"
+msgstr "{} · hlm. {}"
+
+msgid "Special chapters"
+msgstr "Bab spesial"
+
+msgid "Bonus scenes of a volume or season, listed and read between the numbered chapters"
+msgstr "Adegan bonus dari volume atau musim, ditampilkan dan dibaca di antara bab bernomor"

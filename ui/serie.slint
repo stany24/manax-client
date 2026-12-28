@@ -34,7 +34,9 @@ export global SerieData {
     in property <int> volume-count;
     // The chapter to go on with; 0 when there is none.
     in property <int> continue-chapter;
+    // -1 for a special chapter, named by `continue-title`.
     in property <int> continue-number;
+    in property <string> continue-title;
     in property <bool> continue-started;
     in property <bool> can-read-reads;
     in property <bool> can-write-reads;
@@ -230,7 +232,8 @@ component Hero inherits VerticalLayout {
                     primary: true;
                     control-height: 38px;
                     glyph: @image-url("icons/play.svg");
-                    text: SerieData.continue-started ? @tr("Continue · Ch. {}", SerieData.continue-number) : @tr("Start · Ch. {}", SerieData.continue-number);
+                    text: SerieData.continue-number < 0 ? (SerieData.continue-started ? @tr("Continue · {}", SerieData.continue-title) : @tr("Start · {}", SerieData.continue-title))
+                        : SerieData.continue-started ? @tr("Continue · Ch. {}", SerieData.continue-number) : @tr("Start · Ch. {}", SerieData.continue-number);
                     clicked => {
                         SerieData.open-chapter(SerieData.continue-chapter);
                     }
@@ -420,13 +423,16 @@ component ChapterRow inherits Rectangle {
     property <float> progress: self.item.read == 2 ? 1 : self.item.read == 1 && self.item.pages > 0 ? clamp(self.item.page / self.item.pages, 0, 1) : 0;
     // Started and not finished, as the user can see.
     property <bool> started: SerieData.can-read-reads && self.item.read == 1;
+    property <bool> special: self.item.number < 0;
+    // No issue is reported on a special chapter.
+    property <bool> has-menu: SerieData.can-write-reads || SerieData.can-replace || (SerieData.can-report && !self.special);
 
     height: 46px;
 
     menu := ContextMenuArea {
         x: root.side;
         width: parent.width - 2 * root.side;
-        enabled: SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report;
+        enabled: root.has-menu;
 
         Menu {
             if SerieData.can-write-reads && root.item.read != 2: MenuItem {
@@ -453,7 +459,7 @@ component ChapterRow inherits Rectangle {
                     SerieData.replace(root.item.id);
                 }
             }
-            if SerieData.can-report: MenuItem {
+            if SerieData.can-report && !root.special: MenuItem {
                 title: @tr("Report an issue…");
                 activated => {
                     SerieData.report-chapter(root.item.id);
@@ -489,7 +495,7 @@ component ChapterRow inherits Rectangle {
 
                 Text {
                     min-width: 64px;
-                    text: @tr("Ch. {}", root.item.number);
+                    text: root.special ? @tr("Special") : @tr("Ch. {}", root.item.number);
                     color: root.item.read == 2 ? Theme.colors.muted : Theme.colors.foreground;
                     font-size: Theme.font-size;
                     font-weight: 600;
@@ -524,7 +530,7 @@ component ChapterRow inherits Rectangle {
                     vertical-alignment: center;
                 }
 
-                if SerieData.can-write-reads || SerieData.can-replace || SerieData.can-report: dots := Rectangle {
+                if root.has-menu: dots := Rectangle {
                     width: 30px;
                     // Shown with the row's hover; the menu is also on a right click.
                     Image {

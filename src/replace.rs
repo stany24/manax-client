@@ -14,6 +14,7 @@ use slint::ComponentHandle;
 use crate::app::App;
 use crate::popup::{self, Form, Popup};
 use crate::runtime::{background, compute};
+use crate::ui_int::chapter_to_ui;
 use crate::upload_trash::server_folder_name;
 use crate::{ChapterReplacementData, PopupData, PopupKind, archives, notices, prepare, storage};
 
@@ -27,7 +28,15 @@ fn folder_of(root: &Path, server: &str, chapter: &ChapterDto) -> PathBuf {
 }
 
 struct ReplacementForm {
-    number: String,
+    number: i32,
+    title: String,
+}
+
+/// The chapter whose file is replaced.
+#[derive(Clone)]
+enum Replaced {
+    Numbered(NewChapterDto),
+    Special(i64),
 }
 
 impl Form for ReplacementForm {
@@ -36,7 +45,8 @@ impl Form for ReplacementForm {
     fn fill(&self, app: &Rc<App>) {
         let window = app.window();
         let data = window.global::<ChapterReplacementData>();
-        data.set_number(self.number.as_str().into());
+        data.set_number(self.number);
+        data.set_title(self.title.as_str().into());
         data.set_folder(Default::default());
         data.set_preview(0);
     }
@@ -50,15 +60,19 @@ impl Form for ReplacementForm {
 pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
     let Some(api) = app.api() else { return };
     let folder = folder_of(&storage::data_folder().join("replacements"), &api.authority(), chapter);
-    let sent = NewChapterDto {
-        number: chapter.number,
-        serie_id: chapter.serie_id,
-        title: chapter.title.clone(),
-        ..NewChapterDto::default()
+    let sent = match chapter.number {
+        Some(number) => Replaced::Numbered(NewChapterDto {
+            number,
+            serie_id: chapter.serie_id,
+            title: chapter.title.clone(),
+            ..NewChapterDto::default()
+        }),
+        None => Replaced::Special(chapter.id),
     };
     let source = folder.clone();
     let form = ReplacementForm {
-        number: chapter.number.to_string(),
+        number: chapter_to_ui(chapter.number),
+        title: chapter.title.clone().unwrap_or_default(),
     };
     let popup = Popup::new(PopupKind::ReplaceChapter, form, move |api, ()| {
         send(api, source.clone(), sent.clone())
@@ -116,7 +130,7 @@ fn extract(archive: &[u8], folder: &Path) -> Result<(), Box<dyn Error + Send + S
     Ok(fs::rename(part, folder)?)
 }
 
-async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: NewChapterDto) -> Result<(), ApiError> {
+async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: Replaced) -> Result<(), ApiError> {
     let failed = |error: String| {
         tracing::warn!(%error, "could not compress the chapter");
         ApiError::Decode(error)
@@ -127,7 +141,10 @@ async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: NewChapterDto) -> Re
         .map_err(|error| failed(error.to_string()))?
         .map_err(|error| failed(error.to_string()))?;
     let archive = prepare::chapter(&api, archive).await?;
-    api.replace_chapter(&chapter, archive).await?;
+    match chapter {
+        Replaced::Numbered(chapter) => api.replace_chapter(&chapter, archive).await?,
+        Replaced::Special(id) => api.replace_special_chapter(id, archive).await?,
+    };
     if let Err(error) = fs::remove_dir_all(&folder) {
         tracing::warn!(%error, "could not delete the folder of the replaced chapter");
     }
