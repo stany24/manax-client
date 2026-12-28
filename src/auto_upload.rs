@@ -503,6 +503,7 @@ async fn transfer_special(api: Arc<ManaxApi>, file: &Path, serie_id: i64) -> Res
             serie_id,
             after: mark.after,
             title: mark.title,
+            ..Default::default()
         };
         api.upload_special_chapter(&chapter, archive).await
     })

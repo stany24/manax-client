@@ -360,6 +360,7 @@ fn start(app: &Rc<App>) {
         override_existing_chapters: data.get_override_chapters(),
         chapter_names: data.get_chapter_names(),
         persons,
+        specials: app.store().feature(FeatureType::SpecialChapters),
         database,
     };
     drop(state);
