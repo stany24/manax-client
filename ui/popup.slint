@@ -165,6 +165,7 @@ component Option inherits InkChoice {
 
     clicked => {
         PopupData.age-rating = self.value;
+        PopupData.edited();
     }
 }
 
@@ -443,33 +444,21 @@ export component PopupLayer inherits Rectangle {
                     Option {
                         text: @tr("Unchanged");
                         value: -3;
-                        clicked => {
-                            PopupData.edited();
-                        }
                     }
 
                     Option {
                         text: @tr("age rating" => "Automatic");
                         value: -2;
-                        clicked => {
-                            PopupData.edited();
-                        }
                     }
 
                     Option {
                         text: @tr("Unrated");
                         value: -1;
-                        clicked => {
-                            PopupData.edited();
-                        }
                     }
 
                     for rating in PopupData.age-ratings: Option {
                         text: rating.name;
                         value: rating.id;
-                        clicked => {
-                            PopupData.edited();
-                        }
                     }
                 }
 
@@ -935,9 +924,6 @@ export component PopupLayer inherits Rectangle {
                     for rating in PopupData.age-ratings: Option {
                         text: rating.name;
                         value: rating.id;
-                        clicked => {
-                            PopupData.edited();
-                        }
                     }
                 }
             }
