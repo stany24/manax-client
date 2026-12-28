@@ -3,7 +3,7 @@
 //! the users selected. Runs on the tokio runtime and reports on a channel; the page that shows it is in
 //! [migration.rs](migration.rs).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::chrono::{DateTime, Utc};
-use manax_library::dto::chapter::{ChapterTitleDto, MAX_CHAPTER_TITLES, NewChapterDto};
+use manax_library::dto::chapter::{
+    ChapterDto, ChapterTitleDto, MAX_CHAPTER_TITLES, NewChapterDto, NewSpecialChapterDto, is_special,
+};
 use manax_library::dto::library::LibraryCreateDto;
 use manax_library::dto::limits::PasswordRulesDto;
 use manax_library::dto::person_role::PersonRoleDto;
@@ -30,6 +32,7 @@ use crate::import_run::{Link, Runner};
 use crate::komga::{Author, Book, Komga, Library, ReadProgress, Serie, User};
 use crate::komga_db;
 use crate::prepare;
+use crate::split;
 use crate::upload_limit::{self, UploadLimit};
 
 const MAX_SERIE_UPDATE_ATTEMPTS: u32 = 4;
@@ -181,6 +184,8 @@ pub struct Plan {
     pub chapter_names: bool,
     /// The `Persons` feature is on: the authors are migrated as persons and credited. Off, they are left out.
     pub persons: bool,
+    /// The `SpecialChapters` feature is on: a book such as 10.5 beside 10 becomes a special chapter.
+    pub specials: bool,
     /// Komga's database, to migrate the reading progress of the users selected too. For the owner alone.
     pub database: Option<PathBuf>,
 }
@@ -213,12 +218,69 @@ pub struct Migrator {
     cancelled: Arc<AtomicBool>,
 }
 
+/// What tells a chapter apart in its serie.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Place {
+    Numbered(u32),
+    /// The number of the chapter it comes after, and its title.
+    Special {
+        after: Option<u32>,
+        title: String,
+    },
+}
+
+impl Place {
+    fn of(chapter: &ChapterDto) -> Option<Self> {
+        match (chapter.number, chapter.special) {
+            (Some(number), _) => Some(Self::Numbered(number)),
+            (None, Some(special)) => Some(Self::Special {
+                after: special.after,
+                title: chapter.title.clone().unwrap_or_default(),
+            }),
+            (None, None) => None,
+        }
+    }
+}
+
+/// For the log, which has no titles.
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Numbered(number) => write!(f, "{number}"),
+            Self::Special { after: Some(after), .. } => write!(f, "special after {after}"),
+            Self::Special { after: None, .. } => f.write_str("special before the first"),
+        }
+    }
+}
+
+/// A chapter as the books of a Komga serie make it.
+struct KomgaChapter<'a> {
+    place: Place,
+    /// Its order among the special chapters of its place, 0 for a numbered one.
+    order: usize,
+    /// Several for a split chapter.
+    parts: Vec<&'a Book>,
+}
+
+impl<'a> KomgaChapter<'a> {
+    fn numbered(number: u32, parts: Vec<&'a Book>) -> Self {
+        Self {
+            place: Place::Numbered(number),
+            order: 0,
+            parts,
+        }
+    }
+}
+
 /// A chapter to send.
 #[derive(Clone)]
 struct ChapterUpload {
     serie_title: String,
     serie_id: i64,
+    place: Place,
     book: Book,
+    /// The ids of the books whose pages follow, for a chapter split in several.
+    other_parts: Vec<String>,
     replace: bool,
 }
 
@@ -229,18 +291,18 @@ struct SerieWork {
     update: SerieUpdateDto,
 }
 
-/// The chapters read in Komga of a serie, by number.
+/// The chapters read in Komga of a serie.
 struct SerieReads {
     serie_title: String,
     serie_id: i64,
     users: Vec<UserReads>,
 }
 
-/// The chapters a user read, by number.
+/// The chapters a user read.
 struct UserReads {
     /// The Manax user, `None` for the one signed in.
     user_id: Option<i64>,
-    progress: HashMap<u32, ReadProgress>,
+    progress: HashMap<Place, ReadProgress>,
 }
 
 /// A Komga user whose reading progress comes from the database.
@@ -250,7 +312,7 @@ struct Reader {
     progress: HashMap<String, ReadProgress>,
 }
 
-/// The Komga books of the chapters a serie already had, by number.
+/// The Komga books of the numbered chapters a serie already had, by number.
 struct SerieNames {
     serie_title: String,
     serie_id: i64,
@@ -261,7 +323,7 @@ struct ReadMigration {
     user_id: Option<i64>,
     serie_title: String,
     serie_id: i64,
-    number: u32,
+    place: Place,
     chapter_id: i64,
     page: u32,
     date: DateTime<Utc>,
@@ -734,48 +796,73 @@ impl Migrator {
         readers: &[Reader],
     ) -> Outcome<(Vec<SerieNames>, Vec<SerieReads>)> {
         self.report(Step::Chapters, 0, 0);
-        let mut chapters = Vec::new();
+        // By order among the special chapters of a place: the server puts each after those it has, so one waits for the
+        // one before it.
+        let mut waves: BTreeMap<usize, Vec<ChapterUpload>> = BTreeMap::new();
         let mut names = Vec::new();
         let mut reads = Vec::new();
-        let mut claimed: HashSet<(i64, u32)> = HashSet::new();
+        let mut claimed: HashSet<(i64, Place)> = HashSet::new();
         for serie in series {
             self.check()?;
             let serie_id = serie_map[&serie.id];
-            let existing: HashSet<u32> = self
+            let mut existing: HashSet<Place> = self
                 .api
                 .serie_chapter_numbers(serie_id)
                 .await
                 .map_err(|error| api_fail("ChaptersLoadFailed", serie.title(), &error))?
                 .into_iter()
+                .map(Place::Numbered)
                 .collect();
             // Of the user signed in, then of each reader.
             let mut progress = vec![HashMap::new(); readers.len() + 1];
             let mut kept = HashMap::new();
-            for book in books.get(&serie.id).map(Vec::as_slice).unwrap_or_default() {
-                let Ok(number) = u32::try_from(book.number) else {
+            let books = books.get(&serie.id).map(Vec::as_slice).unwrap_or_default();
+            let (numbered, from_names) = numbered(books, self.plan.specials);
+            if !from_names {
+                tracing::warn!(
+                    "the file names of {} do not give the chapter numbers: numbered by position",
+                    LogName::serie(serie_id, serie.title())
+                );
+            }
+            if numbered
+                .iter()
+                .any(|chapter| matches!(chapter.place, Place::Special { .. }))
+            {
+                let specials = specials_of(&self.api, serie_id)
+                    .await
+                    .map_err(|error| api_fail("ChaptersLoadFailed", serie.title(), &error))?;
+                existing.extend(specials.into_keys());
+            }
+            for KomgaChapter { place, order, parts } in numbered {
+                let Some(book) = Book::joined(&parts) else {
                     continue;
                 };
-                // Komga series sharing a name are one serie here: of their books with the same number, the first is
+                // Komga series sharing a name are one serie here: of their books with the same place, the first is
                 // kept, its reads along, rather than whichever upload the server happens to take last.
-                if !claimed.insert((serie_id, number)) {
+                if !claimed.insert((serie_id, place.clone())) {
                     continue;
                 }
-                let exists = existing.contains(&number);
+                let exists = existing.contains(&place);
                 if !exists || self.plan.override_existing_chapters {
-                    chapters.push(ChapterUpload {
+                    waves.entry(order).or_default().push(ChapterUpload {
                         serie_title: serie.title().to_owned(),
                         serie_id,
-                        book: book.clone(),
+                        place: place.clone(),
+                        book,
+                        other_parts: parts[1..].iter().map(|part| part.id.clone()).collect(),
                         replace: exists,
                     });
-                } else {
-                    kept.insert(number, book.clone());
+                } else if let Place::Numbered(number) = place {
+                    kept.insert(number, book);
                 }
-                let from_database = readers.iter().map(|reader| reader.progress.get(&book.id));
-                let found = std::iter::once(book.read_progress.as_ref()).chain(from_database);
+                let own = ReadProgress::joined(&parts, |part| part.read_progress.clone());
+                let from_database = readers
+                    .iter()
+                    .map(|reader| ReadProgress::joined(&parts, |part| reader.progress.get(&part.id).cloned()));
+                let found = std::iter::once(own).chain(from_database);
                 for (progress, read) in progress.iter_mut().zip(found) {
                     if let Some(read) = read {
-                        progress.insert(number, read.clone());
+                        progress.insert(place.clone(), read);
                     }
                 }
             }
@@ -801,19 +888,23 @@ impl Migrator {
             }
         }
 
-        let total = chapters.len();
-        let bytes = chapters.iter().map(|chapter| chapter.book.size_bytes).sum();
+        let total: usize = waves.values().map(Vec::len).sum();
+        let bytes = waves.values().flatten().map(|chapter| chapter.book.size_bytes).sum();
         self.events.send(Event::Uploading { bytes });
         self.report(Step::Chapters, 0, total);
         let mut done = 0;
         let mut limit = UploadLimit::new(self.plan.concurrent_uploads, Instant::now());
-        let mut failed = self.migrate_chapters(chapters, total, &mut done, &mut limit).await?;
-        if !failed.is_empty() {
-            tracing::warn!("retrying {} failed chapters", failed.len());
-            failed = self.migrate_chapters(failed, total, &mut done, &mut limit).await?;
+        let mut missing = 0;
+        for chapters in waves.into_values() {
+            let mut failed = self.migrate_chapters(chapters, total, &mut done, &mut limit).await?;
+            if !failed.is_empty() {
+                tracing::warn!("retrying {} failed chapters", failed.len());
+                failed = self.migrate_chapters(failed, total, &mut done, &mut limit).await?;
+            }
+            missing += failed.len();
         }
-        if !failed.is_empty() {
-            return Err(fail("ChaptersFailed", failed.len().to_string(), total.to_string()));
+        if missing > 0 {
+            return Err(fail("ChaptersFailed", missing.to_string(), total.to_string()));
         }
         self.complete(Step::Chapters, total);
         Ok((names, reads))
@@ -947,7 +1038,7 @@ impl Migrator {
                     failed += 1;
                     tracing::warn!(
                         "failed to migrate the read of chapter {} of {}: {error}",
-                        read.number,
+                        read.place,
                         LogName::serie(read.serie_id, read.serie_title)
                     );
                 }
@@ -986,15 +1077,11 @@ impl Migrator {
             HashMap::new()
         };
 
-        let numbers: HashSet<u32> = serie
-            .users
-            .iter()
-            .flat_map(|user| user.progress.keys().copied())
-            .collect();
+        let places: HashSet<&Place> = serie.users.iter().flat_map(|user| user.progress.keys()).collect();
         let mut reads = Vec::new();
         let mut found = 0;
         for batch in ids.chunks(MAX_CHAPTERS_PER_REQUEST) {
-            if found == numbers.len() {
+            if found == places.len() {
                 break;
             }
             let chapters = self
@@ -1003,12 +1090,12 @@ impl Migrator {
                 .await
                 .map_err(|error| api_fail("ChaptersLoadFailed", title, &error))?;
             for chapter in chapters {
-                let Some(number) = chapter.number.filter(|number| numbers.contains(number)) else {
+                let Some(place) = Place::of(&chapter).filter(|place| places.contains(place)) else {
                     continue;
                 };
                 found += 1;
                 for user in &serie.users {
-                    let Some(progress) = user.progress.get(&number) else {
+                    let Some(progress) = user.progress.get(&place) else {
                         continue;
                     };
                     let page = page_of(progress, chapter.number_of_pages);
@@ -1019,7 +1106,7 @@ impl Migrator {
                         user_id: user.user_id,
                         serie_title: title.to_owned(),
                         serie_id: serie.serie_id,
-                        number,
+                        place: place.clone(),
                         chapter_id: chapter.id,
                         page,
                         date: progress.read_date,
@@ -1027,10 +1114,10 @@ impl Migrator {
                 }
             }
         }
-        if found < numbers.len() {
+        if found < places.len() {
             tracing::warn!(
                 "skipped the reads of {} chapters of {} missing on the server",
-                numbers.len() - found,
+                places.len() - found,
                 LogName::serie(serie.serie_id, title)
             );
         }
@@ -1114,7 +1201,91 @@ async fn upload_poster(api: &ManaxApi, komga: &Komga, id: i64, work: &SerieWork)
     }
 }
 
-/// Downloads a chapter from Komga and sends it: sent once the server has it.
+/// The special chapters a serie has on the server, with their ids.
+async fn specials_of(api: &ManaxApi, serie_id: i64) -> Result<HashMap<Place, i64>, ApiError> {
+    let mut ids = api.serie_chapter_ids(serie_id).await?;
+    ids.retain(|id| is_special(*id));
+    let mut specials = HashMap::new();
+    for batch in ids.chunks(MAX_CHAPTERS_PER_REQUEST) {
+        for chapter in api.chapters(batch).await? {
+            if let Some(place) = Place::of(&chapter) {
+                specials.insert(place, chapter.id);
+            }
+        }
+    }
+    Ok(specials)
+}
+
+/// The chapters of a Komga serie, and whether their numbers come from the file names.
+///
+/// Komga's `number` is only the position of the book in its serie, from 1, whatever chapter it is. The names are used
+/// when they make sense along the positions ([`by_name`]); otherwise each book is a chapter numbered by its position,
+/// from 0 when the first book is chapter 0.
+fn numbered(books: &[Book], specials: bool) -> (Vec<KomgaChapter<'_>>, bool) {
+    let mut placed: Vec<(u32, &Book)> = books
+        .iter()
+        .filter_map(|book| Some((u32::try_from(book.number).ok()?, book)))
+        .collect();
+    placed.sort_by_key(|(position, _)| *position);
+    if let Some(chapters) = by_name(&placed, specials) {
+        return (chapters, true);
+    }
+    let first = placed.first().and_then(|(_, book)| split::chapter_and_part(&book.name));
+    let from_zero = first.is_some_and(|(number, _)| number == 0);
+    let chapters = placed
+        .into_iter()
+        .map(|(position, book)| KomgaChapter::numbered(position.saturating_sub(u32::from(from_zero)), vec![book]))
+        .collect();
+    (chapters, false)
+}
+
+/// A book with the part its name tells, `None` for a whole chapter.
+type Part<'a> = (Option<u32>, &'a Book);
+
+/// The chapters as the file names number them. Of the books sharing a number, the parts 1, 2 and so on ("12.1", "12.2")
+/// are one chapter; those beside a whole one ("10.5" beside "10") are, with `specials`, special chapters after it.
+/// `None` when a name has no number, the numbers do not increase, or books share one in another way.
+fn by_name<'a>(placed: &[(u32, &'a Book)], specials: bool) -> Option<Vec<KomgaChapter<'a>>> {
+    let mut groups: Vec<(u32, Vec<Part<'a>>)> = Vec::new();
+    for &(_, book) in placed {
+        let (number, part) = split::chapter_and_part(&book.name)?;
+        match groups.last_mut() {
+            Some((last, group)) if *last == number => group.push((part, book)),
+            Some((last, _)) if *last > number => return None,
+            _ => groups.push((number, vec![(part, book)])),
+        }
+    }
+    let mut chapters = Vec::new();
+    for (number, group) in groups {
+        let (whole, parts): (Vec<_>, Vec<_>) = group.iter().partition(|(part, _)| part.is_none());
+        if group.len() == 1 || (whole.is_empty() && (1..).zip(&parts).all(|(at, (part, _))| *part == Some(at))) {
+            let books = group.iter().map(|(_, book)| *book).collect();
+            chapters.push(KomgaChapter::numbered(number, books));
+        } else if let ([(_, whole)], true) = (whole.as_slice(), specials) {
+            chapters.push(KomgaChapter::numbered(number, vec![*whole]));
+            let mut titles = HashSet::new();
+            for (order, (_, book)) in parts.into_iter().enumerate() {
+                // The title tells special chapters apart; the file names differ.
+                let title = book.title().map(str::trim).filter(|title| !titles.contains(title));
+                let title = title.unwrap_or(book.name.trim());
+                titles.insert(title);
+                chapters.push(KomgaChapter {
+                    place: Place::Special {
+                        after: Some(number),
+                        title: title.to_owned(),
+                    },
+                    order,
+                    parts: vec![book],
+                });
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(chapters)
+}
+
+/// Downloads a chapter from Komga, its parts joined, and sends it: sent once the server has it.
 async fn migrate_chapter(
     api: &ManaxApi,
     komga: &Komga,
@@ -1122,24 +1293,45 @@ async fn migrate_chapter(
     named: bool,
     cancelled: &AtomicBool,
 ) -> upload_limit::Outcome {
-    let data = match download_with_retry(komga, chapter, cancelled).await {
+    // The server takes a special chapter twice, and an earlier attempt may have made it, its answer lost.
+    let special = match &chapter.place {
+        Place::Numbered(_) => None,
+        Place::Special { .. } => match specials_of(api, chapter.serie_id).await {
+            Ok(specials) => specials.get(&chapter.place).copied(),
+            Err(error) => {
+                tracing::warn!("failed to look up chapter {}: {error}", chapter.place);
+                return failure(error.status().is_none_or(is_overload));
+            }
+        },
+    };
+    if special.is_some() && !chapter.replace {
+        return upload_limit::Outcome::Sent(0);
+    }
+    let mut data = match download_with_retry(komga, chapter, &chapter.book.id, cancelled).await {
         Ok(data) => data,
         Err(failure) => return failure,
     };
-    let size = data.len();
-    let Ok(number) = u32::try_from(chapter.book.number) else {
-        return upload_limit::Outcome::Failed;
-    };
-    let dto = NewChapterDto {
-        number,
-        serie_id: chapter.serie_id,
-        title: chapter.book.title().filter(|_| named).map(str::to_owned),
-        creation: chapter.book.created,
-        last_modification: chapter.book.last_modified,
-    };
+    let mut size = data.len();
+    for part in &chapter.other_parts {
+        let added = match download_with_retry(komga, chapter, part, cancelled).await {
+            Ok(added) => added,
+            Err(failure) => return failure,
+        };
+        size += added.len();
+        data = match prepare::joined(data, added).await {
+            Ok(joined) => joined,
+            Err(error) => {
+                tracing::warn!(
+                    "failed to join the parts of chapter {} of {}: {error}",
+                    chapter.place,
+                    LogName::serie(chapter.serie_id, &chapter.serie_title)
+                );
+                return upload_limit::Outcome::Failed;
+            }
+        };
+    }
     let result = match prepare::chapter(api, data).await {
-        Ok(data) if chapter.replace => api.replace_chapter(&dto, data).await,
-        Ok(data) => api.upload_chapter(&dto, data).await,
+        Ok(data) => send_chapter(api, chapter, special, named, data).await,
         Err(error) => Err(error),
     };
     match result {
@@ -1148,7 +1340,8 @@ async fn migrate_chapter(
         Err(error) if error.code() == Some(ErrorCode::ChapterAlreadyExists) => upload_limit::Outcome::Sent(size),
         Err(error) => {
             tracing::warn!(
-                "failed to upload chapter {number} of {}: {error}",
+                "failed to upload chapter {} of {}: {error}",
+                chapter.place,
                 LogName::serie(chapter.serie_id, &chapter.serie_title)
             );
             let unanswered = matches!(error, ApiError::Timeout | ApiError::Unreachable);
@@ -1157,9 +1350,48 @@ async fn migrate_chapter(
     }
 }
 
+/// `special` is the special chapter the server already has there.
+async fn send_chapter(
+    api: &ManaxApi,
+    chapter: &ChapterUpload,
+    special: Option<i64>,
+    named: bool,
+    data: Vec<u8>,
+) -> Result<(), ApiError> {
+    let serie_id = chapter.serie_id;
+    match (&chapter.place, special) {
+        (Place::Numbered(number), _) => {
+            let dto = NewChapterDto {
+                number: *number,
+                serie_id,
+                title: chapter.book.title().filter(|_| named).map(str::to_owned),
+                creation: chapter.book.created,
+                last_modification: chapter.book.last_modified,
+            };
+            if chapter.replace {
+                api.replace_chapter(&dto, data).await
+            } else {
+                api.upload_chapter(&dto, data).await
+            }
+        }
+        (Place::Special { .. }, Some(id)) => api.replace_special_chapter(id, data).await,
+        (Place::Special { after, title }, None) => {
+            let dto = NewSpecialChapterDto {
+                serie_id,
+                after: *after,
+                title: title.clone(),
+                creation: chapter.book.created,
+                last_modification: chapter.book.last_modified,
+            };
+            api.upload_special_chapter(&dto, data).await
+        }
+    }
+}
+
 async fn download_with_retry(
     komga: &Komga,
     chapter: &ChapterUpload,
+    book_id: &str,
     cancelled: &AtomicBool,
 ) -> Result<Vec<u8>, upload_limit::Outcome> {
     let mut attempt = 1;
@@ -1167,7 +1399,7 @@ async fn download_with_retry(
         if cancelled.load(Ordering::Relaxed) {
             return Err(upload_limit::Outcome::Failed);
         }
-        match komga.book_file(&chapter.book.id).await {
+        match komga.book_file(book_id).await {
             Ok(data) => return Ok(data),
             Err(error) if attempt < MAX_DOWNLOAD_ATTEMPTS => {
                 tracing::debug!("chapter download failed, retrying: {error}");
@@ -1177,7 +1409,7 @@ async fn download_with_retry(
             Err(error) => {
                 tracing::warn!(
                     "failed to download chapter {} of {}: {error}",
-                    chapter.book.number,
+                    chapter.place,
                     LogName::serie(chapter.serie_id, &chapter.serie_title)
                 );
                 return Err(failure(error.status.is_none_or(is_overload)));
@@ -1336,6 +1568,61 @@ mod tests {
         assert_eq!(page_of(&progress(99, false), 20), 19);
         assert_eq!(page_of(&progress(3, true), 20), 19);
         assert_eq!(page_of(&progress(3, true), 0), 0);
+    }
+
+    /// The places of the chapters made of books with these names, and whether they come from the names.
+    fn places(names: &[&str], specials: bool) -> (Vec<String>, bool) {
+        let mut books: Vec<Book> = (1..)
+            .zip(names)
+            .map(|(number, name): (i64, _)| {
+                serde_json::from_value(serde_json::json!({"number": number, "name": name})).unwrap()
+            })
+            .collect();
+        // Whatever order Komga lists them in.
+        books.reverse();
+        let (chapters, from_names) = numbered(&books, specials);
+        let places = chapters.iter().map(|chapter| match &chapter.place {
+            Place::Special { title, .. } => format!("{}: {title}", chapter.place),
+            place => place.to_string(),
+        });
+        (places.collect(), from_names)
+    }
+
+    #[test]
+    fn chapters_are_numbered_by_their_file_names_else_by_position() {
+        let cases: &[(&[&str], &[&str], bool)] = &[
+            (&["Chapter 0", "Chapter 1", "Chapter 2"], &["0", "1", "2"], true),
+            (&["Chapter 1", "Chapter 2", "Chapter 5"], &["1", "2", "5"], true),
+            (&["Chapter 1", "Chapter 1.5", "Chapter 2"], &["1", "2", "3"], false),
+            (&["Chapter 0", "Chapter 1", "Chapter 1.5"], &["0", "1", "2"], false),
+            (&["Chapter 1", "Extra"], &["1", "2"], false),
+            (&[], &[], true),
+            // The parts of a split chapter are one.
+            (&["11", "12.1", "12.2", "13"], &["11", "12", "13"], true),
+            (&["12.1", "12.3"], &["1", "2"], false),
+        ];
+        for &(names, expected, from_names) in cases {
+            let expected = expected.iter().map(|place| (*place).to_owned()).collect();
+            assert_eq!(places(names, false), (expected, from_names), "{names:?}");
+        }
+    }
+
+    #[test]
+    fn a_decimal_beside_its_chapter_is_a_special_one_with_the_feature() {
+        let cases: &[(&[&str], &[&str], bool)] = &[
+            (
+                &["10", "10.3", "10.5", "11"],
+                &["10", "special after 10: 10.3", "special after 10: 10.5", "11"],
+                true,
+            ),
+            (&["11", "12.1", "12.2"], &["11", "12"], true),
+            (&["12.1", "12.3"], &["1", "2"], false),
+            (&["10", "10", "10.5"], &["1", "2", "3"], false),
+        ];
+        for &(names, expected, from_names) in cases {
+            let expected = expected.iter().map(|place| (*place).to_owned()).collect();
+            assert_eq!(places(names, true), (expected, from_names), "{names:?}");
+        }
     }
 
     #[test]

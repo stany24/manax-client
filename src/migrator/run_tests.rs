@@ -40,7 +40,7 @@ fn komga() -> Stub {
                 book("b2", "s1", 2, "2021-03-04T00:00:00Z", read(5)),
                 book("b0", "s1", -1, "2019-01-01T00:00:00Z", Value::Null),
                 book("again", "s2", 1, "2022-01-01T00:00:00Z", read(9)),
-                book("b3", "s3", 7, "2023-01-01T00:00:00Z", Value::Null),
+                book("b7", "s3", 1, "2023-01-01T00:00:00Z", Value::Null),
             ]})),
             ("GET", "/api/v1/series/s1/thumbnail") => (200, b"poster".to_vec()),
             ("GET", path) if path.ends_with("/thumbnail") => (404, Vec::new()),
@@ -202,6 +202,7 @@ fn plan() -> Plan {
         override_existing_chapters: false,
         chapter_names: true,
         persons: true,
+        specials: false,
         database: None,
     }
 }
@@ -339,7 +340,7 @@ fn a_migration_brings_over_what_the_server_lacks() {
     uploads.sort();
     assert_eq!(uploads, [("1".into(), "b1".into()), ("2".into(), "b2".into())]);
     assert!(komga.requests("GET", "/api/v1/books/again/file").is_empty());
-    assert!(komga.requests("GET", "/api/v1/books/b3/file").is_empty());
+    assert!(komga.requests("GET", "/api/v1/books/b7/file").is_empty());
 
     // Chapter 2 is already read further in Manax; pages count from 0 there.
     let reads = manax.requests("POST", "/api/me/reads");
@@ -430,13 +431,148 @@ fn titles_set(title: Value, chapter_names: bool) -> Vec<Value> {
     sent.iter().map(Request::json).collect()
 }
 
+/// A cbz of one page.
+fn cbz(page: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("1.webp", stored).unwrap();
+    writer.write_all(page).unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_split_chapter_is_sent_as_one_with_its_reads() {
+    let komga = Stub::start(|request| {
+        let book = |id: &str, number: i64, progress: Value| {
+            json!({"id": id, "seriesId": "s1", "number": number, "name": id, "metadata": {"title": id},
+                   "media": {"pagesCount": 1}, "readProgress": progress})
+        };
+        let read = json!({"page": 1, "completed": true, "readDate": DATE});
+        match request.path.as_str() {
+            "/api/v2/users/me" => ok(json!({"roles": ["ADMIN"]})),
+            "/api/v1/series/list?unpaged=true" => {
+                ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]}))
+            }
+            "/api/v1/books/list?unpaged=true" => ok(json!({"content": [
+                book("0", 1, Value::Null), book("1.1", 2, read.clone()), book("1.2", 3, read)
+            ]})),
+            "/api/v1/books/1.1/file" => (200, cbz(b"first part")),
+            "/api/v1/books/1.2/file" => (200, cbz(b"second part")),
+            "/api/v1/books/0/file" => (200, cbz(b"zero")),
+            _ => (404, Vec::new()),
+        }
+    });
+    let manax = manax(|_| None);
+
+    migrate(&komga, &manax, plan(), false).0.unwrap();
+
+    let mut uploads = manax.requests("POST", "/api/chapters");
+    uploads.sort_by_key(|upload| upload.field("Number"));
+    let numbers: Vec<String> = uploads.iter().map(|upload| upload.field("Number")).collect();
+    assert_eq!(numbers, ["0", "1"]);
+    assert!(!uploads[1].has_field("Title"), "the file name of a part is no title");
+    let at = |page: &[u8]| uploads[1].body.windows(page.len()).position(|bytes| bytes == page);
+    assert!(at(b"first part").unwrap() < at(b"second part").unwrap());
+    let reads = manax.requests("POST", "/api/me/reads");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].json()["page"], 9, "finished");
+}
+
+/// The requests made for the special chapters of a serie with 1, 1.3 and 1.5, 1.5 being read, when the server has the
+/// special chapters of these titles.
+fn with_specials(there: &[&str], override_existing_chapters: bool) -> Stub {
+    use manax_library::dto::chapter::FIRST_SPECIAL_ID;
+    let komga = Stub::start(|request| {
+        let book = |id: &str, number: i64, progress: Value| {
+            json!({"id": id, "seriesId": "s1", "number": number, "name": id, "metadata": {"title": id},
+                   "media": {"pagesCount": 1}, "created": DATE, "lastModified": DATE, "readProgress": progress})
+        };
+        let read = json!({"page": 1, "completed": true, "readDate": DATE});
+        match request.path.as_str() {
+            "/api/v2/users/me" => ok(json!({"roles": ["ADMIN"]})),
+            "/api/v1/series/list?unpaged=true" => {
+                ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]}))
+            }
+            "/api/v1/books/list?unpaged=true" => ok(json!({"content": [
+                book("1", 1, Value::Null), book("1.3", 2, Value::Null), book("1.5", 3, read)
+            ]})),
+            path if path.ends_with("/file") => (200, b"archive".to_vec()),
+            _ => (404, Vec::new()),
+        }
+    });
+    let mut specials: Vec<String> = there.iter().map(|title| (*title).to_owned()).collect();
+    let manax = manax(move |request| match (request.method.as_str(), request.path.as_str()) {
+        ("POST", "/api/chapters/specials") => {
+            specials.push(request.field("Title"));
+            Some(done())
+        }
+        ("POST", path) if path.starts_with("/api/chapters/specials/") => Some(done()),
+        ("GET", "/api/series/31/chapters") => {
+            let ids: Vec<i64> = (FIRST_SPECIAL_ID..).take(specials.len()).collect();
+            Some(ok(json!(ids)))
+        }
+        ("POST", "/api/chapters/lookup") => {
+            let chapters = specials.iter().enumerate().map(|(position, title)| {
+                json!({"id": FIRST_SPECIAL_ID + position as i64, "serieId": 31, "title": title, "numberOfPages": 10,
+                       "special": {"after": 1, "position": position}, "creation": DATE, "lastModification": DATE})
+            });
+            Some(ok(chapters.collect()))
+        }
+        _ => None,
+    });
+    let plan = Plan {
+        specials: true,
+        override_existing_chapters,
+        ..plan()
+    };
+    migrate(&komga, &manax, plan, false).0.unwrap();
+    let reads = manax.requests("POST", "/api/me/reads");
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].json()["chapterId"], json!(FIRST_SPECIAL_ID + 1));
+    manax
+}
+
+#[test]
+fn a_decimal_chapter_is_sent_as_a_special_one() {
+    let manax = with_specials(&[], false);
+
+    let chapters = manax.requests("POST", "/api/chapters");
+    assert_eq!(chapters.len(), 1);
+    assert_eq!(chapters[0].field("Number"), "1");
+    let specials = manax.requests("POST", "/api/chapters/specials");
+    let sent: Vec<(String, String)> = specials.iter().map(|s| (s.field("After"), s.field("Title"))).collect();
+    assert_eq!(
+        sent,
+        [("1".into(), "1.3".into()), ("1".into(), "1.5".into())],
+        "in order"
+    );
+    let date = "2026-12-09T10:20:30+00:00";
+    assert_eq!(specials[0].field("Creation"), date);
+    assert_eq!(specials[0].field("LastModification"), date);
+}
+
+#[test]
+fn a_special_chapter_already_there_is_not_sent_twice() {
+    let kept = with_specials(&["1.3", "1.5"], false);
+    assert!(kept.requests("POST", "/api/chapters/specials").is_empty());
+
+    let replaced = with_specials(&["1.3", "1.5"], true);
+    assert!(replaced.requests("POST", "/api/chapters/specials").is_empty());
+    let id = manax_library::dto::chapter::FIRST_SPECIAL_ID;
+    for id in [id, id + 1] {
+        let path = format!("/api/chapters/specials/{id}/replacement");
+        assert_eq!(replaced.requests("POST", &path).len(), 1);
+    }
+}
+
 #[test]
 fn chapters_already_there_get_or_lose_their_komga_name() {
     let none: [Value; 0] = [];
-    assert_eq!(titles_set(Value::Null, true), [json!([{"id": 1, "title": "b3"}])]);
+    assert_eq!(titles_set(Value::Null, true), [json!([{"id": 1, "title": "b7"}])]);
     assert_eq!(titles_set(json!("Mine"), true), none);
-    assert_eq!(titles_set(json!("b3"), false), [json!([{"id": 1, "title": null}])]);
-    assert_eq!(titles_set(json!("b3.cbz"), false), [json!([{"id": 1, "title": null}])]);
+    assert_eq!(titles_set(json!("b7"), false), [json!([{"id": 1, "title": null}])]);
+    assert_eq!(titles_set(json!("b7.cbz"), false), [json!([{"id": 1, "title": null}])]);
     assert_eq!(titles_set(json!("Mine"), false), none);
     assert_eq!(titles_set(Value::Null, false), none);
 }
@@ -504,7 +640,8 @@ fn no_more_chapters_than_asked_for_are_on_their_way() {
                 ok(json!({"content": [{"id": "s1", "libraryId": "l1", "name": "Solo"}]}))
             }
             "/api/v1/books/list?unpaged=true" => {
-                let books = (1..=CHAPTERS).map(|n| json!({"id": format!("b{n}"), "seriesId": "s1", "number": n}));
+                let books = (1..=CHAPTERS)
+                    .map(|n| json!({"id": format!("b{n}"), "seriesId": "s1", "number": n, "name": format!("{n}")}));
                 ok(json!({"content": books.collect::<Vec<_>>()}))
             }
             "/api/v1/series/s1/thumbnail" => (404, Vec::new()),

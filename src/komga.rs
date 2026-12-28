@@ -134,14 +134,22 @@ struct BookMetadata {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+struct Media {
+    pages_count: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Book {
     pub id: String,
     pub series_id: String,
+    /// The position in the serie, from 1: not the chapter number.
     pub number: i64,
     /// The file on disk.
     pub name: String,
     pub size_bytes: u64,
     metadata: BookMetadata,
+    media: Media,
     #[serde(with = "date::option")]
     pub created: Option<DateTime<Utc>>,
     #[serde(with = "date::option")]
@@ -153,6 +161,44 @@ impl Book {
     /// `None` when blank.
     pub fn title(&self) -> Option<&str> {
         Some(self.metadata.title.as_str()).filter(|title| !title.trim().is_empty())
+    }
+
+    /// The one book `parts` make, in order: the first one, with the size and the dates of all. The title goes when it
+    /// is only the file name, which tells a part. Its own reading progress is not joined: see
+    /// [`ReadProgress::joined`].
+    pub fn joined(parts: &[&Self]) -> Option<Self> {
+        let (first, rest) = parts.split_first()?;
+        let mut book = (*first).clone();
+        if rest.is_empty() {
+            return Some(book);
+        }
+        if book.metadata.title.trim() == book.name.trim() {
+            book.metadata.title.clear();
+        }
+        book.size_bytes = parts.iter().map(|part| part.size_bytes).sum();
+        book.created = parts.iter().filter_map(|part| part.created).min();
+        book.last_modified = parts.iter().filter_map(|part| part.last_modified).max();
+        Some(book)
+    }
+}
+
+impl ReadProgress {
+    /// The progress in the one book `parts` make, from that in each: as far as the last part read. `None` when
+    /// none was.
+    pub fn joined(parts: &[&Book], of: impl Fn(&Book) -> Option<Self>) -> Option<Self> {
+        let (index, mut progress) = parts
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, part)| Some((index, of(part)?)))?;
+        let pages = |parts: &[&Book]| parts.iter().map(|part| part.media.pages_count).sum::<i64>();
+        if progress.completed {
+            progress.page = pages(&parts[..=index]);
+            progress.completed = index + 1 == parts.len();
+        } else {
+            progress.page += pages(&parts[..index]);
+        }
+        Some(progress)
     }
 }
 
@@ -376,6 +422,44 @@ mod tests {
         assert_eq!(book.read_progress.unwrap().page, 4);
         let book: Book = serde_json::from_value(json!({"id": "b2", "created": null})).unwrap();
         assert!(book.created.is_none() && book.read_progress.is_none() && book.title().is_none());
+    }
+
+    #[test]
+    fn the_parts_of_a_chapter_make_one_book() {
+        let part = |name: &str, day: u32| -> Book {
+            let date = format!("2024-01-0{day}T00:00:00Z");
+            serde_json::from_value(json!({
+                "id": name, "name": name, "sizeBytes": 5, "metadata": {"title": name}, "media": {"pagesCount": 10},
+                "created": date, "lastModified": date
+            }))
+            .unwrap()
+        };
+        let (first, second) = (part("12.1", 2), part("12.2", 3));
+        let parts = [&first, &second];
+        let book = Book::joined(&parts).unwrap();
+        assert_eq!((book.id.as_str(), book.title(), book.size_bytes), ("12.1", None, 10));
+        assert_eq!(
+            (book.created, book.last_modified),
+            (first.created, second.last_modified)
+        );
+        assert_eq!(Book::joined(&parts[..1]).unwrap().title(), Some("12.1"));
+
+        let joined = |reads: [Option<(i64, bool)>; 2]| {
+            let progress = ReadProgress::joined(&parts, |part| {
+                let (page, completed) = reads[usize::from(part.id == "12.2")]?;
+                Some(ReadProgress {
+                    page,
+                    completed,
+                    read_date: Utc::now(),
+                })
+            })?;
+            Some((progress.page, progress.completed))
+        };
+        assert_eq!(joined([None, None]), None);
+        assert_eq!(joined([Some((4, false)), None]), Some((4, false)));
+        assert_eq!(joined([Some((10, true)), None]), Some((10, false)));
+        assert_eq!(joined([Some((10, true)), Some((3, false))]), Some((13, false)));
+        assert_eq!(joined([None, Some((10, true))]), Some((20, true)));
     }
 
     #[test]

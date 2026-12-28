@@ -34,9 +34,37 @@ pub fn chapter_number(name: &str) -> Option<u32> {
     })
 }
 
+/// The chapter number and, after a dot, the part: "Chapter 12.1" is part 1 of 12. Without a keyword the last number
+/// outside brackets counts, its part included.
+pub fn chapter_and_part(name: &str) -> Option<(u32, Option<u32>)> {
+    let lower = name.to_ascii_lowercase();
+    let outside = without_brackets(name);
+    let found = match after_keyword(&lower) {
+        Some(found) => found,
+        None => outside
+            .split(|c: char| !c.is_ascii_digit() && c != '.')
+            .map(|run| run.trim_matches('.'))
+            .rfind(|run| !run.is_empty())?,
+    };
+    let (number, rest) = leading_digits(found);
+    let part = rest
+        .strip_prefix('.')
+        .and_then(|rest| leading_digits(rest).0.parse().ok());
+    Some((number.parse().ok()?, part))
+}
+
+/// The digits `text` starts with, and the rest.
+fn leading_digits(text: &str) -> (&str, &str) {
+    text.split_at(text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len()))
+}
+
 /// `None` without a keyword followed by a number; `Some(None)` when that number is too big.
 fn keyword_number(name: &str) -> Option<Option<u32>> {
-    let lower = name.to_ascii_lowercase();
+    after_keyword(&name.to_ascii_lowercase()).map(|found| leading_digits(found).0.parse().ok())
+}
+
+/// A lower case name from the number after its first keyword which has one.
+fn after_keyword(lower: &str) -> Option<&str> {
     lower.char_indices().find_map(|(start, _)| {
         if lower[..start].chars().next_back().is_some_and(char::is_alphabetic) {
             return None;
@@ -47,8 +75,7 @@ fn keyword_number(name: &str) -> Option<Option<u32>> {
                 .strip_prefix('.')
                 .unwrap_or(rest)
                 .trim_start_matches(['-', '_', ' ']);
-            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
-            (end > 0).then(|| rest[..end].parse().ok())
+            rest.starts_with(|c: char| c.is_ascii_digit()).then_some(rest)
         })
     })
 }
@@ -171,7 +198,7 @@ pub async fn ask(app: &Rc<App>, found: Vec<Split>) {
 mod tests {
     use std::fs;
 
-    use super::{chapter_number, find, merge};
+    use super::{chapter_and_part, chapter_number, find, merge};
     use crate::storage::TestFolder;
 
     #[test]
@@ -187,6 +214,20 @@ mod tests {
             ("Extra", None),
         ] {
             assert_eq!(chapter_number(name), number, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_part_follows_the_chapter_number() {
+        for (name, found) in [
+            ("Chapter 12.1", Some((12, Some(1)))),
+            ("Vol.2 Ch.012.02 part 3", Some((12, Some(2)))),
+            ("Serie 3 - 12.10 [v2]", Some((12, Some(10)))),
+            ("Serie 45.cbz", Some((45, None))),
+            ("Chapter 0", Some((0, None))),
+            ("Extra...", None),
+        ] {
+            assert_eq!(chapter_and_part(name), found, "{name}");
         }
     }
 
