@@ -16,6 +16,8 @@ mod cleanup;
 mod collate;
 mod conflict;
 mod creation;
+#[cfg(test)]
+mod e2e;
 mod editable;
 mod editor;
 mod fetch;
