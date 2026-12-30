@@ -270,9 +270,9 @@ fn a_migration_brings_over_what_the_server_lacks() {
             (Step::Persons, 2),
             (Step::Tags, 2),
             (Step::Series, 3),
-            (Step::Chapters, 2),
+            (Step::Chapters, 3),
             (Step::ChapterNames, 1),
-            (Step::Reads, 2),
+            (Step::Reads, 3),
         ]
     );
 
@@ -296,18 +296,20 @@ fn a_migration_brings_over_what_the_server_lacks() {
     assert_eq!(tags.len(), 1);
     assert_eq!(tags[0].json()["name"], "New");
 
-    // "Two" was there; both Komga series titled "One" become the one serie created.
+    // "Two" was there; each Komga serie titled "One" becomes its own.
     let created = manax.requests("POST", "/api/series");
-    assert_eq!(created.len(), 1);
+    assert_eq!(created.len(), 2);
     let updates: Vec<Value> = manax
         .requests("PUT", "/api/series/31")
         .iter()
         .map(Request::json)
         .collect();
-    assert_eq!(updates.len(), 2);
+    assert_eq!(updates.len(), 1);
     let first = &updates[0];
     assert_eq!(first["description"], "First");
-    assert_eq!(updates[1]["description"], "Second", "in the order of Komga");
+    let second = manax.requests("PUT", "/api/series/32");
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].json()["description"], "Second", "in order");
     assert_eq!(first["libraryId"], 1);
     assert_eq!(first["status"], 1);
     assert_eq!(first["tagIds"], json!([1, 2]));
@@ -329,23 +331,27 @@ fn a_migration_brings_over_what_the_server_lacks() {
             _ => None,
         })
         .collect();
-    assert_eq!(sizes, [("all", 20), ("one", 10), ("one", 10)]);
+    assert_eq!(sizes, [("all", 30), ("one", 10), ("one", 10), ("one", 10)]);
 
-    // Chapter 7 was there, -1 is no number, and the second book numbered 1 loses to the first.
-    let mut uploads: Vec<(String, String)> = manax
+    // Chapter 7 was there, and -1 is no number.
+    let mut uploads: Vec<(String, String, String)> = manax
         .requests("POST", "/api/chapters")
         .iter()
-        .map(|upload| (upload.field("Number"), upload.field("Title")))
+        .map(|upload| (upload.field("SerieId"), upload.field("Number"), upload.field("Title")))
         .collect();
     uploads.sort();
-    assert_eq!(uploads, [("1".into(), "b1".into()), ("2".into(), "b2".into())]);
-    assert!(komga.requests("GET", "/api/v1/books/again/file").is_empty());
+    let sent = |serie: &str, number: &str, title: &str| (serie.to_owned(), number.to_owned(), title.to_owned());
+    assert_eq!(
+        uploads,
+        [sent("31", "1", "b1"), sent("31", "2", "b2"), sent("32", "1", "again")]
+    );
     assert!(komga.requests("GET", "/api/v1/books/b7/file").is_empty());
 
     // Chapter 2 is already read further in Manax; pages count from 0 there.
     let reads = manax.requests("POST", "/api/me/reads");
-    assert_eq!(reads.len(), 1);
-    assert_eq!(reads[0].json()["page"], 2);
+    let mut pages: Vec<Value> = reads.iter().map(|read| read.json()["page"].clone()).collect();
+    pages.sort_by_key(Value::as_i64);
+    assert_eq!(pages, [2, 8]);
 }
 
 #[test]
@@ -399,7 +405,7 @@ fn chapters_already_there_are_replaced_on_demand() {
     let replaced = manax.requests("POST", "/api/chapters/replacements");
     assert_eq!(replaced.len(), 1);
     assert_eq!(replaced[0].field("SerieId"), "20");
-    assert_eq!(manax.requests("POST", "/api/chapters").len(), 2);
+    assert_eq!(manax.requests("POST", "/api/chapters").len(), 3);
     // Without the feature, no person is read, created or credited.
     assert!(manax.requests("GET", "/api/persons").is_empty());
     assert!(manax.requests("POST", "/api/person-roles").is_empty());
@@ -590,7 +596,7 @@ fn without_names_the_chapters_are_sent_without_a_title() {
 
     let mut sent = manax.requests("POST", "/api/chapters");
     sent.extend(manax.requests("POST", "/api/chapters/replacements"));
-    assert_eq!(sent.len(), 3);
+    assert_eq!(sent.len(), 4);
     assert!(sent.iter().all(|upload| !upload.has_field("Title")));
     assert!(manax.requests("PUT", "/api/chapters/titles").is_empty());
 }
@@ -607,7 +613,7 @@ fn a_server_which_cannot_rename_still_gets_the_reads() {
         _ => None,
     });
     assert_eq!(failed, Some((Step::ChapterNames, "ChapterNamesUnsupported")));
-    assert!(completed(&events).contains(&(Step::Reads, 2)));
+    assert!(completed(&events).contains(&(Step::Reads, 3)));
 }
 
 #[test]
@@ -619,9 +625,9 @@ fn a_chapter_refused_twice_fails_the_step_before_the_reads() {
 
     let (outcome, events) = migrate(&komga(), &manax, plan(), false);
 
-    assert_eq!(failure_key(outcome), ("ChaptersFailed", "1".into(), "2".into()));
-    // Once for chapter 1, twice for chapter 2.
-    assert_eq!(manax.requests("POST", "/api/chapters").len(), 3);
+    assert_eq!(failure_key(outcome), ("ChaptersFailed", "1".into(), "3".into()));
+    // Once for chapter 1 of each serie, twice for chapter 2.
+    assert_eq!(manax.requests("POST", "/api/chapters").len(), 4);
     assert!(manax.requests("POST", "/api/me/reads").is_empty());
     assert!(!completed(&events).iter().any(|(step, _)| *step == Step::Chapters));
 }
@@ -874,5 +880,5 @@ fn the_database_gives_each_selected_user_their_reads() {
     // The server, not the client, leaves alone a read as far.
     assert_eq!(pages(5), [2, 4]);
     assert_eq!(pages(8), [9]);
-    assert_eq!(manax.requests("POST", "/api/me/reads").len(), 1);
+    assert_eq!(manax.requests("POST", "/api/me/reads").len(), 2);
 }
