@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::chapters::{self, name_of};
-use crate::conflict;
+use crate::conflict::{self, Answer};
 use crate::navigation::Page;
 use crate::runtime::{background, compute, detach};
 use crate::serie_pick::{self, About};
@@ -48,10 +48,11 @@ impl SerieFolder {
     }
 }
 
-/// A chapter the server has already.
+/// A chapter the server has already, or whose name gives no number.
 struct Conflict {
     file: PathBuf,
-    number: u32,
+    number: Option<u32>,
+    /// Told when no choice is made.
     error: UploadError,
 }
 
@@ -66,7 +67,8 @@ struct Conflicts<'a> {
 }
 
 enum Refusal {
-    Exists(Conflict),
+    /// The user is asked once everything else is uploaded.
+    Undecided(Conflict),
     Failed(UploadError),
 }
 
@@ -348,7 +350,8 @@ async fn link_and_upload<'a>(
     }
 }
 
-/// Returns the chapters the server has already, if any: the serie is not finished before a choice is made for them.
+/// Returns the chapters the server has already or without a number, if any: the serie is not finished before a choice
+/// is made for them.
 async fn upload_serie<'a>(
     app: &Rc<App>,
     page: &Rc<UploadPage>,
@@ -368,7 +371,7 @@ async fn upload_serie<'a>(
         match upload_chapter(app, session, serie, file, serie_id).await {
             Ok(()) => update(page, row, |shown| shown.uploaded += 1),
             // Counted once a choice is made.
-            Err(Refusal::Exists(conflict)) => {
+            Err(Refusal::Undecided(conflict)) => {
                 chapters.push(conflict);
                 continue;
             }
@@ -399,7 +402,8 @@ fn processed(app: &Rc<App>, page: &Rc<UploadPage>) {
     upload::show(app, page);
 }
 
-/// Asks what to do with the new chapter, for each one the server has already. Not over another page: the files stay then.
+/// Asks what to do with each chapter the server has already or without a number. Not over another page: the files stay
+/// then.
 async fn resolve(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, conflicts: Conflicts<'_>) {
     let Conflicts {
         row,
@@ -408,39 +412,40 @@ async fn resolve(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, confli
         mut failed,
         chapters,
     } = conflicts;
-    for Conflict { file, number, error } in chapters {
-        let choice = if is_current(app, page) {
-            let name = format!("{}/{}", serie.name, name_of(&file));
-            conflict::ask(app, page, session, name, &file, (serie_id, number)).await
-        } else {
-            None
-        };
-        let outcome = match choice {
-            Some(choice @ (ConflictChoice::Replace | ConflictChoice::Append)) => {
-                set_status(page, row, "Uploading");
-                let sending = if choice == ConflictChoice::Append {
-                    Sending::Append
-                } else {
-                    Sending::Replace
-                };
-                let sent = send(app, session, serie, &file, (serie_id, number), sending).await;
-                if sent.is_ok() {
-                    update(page, row, |shown| shown.uploaded += 1);
+    for mut conflict in chapters {
+        // Asked again when the number given instead is taken too.
+        let outcome = loop {
+            set_status(page, row, "WaitingForUser");
+            let answer = if is_current(app, page) {
+                let name = format!("{}/{}", serie.name, name_of(&conflict.file));
+                conflict::ask(app, page, session, name, &conflict.file, (serie_id, conflict.number)).await
+            } else {
+                None
+            };
+            let (number, sending) = match (answer, conflict.number) {
+                (Some(Answer::Number(number)), _) => (number, Sending::New),
+                (Some(Answer::Choice(ConflictChoice::Replace)), Some(number)) => (number, Sending::Replace),
+                (Some(Answer::Choice(ConflictChoice::Append)), Some(number)) => (number, Sending::Append),
+                // The new one is not needed any more.
+                (Some(Answer::Choice(ConflictChoice::Keep)), Some(number)) => {
+                    break discard(app, session, serie, &conflict.file, (serie_id, number)).await;
                 }
-                sent.map_err(|refusal| match refusal {
-                    Refusal::Exists(conflict) => conflict.error,
-                    Refusal::Failed(error) => error,
-                })
+                _ => break Err(conflict.error),
+            };
+            set_status(page, row, "Uploading");
+            match send(app, session, serie, &conflict.file, (serie_id, number), sending).await {
+                Ok(()) => {
+                    update(page, row, |shown| shown.uploaded += 1);
+                    break Ok(());
+                }
+                Err(Refusal::Undecided(again)) => conflict = again,
+                Err(Refusal::Failed(error)) => break Err(error),
             }
-            // The new one is not needed any more.
-            Some(ConflictChoice::Keep) => discard(app, session, serie, &file, (serie_id, number)).await,
-            None => Err(error),
         };
         if let Err(error) = outcome {
             failed = true;
             page.auto.errors.push(error);
         }
-        set_status(page, row, "WaitingForUser");
         processed(app, page);
     }
     finish(page, row, serie, failed);
@@ -467,7 +472,11 @@ async fn upload_chapter(
     }
     let Some(number) = number_of(file) else {
         let name = format!("{}/{}", serie.name, name_of(file));
-        return Err(Refusal::Failed(error_of("NoChapterNumber", name, String::new())));
+        return Err(Refusal::Undecided(Conflict {
+            file: file.to_path_buf(),
+            number: None,
+            error: error_of("NoChapterNumber", name, String::new()),
+        }));
     };
     send(app, session, serie, file, (serie_id, number), Sending::New).await
 }
@@ -561,9 +570,9 @@ async fn send(
             let exists = error.code() == Some(ErrorCode::ChapterAlreadyExists);
             let error = error_of("Upload", name, session.failed(&error));
             if exists {
-                Refusal::Exists(Conflict {
+                Refusal::Undecided(Conflict {
                     file: file.to_path_buf(),
-                    number,
+                    number: Some(number),
                     error,
                 })
             } else {

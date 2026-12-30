@@ -74,7 +74,8 @@ The steps, each on its own tab:
    series on the server: the client offers those with the same name or whose chapters it follows, or creates a new
    series named after the folder. The link is remembered for the next uploads. Folders of a series with the same chapter
    number, such as 12.1 and 12.2, can be merged into one chapter first. When the server already has a chapter, both are
-   shown side by side at the end, and you keep one or add the new pages to the end of the current chapter.
+   shown side by side at the end, and you keep one, add the new pages to the end of the current chapter, or upload the
+   new one under another number. A chapter without a number in its name is shown then too, to be given one.
 
 **Image conversion.** The server stores pages in one format, WebP at quality 94 and at most 800 px wide unless the
 owner changes it in Server settings › Storage (JPEG, PNG or WebP, quality, widths up to 8000 px). 800 px can look soft

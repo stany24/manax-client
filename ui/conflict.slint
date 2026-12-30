@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { InkButton, InkHeading, InkMuted, InkText, PageHeader } from "ink.slint";
+import { InkButton, InkHeading, InkMuted, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { CleanupImage } from "manual-cleanup.slint";
 import { Texts } from "texts.slint";
 import { Theme } from "theme.slint";
@@ -7,11 +7,15 @@ import { Theme } from "theme.slint";
 /// What to do with the new chapter: `append` adds its pages to the end of the current one.
 export enum ConflictChoice { keep, replace, append }
 
-/// A chapter of the auto upload the server already has, filled by `src/conflict.rs`.
+/// A chapter of the auto upload the server already has, or without a number in its name, filled by `src/conflict.rs`.
 export global ConflictData {
     in property <bool> open;
     // The serie folder and the file.
     in property <string> name;
+    // Of the chapter the server has; -1 when the name of the new one gives no number: there is nothing to compare then.
+    in property <int> taken-number;
+    // The one to upload the new chapter under.
+    in-out property <int> number;
     in property <[CleanupImage]> current-images;
     in property <[CleanupImage]> new-images;
     // Keys of `Texts`, empty once the pages are there.
@@ -29,6 +33,10 @@ export global ConflictData {
     // Fewer images per row.
     callback zoom(bool);
     callback choose(ConflictChoice);
+    // Uploads the new chapter under this number.
+    callback renumber(int);
+    // Leaves the new chapter in its folder.
+    callback skip();
 }
 
 component ChapterPane inherits VerticalLayout {
@@ -130,15 +138,14 @@ component ChapterPane inherits VerticalLayout {
         }
     }
 
-    // The pages of both chapters keep the same height.
-    if root.other-action == "": Rectangle {
-        height: Theme.control-height;
-    }
+    @children
 }
 
 export component ConflictView inherits VerticalLayout {
+    property <bool> numberless: ConflictData.taken-number < 0;
+
     PageHeader {
-        title: Texts.text("ChapterAlreadyExists");
+        title: root.numberless ? @tr("Chapter number") : Texts.text("ChapterAlreadyExists");
     }
 
     VerticalLayout {
@@ -147,7 +154,7 @@ export component ConflictView inherits VerticalLayout {
         spacing: Theme.spacing;
 
         InkText {
-            text: @tr("{}: choose what to do with the new chapter.", ConflictData.name);
+            text: root.numberless ? @tr("{}: no chapter number in the name.", ConflictData.name) : @tr("{}: choose what to do with the new chapter.", ConflictData.name);
             wrap: word-wrap;
         }
 
@@ -155,7 +162,7 @@ export component ConflictView inherits VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.spacing;
 
-            ChapterPane {
+            if !root.numberless: ChapterPane {
                 title: @tr("Current chapter");
                 action: @tr("Keep the current chapter");
                 status: ConflictData.current-status;
@@ -165,12 +172,17 @@ export component ConflictView inherits VerticalLayout {
                 chosen => {
                     ConflictData.choose(ConflictChoice.keep);
                 }
+
+                // As tall as the other actions of the new chapter: the pages of both keep the same height.
+                Rectangle {
+                    height: 2 * Theme.control-height + 8px;
+                }
             }
 
             ChapterPane {
                 title: @tr("New chapter");
-                action: @tr("Replace with the new chapter");
-                other-action: @tr("Add to the end of the current chapter");
+                action: root.numberless ? @tr("Skip") : @tr("Replace with the new chapter");
+                other-action: root.numberless ? "" : @tr("Add to the end of the current chapter");
                 status: ConflictData.new-status;
                 images: ConflictData.new-images;
                 content-height: ConflictData.new-content-height;
@@ -181,10 +193,32 @@ export component ConflictView inherits VerticalLayout {
                     ConflictData.resized();
                 }
                 chosen => {
-                    ConflictData.choose(ConflictChoice.replace);
+                    if root.numberless {
+                        ConflictData.skip();
+                    } else {
+                        ConflictData.choose(ConflictChoice.replace);
+                    }
                 }
                 other-chosen => {
                     ConflictData.choose(ConflictChoice.append);
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    InkSpinBox {
+                        label: @tr("Chapter number");
+                        maximum: 2147483647;
+                        value <=> ConflictData.number;
+                    }
+
+                    InkButton {
+                        text: @tr("Upload as chapter {}", ConflictData.number);
+                        horizontal-stretch: 1;
+                        enabled: ConflictData.number != ConflictData.taken-number;
+                        clicked => {
+                            ConflictData.renumber(ConflictData.number);
+                        }
+                    }
                 }
             }
         }

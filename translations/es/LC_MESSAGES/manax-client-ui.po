@@ -1233,6 +1233,12 @@ msgstr "Reemplazar por el nuevo capítulo"
 msgid "Add to the end of the current chapter"
 msgstr "Añadir al final del capítulo actual"
 
+msgid "Chapter number"
+msgstr "Número de capítulo"
+
+msgid "Upload as chapter {}"
+msgstr "Subir como capítulo {}"
+
 msgid "Series folders"
 msgstr "Carpetas de series"
 
