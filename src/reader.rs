@@ -28,7 +28,7 @@ use crate::ui_int::{chapter_to_ui, to_ui, ui_index};
 mod state;
 mod time;
 
-use state::{Decoded, ReaderState, Turn};
+use state::{Decoded, Progress, ReaderState, Turn};
 
 /// Pages loaded ahead of and behind the ones on screen.
 const LOAD_AHEAD: usize = 5;
@@ -354,12 +354,12 @@ pub fn opened(app: &Rc<App>, page: &Rc<ReaderPage>) {
         state.suspended = false;
         state.placed = true;
         if state.loaded {
-            state.reading.start(Instant::now());
             // The mode may have been changed and the window resized meanwhile.
             window.set_reader_paged(state.mode.is_paged());
             arrange(app, page, state);
             let (width, height) = (window.get_reader_view_width(), window.get_reader_view_height());
             state.viewed(state.offset, width, height);
+            state.shown(Instant::now());
         }
         (state.loaded, state.chapter_index, state.from_end)
     });
@@ -491,7 +491,7 @@ fn show_pages(app: &Rc<App>, page: &Rc<ReaderPage>) {
         state.height = window.get_reader_view_height();
         state.open_at(read, chapter.number_of_pages);
         if current {
-            state.reading.start(Instant::now());
+            state.shown(Instant::now());
         }
     });
 }
@@ -509,27 +509,36 @@ fn save_later(app: &Rc<App>, page: &Rc<ReaderPage>) {
 }
 
 fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>, leaving: bool) {
-    let read = {
+    let (chapter_id, progress) = {
         let mut state = page.state.borrow_mut();
         state.save_timer.stop();
         let Some(chapter) = page.chapters.get(state.chapter_index) else {
             return;
         };
-        let Some((reached, seconds)) = state.take_progress(leaving, Instant::now()) else {
+        let Some(progress) = state.take_progress(leaving, Instant::now()) else {
             return;
         };
-        ReadCreateDto {
-            chapter_id: chapter.id,
-            page: reached,
-            date: None,
-            seconds,
-            mark: false,
-        }
+        (chapter.id, progress)
     };
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session.ask(|api| async move { api.mark_as_read(&read).await }).await else {
+        let report = |api: Arc<ManaxApi>| async move {
+            match progress {
+                Progress::Read { page, seconds } => {
+                    let read = ReadCreateDto {
+                        chapter_id,
+                        page,
+                        date: None,
+                        seconds,
+                        mark: false,
+                    };
+                    api.mark_as_read(&read).await
+                }
+                Progress::Unread => api.mark_as_unread(chapter_id).await,
+            }
+        };
+        let Some(result) = session.ask(report).await else {
             return;
         };
         match result {
