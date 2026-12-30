@@ -13,7 +13,8 @@
     "id": { "path": "id" },
     "title": { "path": "title.romaji" },
     "alternativeTitles": [{ "path": "title.english" }, { "path": "title.native" }, { "path": "synonyms" }],
-    "year": { "path": "startDate.year" }
+    "year": { "path": "startDate.year" },
+    "poster": { "path": "cover", "template": "https://img.example.org/small/${id}/${value}" }
   },
   "serie": {
     "request": { "url": "https://api.example.org/series/${id}" },

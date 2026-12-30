@@ -1,6 +1,8 @@
+import { ListView } from "std-widgets.slint";
 import { SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow } from "types.slint";
 import { Texts } from "texts.slint";
-import { InkButton, InkCard, InkCheckBox, InkChoice, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkText } from "ink.slint";
+import { InkButton, InkCard, InkCheckBox, InkChoice, InkComboBox, InkDialog, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkText } from "ink.slint";
+import { PickRow } from "widgets.slint";
 import { Theme } from "theme.slint";
 
 /// What the sources tab of the server settings shows, filled by `src/sources.rs`. Lives as long as the window: an
@@ -70,9 +72,13 @@ export global SourcesData {
     in property <[SourceResultRow]> results;
 
     in property <bool> asking;
+    // Another search was asked for: the answers shown are the ones before.
+    in property <bool> searching;
     in property <string> question-title;
     in-out property <string> question-query;
     in property <[SourceCandidateRow]> candidates;
+    // The id of the entry picked, empty for none.
+    in-out property <string> picked;
     // A key of `Texts`, empty when the search did not fail.
     in property <string> question-error;
 
@@ -469,70 +475,6 @@ export component SourcesTab inherits VerticalLayout {
         }
     }
 
-    if SourcesData.asking: InkCard {
-        title: @tr("Which entry is {}?", SourcesData.question-title);
-        HorizontalLayout {
-            spacing: 8px;
-            InkField {
-                label: @tr("Search");
-                text <=> SourcesData.question-query;
-                horizontal-stretch: 1;
-                accepted(text) => {
-                    SourcesData.search(text);
-                }
-            }
-
-            InkButton {
-                text: @tr("Search");
-                clicked => {
-                    SourcesData.search(SourcesData.question-query);
-                }
-            }
-        }
-
-        if SourcesData.question-error != "": InkError {
-            text: Texts.text(SourcesData.question-error);
-            wrap: word-wrap;
-        }
-        if SourcesData.question-error == "" && SourcesData.candidates.length == 0: InkMuted {
-            text: @tr("Nothing found: search another title, or skip this serie.");
-            wrap: word-wrap;
-        }
-        for candidate in SourcesData.candidates: InkRow {
-            min-height: 49px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 2px;
-                InkText {
-                    text: candidate.title;
-                    wrap: word-wrap;
-                }
-
-                if candidate.details != "": InkMuted {
-                    text: candidate.details;
-                    wrap: word-wrap;
-                }
-            }
-
-            InkRowButton {
-                text: @tr("Use");
-                clicked => {
-                    SourcesData.use-candidate(candidate.id);
-                }
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            InkButton {
-                text: @tr("Skip");
-                clicked => {
-                    SourcesData.skip();
-                }
-            }
-        }
-    }
-
     if SourcesData.started: InkCard {
         title: @tr("Progress");
         HorizontalLayout {
@@ -569,6 +511,98 @@ export component SourcesTab inherits VerticalLayout {
                 text: outcome-text(row);
                 wrap: word-wrap;
                 horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
+/// The question of a running import, over the server settings page: which entry of the source is this serie? As the
+/// serie picker of the uploads, but not a popup, which would be gone with the page: it is there again on return, and
+/// only its buttons answer it.
+export component SourceQuestion inherits InkDialog {
+    title: @tr("Which entry is {}?", SourcesData.question-title);
+
+    HorizontalLayout {
+        spacing: 8px;
+        InkField {
+            label: @tr("Search");
+            placeholder: @tr("Search a title");
+            text <=> SourcesData.question-query;
+            horizontal-stretch: 1;
+            init => {
+                self.focus();
+            }
+            accepted(text) => {
+                if !SourcesData.searching {
+                    SourcesData.search(text);
+                }
+            }
+        }
+
+        InkButton {
+            text: @tr("Search");
+            enabled: !SourcesData.searching;
+            clicked => {
+                SourcesData.search(SourcesData.question-query);
+            }
+        }
+    }
+
+    if SourcesData.question-error != "": InkError {
+        text: Texts.text(SourcesData.question-error);
+        wrap: word-wrap;
+    }
+    if SourcesData.question-error == "" && SourcesData.candidates.length == 0: InkMuted {
+        text: @tr("Nothing found: search another title, or skip this serie.");
+        wrap: word-wrap;
+    }
+    if SourcesData.candidates.length > 0: ListView {
+        // Shorter in a low window, to keep the buttons in sight.
+        height: clamp(root.height - 270px, 128px, 320px);
+        for candidate in SourcesData.candidates: PickRow {
+            poster: candidate.poster;
+            title: candidate.title;
+            selected: SourcesData.picked == candidate.id;
+            clicked => {
+                SourcesData.picked = candidate.id;
+            }
+            if candidate.same-name: InkText {
+                text: @tr("Same name");
+                color: Theme.colors.success;
+            }
+            InkMuted {
+                text: candidate.details;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        InkButton {
+            text: @tr("Stop the import");
+            clicked => {
+                SourcesData.cancel();
+            }
+        }
+
+        Rectangle { }
+
+        InkButton {
+            text: @tr("Skip");
+            enabled: !SourcesData.searching;
+            clicked => {
+                SourcesData.skip();
+            }
+        }
+
+        InkButton {
+            text: @tr("Use");
+            primary: true;
+            enabled: SourcesData.picked != "" && !SourcesData.searching;
+            clicked => {
+                SourcesData.use-candidate(SourcesData.picked);
             }
         }
     }

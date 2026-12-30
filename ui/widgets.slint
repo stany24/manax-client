@@ -1,4 +1,4 @@
-import { InkComboBox } from "ink.slint";
+import { InkComboBox, InkText } from "ink.slint";
 import { PersonData } from "person-data.slint";
 import { Languages } from "texts.slint";
 import { Theme } from "theme.slint";
@@ -29,6 +29,55 @@ export component Poster inherits Rectangle {
         height: parent.height;
         source: root.source;
         image-fit: cover;
+    }
+}
+
+/// A serie to pick in a list: its poster, its title and, under it, what tells it from the others (`@children`).
+export component PickRow inherits Rectangle {
+    in property <image> poster;
+    in property <string> title;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 64px;
+    border-radius: 8px;
+    background: self.selected ? Theme.colors.accent-soft : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 8px;
+        Poster {
+            width: 40px;
+            source: root.poster;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            InkText {
+                text: root.title;
+                color: root.selected ? Theme.colors.accent-soft-text : Theme.colors.foreground;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                @children
+            }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 

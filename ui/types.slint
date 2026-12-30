@@ -532,8 +532,11 @@ export struct SourceSerieRow {
 export struct SourceCandidateRow {
     id: string,
     title: string,
-    // Alternative titles and year, joined.
+    // Year and alternative titles, joined.
     details: string,
+    poster: image,
+    // Whether one of its names is one of the serie's.
+    same-name: bool,
 }
 
 export struct SourceResultRow {

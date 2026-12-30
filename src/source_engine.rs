@@ -75,6 +75,8 @@ pub struct Candidate {
     pub title: String,
     pub alternative_titles: Vec<String>,
     pub year: String,
+    /// The URL of its image.
+    pub poster: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,11 +224,13 @@ impl Engine {
                 .as_ref()
                 .and_then(|year| self.first(year, place, &id))
                 .unwrap_or_default();
+            let poster = spec.poster.as_ref().and_then(|poster| self.first(poster, place, &id));
             found.push(Candidate {
                 id,
                 title,
                 alternative_titles,
                 year,
+                poster,
             });
         }
         found
@@ -524,6 +528,7 @@ fn parts(definition: &SourceDefinition) -> (Vec<&Nodes>, Vec<&Selector>) {
     let mut selectors = vec![&search.id, &search.title];
     selectors.extend(&search.alternative_titles);
     selectors.extend(&search.year);
+    selectors.extend(&search.poster);
     selectors.extend(
         [&serie.description, &serie.status, &serie.poster, &serie.banner]
             .into_iter()
@@ -681,7 +686,7 @@ mod tests {
         let engine = engine(TEST_PLUGIN);
         let search = Document::Json(json!({"data": {"results": [
             {"id": 30013, "title": {"romaji": "One Piece", "english": "One Piece", "native": "ワンピース"},
-             "synonyms": ["OP"], "startDate": {"year": 1997}},
+             "synonyms": ["OP"], "startDate": {"year": 1997}, "cover": "f.jpg"},
             {"id": 1, "title": {"romaji": null}}
         ]}}));
         assert_eq!(
@@ -691,6 +696,7 @@ mod tests {
                 title: "One Piece".into(),
                 alternative_titles: vec!["ワンピース".into(), "OP".into()],
                 year: "1997".into(),
+                poster: Some("https://img.example.org/small/30013/f.jpg".into()),
             }]
         );
         let serie = Document::Json(json!({"data": {
@@ -779,6 +785,7 @@ mod tests {
                 title: "One Piece".into(),
                 alternative_titles: Vec::new(),
                 year: "1997".into(),
+                poster: None,
             }]
         );
         let page = Html::parse_document(r#"<p id="summary">Pirates.</p><p class="genres">Action, Drama</p>"#);
@@ -847,6 +854,11 @@ mod tests {
                 .await
                 .unwrap_or_else(|error| panic!("{key}: {error}"));
             let first = found.first().unwrap_or_else(|| panic!("{key}: nothing found"));
+            let cover = first
+                .poster
+                .as_deref()
+                .unwrap_or_else(|| panic!("{key}: no cover found"));
+            assert!(!engine.image(cover).await.unwrap().is_empty());
             let serie = engine
                 .serie(&first.id)
                 .await

@@ -10,7 +10,7 @@ use manax_library::api::ManaxApi;
 use slint::ComponentHandle;
 
 use crate::app::App;
-use crate::images::{Pixels, decode_to_cover, decode_to_width};
+use crate::images::{DecodeError, Pixels, decode_to_cover, decode_to_width};
 use crate::runtime::{compute, poster_permits};
 use crate::store::Change;
 
@@ -47,6 +47,14 @@ impl Decode {
     pub fn cover(app: &App, size: (f32, f32)) -> Self {
         let scale = app.window().window().scale_factor();
         Self::Cover((size.0 * scale) as u32, (size.1 * scale) as u32)
+    }
+
+    /// Slow: off the UI thread.
+    pub fn read(self, bytes: &[u8]) -> Result<Pixels, DecodeError> {
+        match self {
+            Self::Cover(width, height) => decode_to_cover(bytes, width, height),
+            Self::Width(width) => decode_to_width(bytes, width),
+        }
     }
 }
 
@@ -93,11 +101,7 @@ pub fn fetch(
             let Some(bytes) = bytes else {
                 return Ok(Fetched::Missing);
             };
-            let decoded = compute(move || match decode {
-                Decode::Cover(width, height) => decode_to_cover(&bytes, width, height),
-                Decode::Width(width) => decode_to_width(&bytes, width),
-            });
-            Ok(match decoded.await {
+            Ok(match compute(move || decode.read(&bytes)).await {
                 Ok(pixels) => Fetched::Loaded(pixels),
                 Err(error) => {
                     tracing::warn!(?picture, error = error.0, "unreadable image");

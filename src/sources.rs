@@ -6,6 +6,7 @@ use std::cell::{RefCell, RefMut};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use manax_library::api::ManaxApi;
 use manax_library::dto::feature::FeatureType;
@@ -15,8 +16,10 @@ use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
+use crate::artwork::Decode;
 use crate::import_run::{ImportRun, Update};
 use crate::navigation::Page;
+use crate::runtime::{background, compute};
 use crate::server_settings::ServerSettingsPage;
 use crate::source_engine::Engine;
 use crate::source_import::{Answer, Event, Failure, Fields, Matching, Outcome, Overwrite, Plan, Question, SourceJob};
@@ -31,6 +34,8 @@ use crate::{
 const MAX_SHOWN: usize = 300;
 /// The value of `SourcesData.scope` for the series picked by hand.
 const PICKED: i32 = 3;
+/// Of the covers of a question, in logical pixels: as `PickRow` shows them.
+const COVER_SIZE: (f32, f32) = (40.0, 56.0);
 /// The largest plugin file read.
 const MAX_FILE: usize = 1 << 20;
 
@@ -55,6 +60,10 @@ struct State {
     serie_rows: Rc<VecModel<SourceSerieRow>>,
     candidate_rows: Rc<VecModel<SourceCandidateRow>>,
     result_rows: Rc<VecModel<SourceResultRow>>,
+    /// The plugin of the import running, for the covers of its questions.
+    engine: Option<Arc<Engine>>,
+    /// Stops the covers of the question before.
+    covers: Arc<AtomicBool>,
 }
 
 impl State {
@@ -192,6 +201,7 @@ pub fn changed(app: &Rc<App>, change: &Change) {
 /// Stops a running import and forgets what was loaded: the session is over.
 pub fn reset(app: &Rc<App>) {
     app.sources.run.reset();
+    stop_covers(app);
     let mut state = app.sources.state.borrow_mut();
     *state = State {
         plugin_rows: state.plugin_rows.clone(),
@@ -212,6 +222,7 @@ pub fn reset(app: &Rc<App>) {
     data.set_running(false);
     data.set_started(false);
     data.set_asking(false);
+    data.set_searching(false);
     data.set_run_status(SharedString::default());
     data.set_serie_filter(SharedString::default());
     data.set_picked_count(0);
@@ -609,7 +620,11 @@ fn start(app: &Rc<App>) {
     data.set_not_found(0);
     data.set_skipped(0);
     data.set_failed(0);
-    app.sources.state.borrow().result_rows.set_vec(Vec::new());
+    {
+        let mut state = app.sources.state.borrow_mut();
+        state.result_rows.set_vec(Vec::new());
+        state.engine = Some(plan.engine.clone());
+    }
     tracing::info!("starting an import from source plugin {}", plugin.id);
     let handler = app.clone();
     let Ok(pump) = app
@@ -625,41 +640,114 @@ fn start(app: &Rc<App>) {
 fn cancel(app: &Rc<App>) {
     // A question waiting is dropped: the import stops.
     app.sources.run.cancel();
-    app.window().global::<SourcesData>().set_asking(false);
+    close_question(app);
 }
 
 fn answer(app: &Rc<App>, answer: Answer) {
-    if app.sources.run.answer(answer) {
-        app.window().global::<SourcesData>().set_asking(false);
+    // A search leads to the same question again: it stays open meanwhile.
+    let searches = matches!(answer, Answer::Search(_));
+    if !app.sources.run.answer(answer) {
+        return;
+    }
+    if searches {
+        stop_covers(app);
+        app.window().global::<SourcesData>().set_searching(true);
+    } else {
+        close_question(app);
     }
 }
 
+fn close_question(app: &Rc<App>) {
+    stop_covers(app);
+    let window = app.window();
+    let data = window.global::<SourcesData>();
+    data.set_asking(false);
+    data.set_searching(false);
+}
+
+/// Loads no more covers of the question shown.
+fn stop_covers(app: &Rc<App>) {
+    let covers = std::mem::take(&mut app.sources.state.borrow_mut().covers);
+    covers.store(true, Ordering::Relaxed);
+}
+
+/// Loads the covers of the question into its rows, one after the other at the pace of the source.
+fn load_covers(app: &Rc<App>, urls: Vec<(usize, String)>) {
+    let (rows, engine, stopped) = {
+        let state = app.sources.state.borrow();
+        let Some(engine) = state.engine.clone() else { return };
+        (state.candidate_rows.clone(), engine, state.covers.clone())
+    };
+    let decode = Decode::cover(app, COVER_SIZE);
+    App::spawn(async move {
+        for (index, url) in urls {
+            if stopped.load(Ordering::Relaxed) {
+                return;
+            }
+            let engine = engine.clone();
+            let bytes = match background(async move { engine.image(&url).await }).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    tracing::warn!("a cover could not be loaded: {}", error.key());
+                    continue;
+                }
+            };
+            let Ok(pixels) = compute(move || decode.read(&bytes)).await else {
+                continue;
+            };
+            // The rows may be those of another question now.
+            if stopped.load(Ordering::Relaxed) {
+                return;
+            }
+            if let Some(row) = rows.row_data(index) {
+                rows.set_row_data(
+                    index,
+                    SourceCandidateRow {
+                        poster: pixels.into_image(),
+                        ..row
+                    },
+                );
+            }
+        }
+    });
+}
+
 fn ask(app: &Rc<App>, question: Question) {
+    stop_covers(app);
     let window = app.window();
     let data = window.global::<SourcesData>();
     let rows: Vec<SourceCandidateRow> = question
         .candidates
         .iter()
         .map(|candidate| {
-            let mut details = candidate.alternative_titles.join(" · ");
-            if !candidate.year.is_empty() {
-                if !details.is_empty() {
-                    details.push_str(" · ");
-                }
-                details.push_str(&candidate.year);
-            }
+            let details: Vec<&str> = std::iter::once(&candidate.year)
+                .chain(&candidate.alternative_titles)
+                .map(String::as_str)
+                .filter(|detail| !detail.is_empty())
+                .collect();
             SourceCandidateRow {
                 id: candidate.id.as_str().into(),
                 title: candidate.title.as_str().into(),
-                details: details.into(),
+                details: details.join(" · ").into(),
+                same_name: question.same_name.contains(&candidate.id),
+                ..Default::default()
             }
         })
         .collect();
+    // The first of the same name is picked at first, else the first.
+    let picked = rows.iter().find(|row| row.same_name).or(rows.first());
+    data.set_picked(picked.map(|row| row.id.clone()).unwrap_or_default());
     data.set_question_title(question.serie_title.as_str().into());
     data.set_question_query(question.query.as_str().into());
     data.set_question_error(question.error.unwrap_or_default().into());
-    data.set_asking(true);
     app.sources.state.borrow().candidate_rows.set_vec(rows);
+    data.set_searching(false);
+    data.set_asking(true);
+    let urls = question.candidates.into_iter().enumerate();
+    load_covers(
+        app,
+        urls.filter_map(|(index, found)| Some((index, found.poster?))).collect(),
+    );
 }
 
 fn handle(app: &Rc<App>, update: Update<SourceJob>) {
@@ -670,7 +758,8 @@ fn handle(app: &Rc<App>, update: Update<SourceJob>) {
         Update::Event(event) => handle_event(app, &data, event),
         Update::Finished(result) => {
             data.set_running(false);
-            data.set_asking(false);
+            close_question(app);
+            app.sources.state.borrow_mut().engine = None;
             match result {
                 Ok(()) => {
                     tracing::info!("the import finished");
