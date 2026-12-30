@@ -203,6 +203,11 @@ fn the_sidebar_offers_what_the_permissions_and_features_allow_as_they_change() {
         server.change(|world| world.accounts[1].permissions.clone_from(&left));
         server.push((Some(2), Notification::PermissionModified(left)));
         offers(&["Home", "My stats", "Settings", "About"]).await;
+
+        // Changed while the channel is away: nothing is pushed.
+        server.change(|world| world.accounts[1].permissions.push(Permission::ReadTags));
+        server.drop_channels();
+        offers(&["Home", "Tags", "My stats", "Settings", "About"]).await;
     });
 }
 
@@ -457,11 +462,9 @@ fn a_new_server_is_claimed_and_given_its_first_save_point_and_features() {
     });
 }
 
-/// A suspected bug of the client, which this test shows until it is settled: `sidebar::load_permissions` runs once, at
-/// sign-in. When it fails, nothing says so, and the sidebar stays bare even once the server is back.
+/// Whoever signs in while the server is busy gets the whole sidebar once it answers.
 #[test]
-#[ignore = "suspected bug: permissions that failed to load at sign-in are never asked again"]
-fn suspected_bug_permissions_that_failed_at_sign_in_come_with_the_next_connection() {
+fn permissions_that_failed_at_sign_in_are_asked_for_again() {
     journey(|| async {
         const PERMISSIONS: &str = "GET /api/me/permissions";
         let server = FakeServer::start(library());
@@ -472,17 +475,10 @@ fn suspected_bug_permissions_that_failed_at_sign_in_come_with_the_next_connectio
         client.reach(&server.address).await;
         client.sign_in("ann", PASSWORD).await;
         client.see("All series").await;
-        client
-            .wait("the push channel", || (server.channel_count() == 1).then_some(()))
-            .await;
 
         server.change(|world| {
             world.answers.remove(PERMISSIONS);
         });
-        server.drop_channels();
-        client
-            .wait("the push channel again", || (server.channel_count() == 1).then_some(()))
-            .await;
         client.open("Tags").await;
     });
 }

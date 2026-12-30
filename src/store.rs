@@ -185,6 +185,7 @@ impl Store {
         let (changes, effects) = self.caches.borrow_mut().apply(event);
         if changes.contains(&Change::Resync) {
             tracing::info!("push channel back; reloading");
+            crate::sidebar::reload_permissions(app);
         } else {
             tracing::debug!(?kind, "event");
         }

@@ -1,6 +1,7 @@
 //! The sidebar: history arrows and the page entries, each shown when the user's permissions open its page.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use manax_library::dto::action::Action;
 use manax_library::dto::feature::FeatureType;
@@ -53,20 +54,48 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 }
 
-/// Loads the permissions of the signed-in user. Until they come, or when they cannot be read, only the entries that
-/// need none are shown.
+/// Between two requests for permissions that did not come.
+const RETRY_DELAY: Duration = Duration::from_secs(5);
+
+/// Loads the permissions of the signed-in user, asked for again until they come. Meanwhile, only the entries that need
+/// none are shown.
 pub fn load_permissions(app: &Rc<App>) {
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session.ask(|api| async move { api.my_permissions().await }).await else {
-            return;
-        };
-        match result {
-            Ok(permissions) => permissions_changed(&app, &permissions),
-            Err(error) => {
+        while let Some(result) = session.ask(|api| async move { api.my_permissions().await }).await {
+            match result {
+                Ok(permissions) => return permissions_changed(&app, &permissions),
+                Err(error) => {
+                    session.failed(&error);
+                }
+            }
+            // Nothing more once the session is over.
+            if session
+                .ask(|_| async { tokio::time::sleep(RETRY_DELAY).await })
+                .await
+                .is_none()
+            {
+                return;
+            }
+        }
+    });
+}
+
+/// Once the push channel is back: a change of the permissions pushed while it was away is lost.
+pub fn reload_permissions(app: &Rc<App>) {
+    let Some(session) = app.session() else { return };
+    let app = app.clone();
+    App::spawn(async move {
+        match session.ask(|api| async move { api.my_permissions().await }).await {
+            // The same ones would make the page load once more for nothing.
+            Some(Ok(permissions)) if permissions != app.store().permissions() => {
+                permissions_changed(&app, &permissions);
+            }
+            Some(Err(error)) => {
                 session.failed(&error);
             }
+            _ => {}
         }
     });
 }
