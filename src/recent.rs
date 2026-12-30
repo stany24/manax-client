@@ -144,7 +144,7 @@ fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
         recent,
         items,
         Load::refresh,
-        |api| async move { api.continue_reading(CONTINUE_COUNT).await },
+        |api| async move { api.continue_reading(CONTINUE_COUNT, None).await },
         render,
     );
 }
@@ -191,7 +191,7 @@ fn refresh_latest(app: &Rc<App>, recent: &Rc<Recent>) {
         move |api| {
             // Read on each fetch: the row may have been scrolled during the one before.
             let count = asked.get();
-            async move { api.latest_chapters(count).await }
+            async move { api.latest_chapters(count, None).await }
         },
         render,
     );
