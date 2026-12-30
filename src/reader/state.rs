@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use manax_library::dto::chapter::PageSizeDto;
-use manax_library::dto::read::start_page;
+use manax_library::dto::read::{is_finished, start_page};
 use manax_library::reading::{ReadingMode, spreads};
 use slint::{Model, Timer, VecModel};
 
@@ -34,6 +34,15 @@ pub(super) struct Slot {
     /// The first and last pages of the screen this one is on: itself unless paired.
     pub(super) first: usize,
     pub(super) last: usize,
+}
+
+/// What the server is told about the chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Progress {
+    /// The page reached, from 0, and the time spent reading since the last report.
+    Read { page: u32, seconds: u32 },
+    /// Taken back to its first page and left there: its read goes.
+    Unread,
 }
 
 pub(super) struct Decoded {
@@ -72,9 +81,12 @@ pub(super) struct ReaderState {
     /// The chapter is laid out at its starting place; until then, opening the page loads it.
     pub(super) loaded: bool,
     /// Only a reader who moved has a place worth keeping: opening and leaving a chapter writes nothing.
+    /// Showing a chapter of one page counts as a move.
     pub(super) moved: bool,
     /// The page the server has, as far as this reader knows.
     pub(super) saved_page: Option<u32>,
+    /// The chapter's read is finished, which it stays.
+    pub(super) finished: bool,
     pub(super) save_timer: Rc<Timer>,
     pub(super) reading: ReadingTime,
     /// Closed: nothing is loaded, and what was is released.
@@ -124,6 +136,7 @@ impl Default for ReaderState {
             loaded: false,
             moved: false,
             saved_page: None,
+            finished: false,
             save_timer: Rc::default(),
             reading: ReadingTime::default(),
             suspended: false,
@@ -176,6 +189,7 @@ impl ReaderState {
         self.loaded = false;
         self.moved = false;
         self.saved_page = None;
+        self.finished = false;
         self.reading = ReadingTime::default();
         self.sizes.clear();
         self.slots.clear();
@@ -423,6 +437,7 @@ impl ReaderState {
         self.loaded = true;
         self.placed = true;
         self.saved_page = read;
+        self.finished = read.is_some_and(|page| is_finished(page, number_of_pages));
         if self.slots.is_empty() {
             return;
         }
@@ -443,6 +458,14 @@ impl ReaderState {
         } else {
             self.offset = self.slots[start].y.min((self.content_height - self.height).max(0.0));
             self.update_current();
+        }
+    }
+
+    /// The chapter laid out is on screen: its time counts from here. One of a single page is read by that alone.
+    pub(super) fn shown(&mut self, now: Instant) {
+        self.reading.start(now);
+        if self.slots.len() == 1 {
+            self.moved = true;
         }
     }
 
@@ -484,22 +507,33 @@ impl ReaderState {
         self.moved && !self.slots.is_empty() && self.saved_page != Some(self.last_shown() as u32)
     }
 
-    /// The page and seconds to report now, if any. A finished chapter is reported too, for the history: the server
-    /// keeps its read finished. While the chapter stays open only a new page is worth a report, on `leaving` it the
-    /// time spent since the last one is too.
-    pub(super) fn take_progress(&mut self, leaving: bool, now: Instant) -> Option<(u32, u32)> {
+    /// What to report now, if anything. A finished chapter is reported too, for the history: the server keeps its
+    /// read finished. While the chapter stays open only a new page is worth a report, on `leaving` it the time spent
+    /// since the last one is too. The first page of an unfinished chapter is never reported: the time spent there waits
+    /// for a further one, and only on `leaving` it is a read the chapter had removed.
+    pub(super) fn take_progress(&mut self, leaving: bool, now: Instant) -> Option<Progress> {
         if !self.moved || self.slots.is_empty() {
             return None;
         }
         self.reading.settle(now);
         // A slot per page and pages counted in `u32` by the server, so the index fits.
         let page = self.last_shown() as u32;
+        self.finished |= is_finished(page, self.slots.len() as u32);
+        if page == 0 && !self.finished {
+            if !leaving {
+                return None;
+            }
+            return self.saved_page.take().map(|_| Progress::Unread);
+        }
         let timed = leaving && self.reading.counted.as_secs() > 0;
         if self.saved_page == Some(page) && !timed {
             return None;
         }
         self.saved_page = Some(page);
-        Some((page, self.reading.take()))
+        Some(Progress::Read {
+            page,
+            seconds: self.reading.take(),
+        })
     }
 
     pub(super) fn page_slot(&self, index: usize) -> PageSlot {
@@ -622,6 +656,10 @@ mod tests {
         state.viewed(offset, state.width, state.height);
     }
 
+    fn read(page: u32, seconds: u32) -> Option<Progress> {
+        Some(Progress::Read { page, seconds })
+    }
+
     #[test]
     fn a_change_of_mode_keeps_the_place() {
         use ReadingMode::{LongStrip, LongStripGaps, PagedRightToLeft};
@@ -695,7 +733,7 @@ mod tests {
         let mut state = opened(Some(8));
         state.set_mode(ReadingMode::PagedLeftToRight);
         assert_eq!(state.turn(true), Turn::Page);
-        assert_eq!(state.take_progress(false, Instant::now()), Some((9, 0)));
+        assert_eq!(state.take_progress(false, Instant::now()), read(9, 0));
         assert_eq!(state.turn(true), Turn::NextChapter);
         assert_eq!(state.turn(false), Turn::Page);
         assert_eq!(state.current, 8);
@@ -751,7 +789,7 @@ mod tests {
         let mut state = paired(ReadingMode::PagedRightToLeft, None);
         assert_eq!(state.turn(true), Turn::Page);
         assert_eq!((state.visible(), state.position_text()), (1..3, "2-3 / 6".into()));
-        assert_eq!(state.take_progress(false, Instant::now()), Some((2, 0)));
+        assert_eq!(state.take_progress(false, Instant::now()), read(2, 0));
         assert_eq!(state.turn(true), Turn::Page);
         assert_eq!(state.turn(true), Turn::Page);
         assert_eq!(state.turn(true), Turn::NextChapter);
@@ -813,7 +851,7 @@ mod tests {
         state.set_pairing(false, false);
         state.turn(false);
         assert!(state.is_unsaved());
-        assert_eq!(state.take_progress(false, Instant::now()), Some((2, 0)));
+        assert_eq!(state.take_progress(false, Instant::now()), read(2, 0));
         assert!(!state.is_unsaved());
         state.set_pairing(true, true);
         assert_eq!(state.position_text(), "3-4 / 6");
@@ -851,7 +889,7 @@ mod tests {
         let mut state = opened(Some(3));
         scroll(&mut state, 5000.0);
         let now = Instant::now();
-        assert_eq!(state.take_progress(false, now), Some((5, 0)));
+        assert_eq!(state.take_progress(false, now), read(5, 0));
         assert_eq!(state.take_progress(false, now), None);
         assert_eq!(state.take_progress(true, now), None);
     }
@@ -862,7 +900,7 @@ mod tests {
         let start = Instant::now();
         state.reading.start(start);
         scroll(&mut state, 5000.0);
-        assert_eq!(state.take_progress(false, start + secs(4)), Some((5, 4)));
+        assert_eq!(state.take_progress(false, start + secs(4)), read(5, 4));
     }
 
     #[test]
@@ -871,8 +909,71 @@ mod tests {
         let start = Instant::now();
         state.reading.start(start);
         scroll(&mut state, 5000.0);
-        assert_eq!(state.take_progress(false, start), Some((5, 0)));
+        assert_eq!(state.take_progress(false, start), read(5, 0));
         assert_eq!(state.take_progress(false, start + secs(8)), None);
-        assert_eq!(state.take_progress(true, start + secs(8)), Some((5, 8)));
+        assert_eq!(state.take_progress(true, start + secs(8)), read(5, 8));
+    }
+
+    #[test]
+    fn an_unread_chapter_left_on_its_first_page_is_not_started() {
+        let mut state = opened(None);
+        let start = Instant::now();
+        state.shown(start);
+        scroll(&mut state, 400.0);
+        assert_eq!(state.take_progress(false, start + secs(5)), None);
+        assert_eq!(state.take_progress(true, start + secs(6)), None);
+        // The time spent there goes with the first report.
+        scroll(&mut state, 3000.0);
+        assert_eq!(state.take_progress(false, start + secs(9)), read(3, 9));
+    }
+
+    #[test]
+    fn a_chapter_left_back_on_its_first_page_is_unread() {
+        let mut state = opened(Some(3));
+        scroll(&mut state, 0.0);
+        // Only passing by while it stays open.
+        assert_eq!(state.take_progress(false, Instant::now()), None);
+        assert_eq!(state.take_progress(true, Instant::now()), Some(Progress::Unread));
+        assert_eq!(state.take_progress(true, Instant::now()), None);
+    }
+
+    #[test]
+    fn a_read_saved_while_open_is_removed_on_leaving_from_the_first_page() {
+        let mut state = opened(None);
+        scroll(&mut state, 5000.0);
+        assert_eq!(state.take_progress(false, Instant::now()), read(5, 0));
+        scroll(&mut state, 0.0);
+        assert_eq!(state.take_progress(true, Instant::now()), Some(Progress::Unread));
+    }
+
+    #[test]
+    fn a_finished_chapter_is_never_unread() {
+        // Finished before it was opened, then during this reading.
+        let mut before = opened(Some(9));
+        scroll(&mut before, 3000.0);
+        scroll(&mut before, 0.0);
+        assert_eq!(before.take_progress(true, Instant::now()), read(0, 0));
+        let mut during = opened(Some(3));
+        let end = during.content_height - during.height;
+        scroll(&mut during, end);
+        assert_eq!(during.take_progress(false, Instant::now()), read(9, 0));
+        scroll(&mut during, 0.0);
+        assert_eq!(during.take_progress(true, Instant::now()), read(0, 0));
+    }
+
+    #[test]
+    fn a_chapter_of_one_page_is_read_by_showing_it() {
+        let mut state = ReaderState {
+            width: 500.0,
+            height: 800.0,
+            sizes: sizes(&[500]),
+            ..ReaderState::default()
+        };
+        state.open_at(None, 1);
+        // Laid out but not on screen: nothing was read.
+        assert_eq!(state.take_progress(true, Instant::now()), None);
+        state.shown(Instant::now());
+        assert!(state.is_unsaved());
+        assert_eq!(state.take_progress(true, Instant::now()), read(0, 0));
     }
 }
