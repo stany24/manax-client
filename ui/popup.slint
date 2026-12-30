@@ -82,6 +82,8 @@ export global ChapterReplacementData {
 
 /// The popup shown, and the fields of the small forms; `src/popup.rs` says which form is open.
 export global PopupData {
+    // Of the chapter to delete: -1 for a special one, which goes by `name`.
+    in property <int> chapter-number;
     in property <PopupKind> kind;
     // The name of a tag or role; of what is deleted.
     in-out property <string> name;
@@ -212,7 +214,7 @@ component PermissionColumn inherits VerticalLayout {
 
 /// A modal layer: clicking beside the card or pressing Escape cancels.
 export component PopupLayer inherits Rectangle {
-    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point || PopupData.kind == PopupKind.delete-rank || PopupData.kind == PopupKind.delete-category || PopupData.kind == PopupKind.bulk-delete;
+    property <bool> deleting: PopupData.kind == PopupKind.delete-tag || PopupData.kind == PopupKind.delete-person || PopupData.kind == PopupKind.delete-role || PopupData.kind == PopupKind.delete-user || PopupData.kind == PopupKind.delete-library || PopupData.kind == PopupKind.delete-age-rating || PopupData.kind == PopupKind.delete-save-point || PopupData.kind == PopupKind.delete-rank || PopupData.kind == PopupKind.delete-category || PopupData.kind == PopupKind.delete-chapter || PopupData.kind == PopupKind.bulk-delete;
     property <bool> user-form: PopupData.kind == PopupKind.new-user || PopupData.kind == PopupKind.user;
 
     pure function title(kind: PopupKind) -> string {
@@ -237,6 +239,7 @@ export component PopupLayer inherits Rectangle {
         if kind == PopupKind.delete-category { return @tr("Delete this category?"); }
         if kind == PopupKind.clear-history { return @tr("Clear the history?"); }
         if kind == PopupKind.serie-categories { return @tr("Categories"); }
+        if kind == PopupKind.delete-chapter { return @tr("Delete this chapter?"); }
         if kind == PopupKind.delete-tag { return @tr("Delete this tag?"); }
         if kind == PopupKind.bulk-read { return @tr("Mark as read?"); }
         if kind == PopupKind.bulk-unread { return @tr("Mark as unread?"); }
@@ -292,11 +295,21 @@ export component PopupLayer inherits Rectangle {
                 }
             }
             if root.deleting: InkText {
-                text: PopupData.kind == PopupKind.delete-save-point ? SavePointDeletionData.path : PopupData.name;
+                text: PopupData.kind == PopupKind.delete-save-point ? SavePointDeletionData.path : PopupData.kind == PopupKind.delete-chapter && PopupData.chapter-number >= 0 ? @tr("Chapter {}", PopupData.chapter-number) : PopupData.name;
                 wrap: word-wrap;
                 init => {
                     scope.focus();
                 }
+            }
+            if PopupData.kind == PopupKind.delete-chapter && PopupData.chapter-number >= 0 && PopupData.name != "": InkText {
+                text: PopupData.name;
+                color: Theme.colors.muted;
+                wrap: word-wrap;
+            }
+            if PopupData.kind == PopupKind.delete-chapter: InkText {
+                text: @tr("Its file is removed for good, with everyone's reads of it.");
+                color: Theme.colors.danger;
+                wrap: word-wrap;
             }
             if PopupData.kind == PopupKind.bulk-read: InkText {
                 text: @tr("Every chapter of {n} series will be marked as read." | "Every chapter of {n} series will be marked as read." % PopupData.count);

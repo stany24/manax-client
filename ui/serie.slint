@@ -53,6 +53,8 @@ export global SerieData {
     in property <bool> can-report;
     callback edit-special(int);
     callback report-chapter(int);
+    in property <bool> can-delete-chapters;
+    callback delete-chapter(int);
     callback report-serie();
     in property <bool> can-rank;
     // The name of the rank the user gave; empty for none.
@@ -426,7 +428,7 @@ component ChapterRow inherits Rectangle {
     property <bool> started: SerieData.can-read-reads && self.item.read == 1;
     property <bool> special: self.item.number < 0;
     // No issue is reported on a special chapter.
-    property <bool> has-menu: SerieData.can-write-reads || SerieData.can-replace || (SerieData.can-report && !self.special);
+    property <bool> has-menu: SerieData.can-write-reads || SerieData.can-replace || SerieData.can-delete-chapters || (SerieData.can-report && !self.special);
 
     height: 46px;
 
@@ -470,6 +472,12 @@ component ChapterRow inherits Rectangle {
                 title: @tr("Report an issue…");
                 activated => {
                     SerieData.report-chapter(root.item.id);
+                }
+            }
+            if SerieData.can-delete-chapters: MenuItem {
+                title: @tr("Delete…");
+                activated => {
+                    SerieData.delete-chapter(root.item.id);
                 }
             }
         }
