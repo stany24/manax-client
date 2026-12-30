@@ -675,16 +675,19 @@ impl Migrator {
             .collect())
     }
 
-    /// The titles of the series the server has, to the first of each.
-    async fn existing_series(&self) -> Outcome<HashMap<String, i64>> {
+    /// The series of the server by title, with their creation dates, the oldest id first.
+    async fn existing_series(&self) -> Outcome<HashMap<String, Vec<(i64, DateTime<Utc>)>>> {
         let load = |error: &ApiError| api_fail("SeriesLoadFailed", "", error);
         let ids = self.api.serie_ids().await.map_err(|error| load(&error))?;
-        let mut map = HashMap::new();
+        let mut map: HashMap<String, Vec<(i64, DateTime<Utc>)>> = HashMap::new();
         for batch in ids.chunks(MAX_SERIES_PER_REQUEST) {
             self.check()?;
             for serie in self.api.series(batch).await.map_err(|error| load(&error))? {
-                map.entry(serie.title).or_insert(serie.id);
+                map.entry(serie.title).or_default().push((serie.id, serie.creation));
             }
+        }
+        for series in map.values_mut() {
+            series.sort_unstable();
         }
         Ok(map)
     }
@@ -705,8 +708,9 @@ impl Migrator {
         let tags = self.tag_map().await?;
         let existing = self.existing_series().await?;
 
-        // Komga series sharing a title become one. Each is created then updated before the next takes its place, a few
-        // at a time as Komga is slow to send each poster, so that the progress follows what is created.
+        // Each is created then updated before the next takes its place, a few at a time as Komga is slow to send each
+        // poster, so that the progress follows what is created. Those sharing a title go one after the other, in the
+        // same order at each run.
         let mut groups: Vec<Vec<SerieWork>> = Vec::new();
         let mut group_of: HashMap<&str, usize> = HashMap::new();
         for serie in series {
@@ -753,8 +757,11 @@ impl Migrator {
 
         let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_SERIE_UPDATES));
         let mut tasks = JoinSet::new();
-        for works in groups {
-            let found = existing.get(&works[0].title).copied();
+        for mut works in groups {
+            works.sort_by(|a, b| a.komga_id.cmp(&b.komga_id));
+            let created: Vec<_> = works.iter().map(|work| work.update.creation).collect();
+            let there = existing.get(&works[0].title).map(Vec::as_slice).unwrap_or_default();
+            let found = same_series(&created, there);
             let permits = permits.clone();
             let api = self.api.clone();
             let komga = self.komga.clone();
@@ -764,23 +771,24 @@ impl Migrator {
                 if cancelled.load(Ordering::Relaxed) {
                     return Err(Failure::Cancelled);
                 }
-                let id = match found {
-                    Some(id) => id,
-                    None => create_serie(&api, &works[0].title).await?,
-                };
-                for work in &works {
+                let mut ids = Vec::new();
+                for (work, found) in works.into_iter().zip(found) {
                     if cancelled.load(Ordering::Relaxed) {
                         return Err(Failure::Cancelled);
                     }
-                    update_serie(&api, &komga, id, work).await?;
+                    let id = match found {
+                        Some(id) => id,
+                        None => create_serie(&api, &work.title).await?,
+                    };
+                    update_serie(&api, &komga, id, &work).await?;
+                    ids.push((work.komga_id, id));
                 }
-                Ok((id, works))
+                Ok(ids)
             });
         }
         let mut serie_map = HashMap::new();
         while let Some(joined) = tasks.join_next().await {
-            let (id, works) = joined.expect("a serie task panicked")?;
-            serie_map.extend(works.into_iter().map(|work| (work.komga_id, id)));
+            serie_map.extend(joined.expect("a serie task panicked")?);
             self.report(Step::Series, serie_map.len(), series.len());
         }
         self.check()?;
@@ -801,7 +809,6 @@ impl Migrator {
         let mut waves: BTreeMap<usize, Vec<ChapterUpload>> = BTreeMap::new();
         let mut names = Vec::new();
         let mut reads = Vec::new();
-        let mut claimed: HashSet<(i64, Place)> = HashSet::new();
         for serie in series {
             self.check()?;
             let serie_id = serie_map[&serie.id];
@@ -837,11 +844,6 @@ impl Migrator {
                 let Some(book) = Book::joined(&parts) else {
                     continue;
                 };
-                // Komga series sharing a name are one serie here: of their books with the same place, the first is
-                // kept, its reads along, rather than whichever upload the server happens to take last.
-                if !claimed.insert((serie_id, place.clone())) {
-                    continue;
-                }
                 let exists = existing.contains(&place);
                 if !exists || self.plan.override_existing_chapters {
                     waves.entry(order).or_default().push(ChapterUpload {
@@ -1144,6 +1146,25 @@ fn renamed(current: Option<&str>, book: &Book, named: bool) -> Option<Option<Str
         }
         _ => None,
     }
+}
+
+/// The serie of the server each Komga serie of one title is, `None` for one to create. `created` has the dates of the
+/// Komga series, which an earlier migration gave theirs: it tells them apart. The others take what is left in order, as
+/// a serie made by hand has a date of its own.
+fn same_series(created: &[Option<DateTime<Utc>>], there: &[(i64, DateTime<Utc>)]) -> Vec<Option<i64>> {
+    let mut left = there.to_vec();
+    let mut found: Vec<Option<i64>> = created
+        .iter()
+        .map(|created| {
+            let at = left.iter().position(|(_, creation)| Some(*creation) == *created)?;
+            Some(left.remove(at).0)
+        })
+        .collect();
+    let mut left = left.into_iter().map(|(id, _)| id);
+    for id in found.iter_mut().filter(|id| id.is_none()) {
+        *id = left.next();
+    }
+    found
 }
 
 async fn create_serie(api: &ManaxApi, title: &str) -> Outcome<i64> {
@@ -1623,6 +1644,30 @@ mod tests {
             let expected = expected.iter().map(|place| (*place).to_owned()).collect();
             assert_eq!(places(names, true), (expected, from_names), "{names:?}");
         }
+    }
+
+    #[test]
+    fn series_sharing_a_title_are_found_again_by_their_dates() {
+        let day = |day: i64| DateTime::from_timestamp(day * 86_400, 0).unwrap();
+        let (first, second) = (Some(day(1)), Some(day(2)));
+        assert_eq!(same_series(&[first, second], &[]), [None, None]);
+        assert_eq!(
+            same_series(&[first, second], &[(5, day(2)), (6, day(1))]),
+            [Some(6), Some(5)]
+        );
+        assert_eq!(same_series(&[first, second], &[(5, day(2))]), [None, Some(5)]);
+        // Made by hand, or dated otherwise since.
+        assert_eq!(same_series(&[first], &[(5, day(9))]), [Some(5)]);
+        assert_eq!(same_series(&[first, second], &[(5, day(9))]), [Some(5), None]);
+        assert_eq!(
+            same_series(&[None, second], &[(5, day(9)), (6, day(2))]),
+            [Some(5), Some(6)]
+        );
+        // Scanned in the same second.
+        assert_eq!(
+            same_series(&[first, first], &[(5, day(1)), (6, day(1))]),
+            [Some(5), Some(6)]
+        );
     }
 
     #[test]
