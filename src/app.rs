@@ -29,8 +29,9 @@ use crate::sources;
 use crate::store::{self, LoadedForm, Store};
 use crate::upload_trash::UploadTrash;
 use crate::{
-    AppWindow, Screen, about, account, browse, categories, issues, language, new_serie, person, persons, popup, ranks,
-    reader, reading_history, serie_edit, serie_page, series, server_settings, sidebar, stats, tags, upload, users,
+    AppWindow, Screen, about, account, browse, categories, home_rating, issues, language, new_serie, person, persons,
+    popup, ranks, reader, reading_history, serie_edit, serie_page, series, server_settings, sidebar, stats, tags,
+    upload, users,
 };
 
 /// Wires a Slint callback to the app without owning it: `data.on_x(bind!(app, |app, index| ...))`. The closure
@@ -109,6 +110,7 @@ impl App {
         serie_edit::attach(&app, window);
         users::attach(&app, window);
         account::attach(&app, window);
+        home_rating::attach(&app, window);
         about::attach(window);
         upload::attach(&app, window);
         server_settings::attach(&app, window);
@@ -151,6 +153,15 @@ impl App {
             .iter()
             .find(|other| other.id == user.id)
             .map_or(user.role, |other| other.role)
+    }
+
+    /// The age rating of the signed-in user, by id; the one in the users once loaded, as for the role.
+    pub fn age_rating(&self) -> Option<i64> {
+        let user = self.user.borrow();
+        let user = user.as_ref()?;
+        let users = self.store.users().unwrap_or_default();
+        let current = users.iter().find(|other| other.id == user.id);
+        Some(current.map_or(user.age_rating_id, |other| other.age_rating_id))
     }
 
     /// The name of the signed-in user; empty when there is none.
@@ -313,6 +324,7 @@ fn signed_in(app: &Rc<App>, api: Arc<ManaxApi>, address: &str, user: UserDto, re
     window.set_server_connected(true);
     sidebar::load_permissions(app);
     store::listen(app, &api);
+    app.store().subscribe(app, home_rating::changed);
     app.open_page(Page::Browse(BrowsePage::new(app)));
     onboarding::check(app);
 }

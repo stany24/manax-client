@@ -4,7 +4,7 @@ import { Texts } from "texts.slint";
 import { ColorPicker } from "color-picker.slint";
 import { AutoCleanupCard, ManualCleanupCard, SerieLinksCard, ShortcutsCard, UploadFoldersCard } from "upload.slint";
 import { CardMetrics, Section, Sections } from "types.slint";
-import { Columns, InkButton, InkCard, InkCheckBox, InkChoice, InkError, InkField, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
+import { Columns, InkButton, InkCard, InkCheckBox, InkChoice, InkComboBox, InkError, InkField, InkMuted, InkSpinBox, InkTab, InkText, PageHeader, TabBar } from "ink.slint";
 import { Theme } from "theme.slint";
 import { SerieCardView } from "series.slint";
 import { ChapterOrder } from "serie.slint";
@@ -213,6 +213,27 @@ export component SettingsView inherits Rectangle {
                                 checked <=> BrowseData.shared-filters;
                                 toggled => {
                                     BrowseData.share-filters(self.checked);
+                                }
+                            }
+                        }
+
+                        if root.tab == SettingsTab.appearance && BrowseData.show-max-age-rating: InkCard {
+                            title: @tr("Maximum age rating");
+                            VerticalLayout {
+                                spacing: 8px;
+                                InkComboBox {
+                                    label: @tr("Maximum age rating");
+                                    empty-name: @tr("No limit");
+                                    model: BrowseData.max-age-ratings;
+                                    current-index <=> BrowseData.max-age-rating;
+                                    selected => {
+                                        BrowseData.max-age-rating-chosen(self.current-index);
+                                    }
+                                }
+
+                                InkMuted {
+                                    text: @tr("Series rated above it are left out of the home page on this device.");
+                                    wrap: word-wrap;
                                 }
                             }
                         }

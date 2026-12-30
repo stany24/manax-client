@@ -12,6 +12,7 @@ use slint::platform::{Key, PointerEventButton};
 
 use super::server::{Account, FOLDER, FakeServer, World, chapter, serie, tag};
 use super::{Client, journey};
+use crate::test_server::ok;
 use crate::{Screen, Section, Theme};
 
 const PASSWORD: &str = "Correct-horse-1";
@@ -480,5 +481,64 @@ fn permissions_that_failed_at_sign_in_are_asked_for_again() {
             world.answers.remove(PERMISSIONS);
         });
         client.open("Tags").await;
+    });
+}
+
+#[test]
+fn the_maximum_age_rating_of_the_home_page_is_picked_on_the_settings_page() {
+    journey(|| async {
+        let mut world = library();
+        world.features = vec![FeatureType::AgeRating];
+        // Unrated, at the maximum picked and above it; the last rating is above the user's own.
+        world.series[1].age_rating_id = Some(2);
+        world.series[2].age_rating_id = Some(1);
+        let ratings = json!([
+            { "id": 1, "name": "Adult", "value": 18 },
+            { "id": 2, "name": "Teen", "value": 12 },
+            { "id": 3, "name": "Extreme", "value": 21 },
+        ]);
+        world.answers.insert("GET /api/age-ratings", ok(ratings));
+        let server = FakeServer::start(world);
+        let client = Client::start();
+        client.reach(&server.address).await;
+        client.sign_in("ann", PASSWORD).await;
+        client.click("All series").await;
+        client.see("Quiet Orbit").await;
+
+        client.open("Settings").await;
+        client.choose("Maximum age rating", "Teen").await;
+        client
+            .wait("the maximum saved", || {
+                (Client::saved("appearance.json")["homeMaxAgeRating"] == 12).then_some(())
+            })
+            .await;
+        client.open("Home").await;
+        client
+            .wait("continue reading asked with the maximum", || {
+                let path = "/api/me/continue-reading?count=30&maxAgeRating=12";
+                (!server.received("GET", path).is_empty()).then_some(())
+            })
+            .await;
+        client.click("All series").await;
+        client.see("Glass Harbor").await;
+        assert!(client.shows("Dungeon Meals") && !client.shows("Quiet Orbit"));
+
+        client.open("Settings").await;
+        let choice = client
+            .wait("the choice of the maximum", || {
+                client.find(AccessibleRole::Combobox, "Maximum age rating")
+            })
+            .await;
+        assert_eq!(choice.accessible_value().unwrap(), "Teen");
+        choice.single_click(PointerEventButton::Left).await;
+        client
+            .wait("the ratings offered", || client.find(AccessibleRole::ListItem, "Adult"))
+            .await;
+        assert!(client.find(AccessibleRole::ListItem, "Extreme").is_none());
+        client.key(Key::Escape);
+        client.choose("Maximum age rating", "No limit").await;
+        client.open("Home").await;
+        client.click("All series").await;
+        client.see("Quiet Orbit").await;
     });
 }

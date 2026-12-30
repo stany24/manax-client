@@ -27,6 +27,7 @@ mod filter_memory;
 mod folders;
 mod form_bounds;
 mod history;
+mod home_rating;
 mod images;
 mod import_run;
 mod issues;

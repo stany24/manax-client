@@ -2659,3 +2659,12 @@ msgstr "Judul dan posisi…"
 
 msgid "After chapter (empty for before the first one)"
 msgstr "Setelah bab (kosongkan untuk sebelum yang pertama)"
+
+msgid "Maximum age rating"
+msgstr "Batas usia maksimum"
+
+msgid "No limit"
+msgstr "Tanpa batas"
+
+msgid "Series rated above it are left out of the home page on this device."
+msgstr "Seri dengan batas usia di atasnya tidak ditampilkan di beranda pada perangkat ini."

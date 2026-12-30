@@ -75,6 +75,8 @@ pub enum Change {
     MyRanks,
     /// The key of the error.
     MyRanksFailed(String),
+    /// The user picked another maximum age rating for the home page.
+    HomeLimit,
 }
 
 /// What an event asks of the client beyond the caches; `Store::apply` runs them.

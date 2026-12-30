@@ -36,6 +36,13 @@ export global BrowseData {
     in-out property <bool> shared-filters: true;
     callback share-filters(bool);
 
+    // The maximum age rating of the home page, picked on the settings page: the names offered, the first one empty for
+    // no limit, and the row chosen.
+    in property <bool> show-max-age-rating;
+    in property <[string]> max-age-ratings;
+    in-out property <int> max-age-rating;
+    callback max-age-rating-chosen(int);
+
     in-out property <string> search;
     // By `Status` number: 0 off, 1 included, 2 excluded.
     in property <[int]> status-states: [0, 0, 0, 0];

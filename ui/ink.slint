@@ -709,11 +709,14 @@ export component InkComboBox inherits Rectangle {
     in property <bool> enabled: true;
     /// What is chosen, read out.
     in property <string> label;
+    /// Shown for an empty name of the model.
+    in property <string> empty-name;
     in-out property <int> current-index;
     out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
     // The choice was made by the user.
     callback selected(string);
 
+    property <string> shown-value: root.current-value == "" && root.current-index >= 0 && root.current-index < root.model.length ? root.empty-name : root.current-value;
     property <int> visible-items: min(6, root.model.length);
     property <length> item-height: 32px;
 
@@ -742,7 +745,7 @@ export component InkComboBox inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-label: root.label;
     accessible-expandable: true;
-    accessible-value: root.current-value;
+    accessible-value: root.shown-value;
     accessible-action-expand => {
         root.open();
     }
@@ -752,7 +755,7 @@ export component InkComboBox inherits Rectangle {
         padding-right: 12px;
         spacing: 8px;
         InkText {
-            text: root.current-value;
+            text: root.shown-value;
             color: root.enabled ? Theme.colors.foreground : Theme.colors.muted;
             vertical-alignment: center;
             horizontal-stretch: 1;
@@ -851,12 +854,12 @@ export component InkComboBox inherits Rectangle {
                             border-radius: Theme.radius-small;
                             background: index == root.current-index ? Theme.colors.accent-soft : item.has-hover ? Theme.colors.control : transparent;
                             accessible-role: list-item;
-                            accessible-label: value;
+                            accessible-label: value == "" ? root.empty-name : value;
 
                             InkText {
                                 x: 8px;
                                 width: parent.width - 16px;
-                                text: value;
+                                text: value == "" ? root.empty-name : value;
                                 color: index == root.current-index ? Theme.colors.accent-soft-text : Theme.colors.foreground;
                                 vertical-alignment: center;
                                 overflow: elide;

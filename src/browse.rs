@@ -15,6 +15,7 @@ use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use crate::app::{App, bind};
 use crate::filter::{Choice, Filter, SortMode};
 use crate::filter_memory::TabFilters;
+use crate::home_rating;
 use crate::models::patch;
 use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
@@ -255,6 +256,8 @@ fn load_shared(app: &Rc<App>, page: &Rc<BrowsePage>) {
     bulk::show_actions(app);
     if page.recent().is_none() {
         categories::opened(app);
+    } else if home_rating::maximum(app).is_some() {
+        app.store().ensure_age_ratings(app);
     }
 }
 
@@ -561,6 +564,9 @@ impl View for BrowsePage {
             _ => {}
         }
         if let Some(recent) = page.recent() {
+            if home_rating::altered_by(change) {
+                refilter_all(app, page);
+            }
             recent::changed(app, &recent, change);
         }
         for grid in page.grids() {

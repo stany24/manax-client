@@ -231,6 +231,11 @@ impl Store {
         self.dispatch(app, &[Change::History]);
     }
 
+    /// The user picked another maximum age rating for the home page.
+    pub fn home_limit_chosen(&self, app: &Rc<App>) {
+        self.dispatch(app, &[Change::HomeLimit]);
+    }
+
     /// Hands the changes to the subscribers, dropping those whose page is gone. A subscriber may subscribe or load.
     fn dispatch(&self, app: &Rc<App>, changes: &[Change]) {
         if changes.is_empty() {
