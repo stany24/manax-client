@@ -1549,6 +1549,15 @@ msgstr "Laporkan masalah pada seri ini"
 msgid "Reporting issues helps the admins fix them."
 msgstr "Melaporkan masalah membantu admin memperbaikinya."
 
+msgid "Delete…"
+msgstr "Hapus…"
+
+msgid "Delete this chapter?"
+msgstr "Hapus bab ini?"
+
+msgid "Its file is removed for good, with everyone's reads of it."
+msgstr "Berkasnya dihapus secara permanen, beserta progres baca semua pengguna."
+
 msgid "Report an issue…"
 msgstr "Laporkan masalah…"
 

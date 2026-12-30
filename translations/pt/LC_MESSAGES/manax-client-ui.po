@@ -1551,6 +1551,15 @@ msgstr "Relatar um problema nesta série"
 msgid "Reporting issues helps the admins fix them."
 msgstr "Relatar problemas ajuda os administradores a corrigi-los."
 
+msgid "Delete…"
+msgstr "Excluir…"
+
+msgid "Delete this chapter?"
+msgstr "Excluir este capítulo?"
+
+msgid "Its file is removed for good, with everyone's reads of it."
+msgstr "O arquivo é removido definitivamente, junto com as leituras de todos os usuários."
+
 msgid "Report an issue…"
 msgstr "Relatar um problema…"
 

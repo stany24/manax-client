@@ -1551,6 +1551,15 @@ msgstr "Signaler un problème avec cette série"
 msgid "Reporting issues helps the admins fix them."
 msgstr "Signaler les problèmes aide les admins à les résoudre."
 
+msgid "Delete…"
+msgstr "Supprimer…"
+
+msgid "Delete this chapter?"
+msgstr "Supprimer ce chapitre ?"
+
+msgid "Its file is removed for good, with everyone's reads of it."
+msgstr "Son fichier est supprimé définitivement, avec les lectures de tous les utilisateurs."
+
 msgid "Report an issue…"
 msgstr "Signaler un problème…"
 

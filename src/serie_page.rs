@@ -24,13 +24,14 @@ use crate::artwork::{self, Decode, Picture, Pictured, Slots};
 use crate::browse::full_name;
 use crate::models::patch;
 use crate::navigation::Page;
+use crate::popup::{self, Form, Popup};
 use crate::reader::ReaderPage;
 use crate::store::{Change, Stage, Store};
 use crate::ui_int::{chapter_to_ui, to_ui};
 use crate::view::{self, View};
 use crate::{
-    AppWindow, ChapterOrder, LinkedCard, OtherTitle, PersonChip, SerieData, SeriePageRow, SerieRowKind, TagChip,
-    categories, collate, ranks, replace, report, serie_edit, special,
+    AppWindow, ChapterOrder, LinkedCard, OtherTitle, PersonChip, PopupData, PopupKind, SerieData, SeriePageRow,
+    SerieRowKind, TagChip, categories, collate, ranks, replace, report, serie_edit, special,
 };
 
 /// The sizes of the images, in logical pixels.
@@ -143,7 +144,42 @@ fn attach_page(app: &Rc<App>, data: &SerieData) {
     }));
 }
 
-/// The chapters: opening, replacing, reporting and the read marks.
+/// The chapter a popup asks about before it is deleted.
+struct ChapterDeletion {
+    /// -1 for a special one.
+    number: i32,
+    title: String,
+}
+
+impl Form for ChapterDeletion {
+    type Value = ();
+
+    fn fill(&self, app: &Rc<App>) {
+        let window = app.window();
+        let data = window.global::<PopupData>();
+        data.set_chapter_number(self.number);
+        data.set_name(self.title.as_str().into());
+    }
+
+    fn read(&self, _: &Rc<App>) -> Option<()> {
+        Some(())
+    }
+}
+
+/// Asks, then deletes the chapter; the server's event takes it off the page.
+fn delete_chapter(app: &Rc<App>, chapter: &ChapterDto) {
+    let id = chapter.id;
+    let form = ChapterDeletion {
+        number: chapter_to_ui(chapter.number),
+        title: chapter.title.clone().unwrap_or_default(),
+    };
+    let popup = Popup::new(PopupKind::DeleteChapter, form, move |api, ()| async move {
+        api.delete_chapter(id).await
+    });
+    popup::open(app, popup);
+}
+
+/// The chapters: opening, replacing, reporting, deleting and the read marks.
 fn attach_chapters(app: &Rc<App>, data: &SerieData) {
     data.on_open_chapter(bind!(app, |app, id| {
         let Some(page) = app.current_serie() else { return };
@@ -174,6 +210,14 @@ fn attach_chapters(app: &Rc<App>, data: &SerieData) {
 
     data.on_report_chapter(bind!(app, |app, id| {
         report::chapter(&app, i64::from(id));
+    }));
+
+    data.on_delete_chapter(bind!(app, |app, id| {
+        let Some(page) = app.current_serie() else { return };
+        let chapters = app.store().chapters(page.serie_id).unwrap_or_default();
+        if let Some(chapter) = chapters.iter().find(|chapter| chapter.id == i64::from(id)) {
+            delete_chapter(&app, chapter);
+        }
     }));
 
     data.on_mark_read(bind!(app, |app, id| {
@@ -550,6 +594,7 @@ fn set_permissions(app: &Rc<App>, data: &SerieData) {
     data.set_can_categories(store.allows(Permission::ReadMyCategories) && store.allows(Permission::WriteMyCategories));
     // The file is downloaded first, which needs `ReadChapters`.
     data.set_can_replace(store.allows_action(Action::ReplaceChapter));
+    data.set_can_delete_chapters(store.allows(Permission::DeleteChapters));
 }
 
 /// The "Continue" button and the chapter count.
