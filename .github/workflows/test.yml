@@ -66,3 +66,48 @@ jobs:
       - name: Tests
         working-directory: manax-client
         run: cargo test --locked
+
+  # The client's uploads, migration, import and events against the server itself (src/real_server.rs).
+  real-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: manax-client
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/manax-library
+          # A release is built with the same tag of its sibling, anything else with its main branch.
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
+          # SIBLINGS_TOKEN is needed only while the sibling is private.
+          token: ${{ secrets.SIBLINGS_TOKEN || github.token }}
+          path: manax-library
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/manax-server
+          # A release is built with the same tag of its sibling, anything else with its main branch.
+          ref: ${{ github.ref_type == 'tag' && github.ref_name || 'main' }}
+          # SIBLINGS_TOKEN is needed only while the sibling is private.
+          token: ${{ secrets.SIBLINGS_TOKEN || github.token }}
+          path: manax-server
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            manax-client
+            manax-server
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libsqlite3-dev
+      - name: Server
+        working-directory: manax-server
+        run: cargo build --locked
+      - name: Tests against the server
+        working-directory: manax-client
+        env:
+          MANAX_SERVER_BIN: ${{ github.workspace }}/manax-server/target/debug/manax-server
+        run: cargo test --locked -- --ignored real_server

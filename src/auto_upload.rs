@@ -656,6 +656,8 @@ async fn throw_away(
 }
 
 #[cfg(test)]
+mod real_server_tests;
+#[cfg(test)]
 mod tests {
     use std::fs;
     use std::io::Write;

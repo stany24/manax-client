@@ -152,6 +152,8 @@ async fn send(api: Arc<ManaxApi>, folder: PathBuf, chapter: Replaced) -> Result<
 }
 
 #[cfg(test)]
+mod real_server_tests;
+#[cfg(test)]
 mod tests {
     use std::fs;
 

@@ -1541,6 +1541,8 @@ pub fn random_color() -> i32 {
 }
 
 #[cfg(test)]
+mod real_server_tests;
+#[cfg(test)]
 mod run_tests;
 #[cfg(test)]
 mod tests {

@@ -828,6 +828,8 @@ impl Importer {
 }
 
 #[cfg(test)]
+mod real_server_tests;
+#[cfg(test)]
 mod write_tests;
 #[cfg(test)]
 mod tests {
