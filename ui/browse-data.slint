@@ -21,9 +21,10 @@ export global BrowseData {
     in property <bool> can-categorize;
     in property <bool> can-rank;
     in property <bool> can-edit;
+    in property <bool> can-import;
     in property <bool> can-delete;
     // Whether there is anything to select series for.
-    out property <bool> can-select: self.can-mark || self.can-categorize || self.can-rank || self.can-edit || self.can-delete;
+    out property <bool> can-select: self.can-mark || self.can-categorize || self.can-rank || self.can-edit || self.can-import || self.can-delete;
     callback select-mode(bool);
     // A serie clicked while selecting; `range` with Shift.
     callback pick-serie(int, bool);

@@ -2560,6 +2560,9 @@ msgstr[0] "{n} dipilih"
 msgid "Mark read"
 msgstr "Tandai dibaca"
 
+msgid "Import metadata"
+msgstr "Impor metadata"
+
 msgid "Mark unread"
 msgstr "Tandai belum dibaca"
 

@@ -2565,6 +2565,9 @@ msgstr[1] "{n} ausgewählt"
 msgid "Mark read"
 msgstr "Als gelesen markieren"
 
+msgid "Import metadata"
+msgstr "Metadaten importieren"
+
 msgid "Mark unread"
 msgstr "Als ungelesen markieren"
 

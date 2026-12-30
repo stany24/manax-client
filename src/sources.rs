@@ -16,17 +16,21 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
 use crate::import_run::{ImportRun, Update};
+use crate::navigation::Page;
+use crate::server_settings::ServerSettingsPage;
 use crate::source_engine::Engine;
 use crate::source_import::{Answer, Event, Failure, Fields, Matching, Outcome, Overwrite, Plan, Question, SourceJob};
 use crate::store::{self, Change, Load};
 use crate::ui_int::to_ui;
 use crate::{
-    AppWindow, SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow, SourcesData,
-    collate, notices,
+    AppWindow, ServerSettingsTab, SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow,
+    SourcesData, collate, notices,
 };
 
 /// The most series listed for picking at once: the filter finds the others.
 const MAX_SHOWN: usize = 300;
+/// The value of `SourcesData.scope` for the series picked by hand.
+const PICKED: i32 = 3;
 /// The largest plugin file read.
 const MAX_FILE: usize = 1 << 20;
 
@@ -145,6 +149,19 @@ pub fn allowed(app: &Rc<App>) -> bool {
     app.role() == UserRole::Owner && app.store().feature(FeatureType::SourcePlugins)
 }
 
+/// Opens the tab with `series` picked for the import, in place of those picked before; the user starts it there.
+pub fn open_with(app: &Rc<App>, series: HashSet<i64>) {
+    app.sources.state.borrow_mut().picked = series;
+    let window = app.window();
+    let data = window.global::<SourcesData>();
+    data.set_scope(PICKED);
+    data.set_serie_filter(SharedString::default());
+    app.open_page(Page::ServerSettings(ServerSettingsPage::on_tab(
+        app,
+        ServerSettingsTab::Sources,
+    )));
+}
+
 /// Loads what the tab lists, when it is there. Called when the server settings page is shown.
 pub fn opened(app: &Rc<App>) {
     if !allowed(app) {
@@ -162,7 +179,7 @@ pub fn changed(app: &Rc<App>, change: &Change) {
     if app.role() != UserRole::Owner {
         return;
     }
-    let picking = app.window().global::<SourcesData>().get_scope() == 3;
+    let picking = app.window().global::<SourcesData>().get_scope() == PICKED;
     match change {
         Change::Resync | Change::Features => opened(app),
         Change::Catalog(_) => show_options(app),
@@ -515,7 +532,7 @@ fn chosen_series(app: &Rc<App>, data: &SourcesData) -> Vec<i64> {
             let category = index(data.get_category_index()).and_then(|index| state.categories().get(index));
             series.retain(|serie| category.is_some_and(|category| category.serie_ids.contains(&serie.id)));
         }
-        3 => series.retain(|serie| state.picked.contains(&serie.id)),
+        PICKED => series.retain(|serie| state.picked.contains(&serie.id)),
         _ => {}
     }
     series.sort_by(|a, b| collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));

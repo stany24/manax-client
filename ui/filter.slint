@@ -267,6 +267,15 @@ component SelectionTools inherits HorizontalLayout {
         }
     }
 
+    if BrowseData.selecting && BrowseData.can-import: Tool {
+        icon: @image-url("icons/download.svg");
+        label: @tr("Import metadata");
+        enabled: root.any;
+        clicked => {
+            BrowseData.act(BulkAction.import);
+        }
+    }
+
     if BrowseData.selecting && BrowseData.can-delete: Tool {
         icon: @image-url("icons/trash.svg");
         label: @tr("Delete");
