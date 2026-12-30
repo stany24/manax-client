@@ -97,9 +97,8 @@ server needs room for all of it.
 ### Metadata sources
 
 Series details (description, tags, people, related series…) can be filled in from source plugins. Plugins are JSON
-files, never code. A server starts with none: those for AniList, MangaDex and MangaUpdates are in
-[manax-sources](https://git.stan-gouvernon.ch/Stany24/manax-sources). The owner adds them from a file in Server
-settings › Sources, once the source plugins feature is on. The format is defined in
+files, never code. A server starts with none and none is provided: the owner writes their own, and adds them from a file
+in Server settings › Sources, once the source plugins feature is on. The format is defined in
 [manax-library's `src/dto/source.rs`](https://git.stan-gouvernon.ch/Stany24/manax-library/src/branch/main/src/dto/source.rs).
 
 ## Installing
