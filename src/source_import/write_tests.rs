@@ -2,11 +2,10 @@
 //! here reaches a source.
 
 use manax_library::dto::serie::SerieRelationType;
-use manax_library::dto::source::BUNDLED;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::source_engine::Credit;
+use crate::source_engine::{Credit, TEST_PLUGIN};
 use crate::test_server::{Request, Stub, done, ok, refused};
 
 const DATE: &str = "2026-12-09T10:20:30Z";
@@ -102,7 +101,7 @@ fn run(manax: &Stub, overwrite: Overwrite, create_missing: bool) -> Run {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let api = Arc::new(ManaxApi::new(&manax.address).unwrap());
     runtime.block_on(api.login("owner", "password")).unwrap();
-    let definition = SourceDefinition::parse(BUNDLED[0]).unwrap();
+    let definition = SourceDefinition::parse(TEST_PLUGIN).unwrap();
     let plan = Plan {
         plugin_id: 4,
         engine: Arc::new(Engine::new(definition).unwrap()),

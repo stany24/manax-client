@@ -877,16 +877,17 @@ mod tests {
 
     #[test]
     fn a_plugin_supports_the_fields_it_reads() {
-        use manax_library::dto::source::BUNDLED;
-        let mangadex = Fields::supported(&SourceDefinition::parse(BUNDLED[1]).unwrap());
-        assert!(mangadex.description && mangadex.poster && mangadex.relations && mangadex.person_details);
-        assert!(!mangadex.banner && !mangadex.similar);
-        let anilist = Fields::supported(&SourceDefinition::parse(BUNDLED[0]).unwrap());
-        assert!(anilist.banner && anilist.similar);
-        let mut minimal: serde_json::Value = serde_json::from_str(BUNDLED[1]).unwrap();
-        minimal["person"] = serde_json::Value::Null;
-        let minimal: SourceDefinition = serde_json::from_value(minimal).unwrap();
-        assert!(!Fields::supported(&minimal).person_details);
+        use crate::source_engine::TEST_PLUGIN;
+        let full = Fields::supported(&SourceDefinition::parse(TEST_PLUGIN).unwrap());
+        assert!(full.description && full.poster && full.relations && full.person_details);
+        assert!(full.banner && full.similar);
+        let mut partial: serde_json::Value = serde_json::from_str(TEST_PLUGIN).unwrap();
+        partial["person"] = serde_json::Value::Null;
+        partial["serie"]["banner"] = serde_json::Value::Null;
+        partial["serie"]["similar"] = serde_json::json!([]);
+        let partial = Fields::supported(&serde_json::from_value(partial).unwrap());
+        assert!(partial.description && partial.poster && partial.relations);
+        assert!(!partial.banner && !partial.similar && !partial.person_details);
     }
 
     #[test]

@@ -662,9 +662,12 @@ async fn read_limited(mut response: reqwest::Response) -> Result<Vec<u8>, Error>
     Ok(bytes)
 }
 
+/// A plugin that uses most of the format, for the tests.
+#[cfg(test)]
+pub const TEST_PLUGIN: &str = include_str!("source_engine/test_plugin.json");
+
 #[cfg(test)]
 mod tests {
-    use manax_library::dto::source::BUNDLED;
     use serde_json::json;
 
     use super::*;
@@ -674,22 +677,15 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_plugins_compile() {
-        for text in BUNDLED {
-            engine(text);
-        }
-    }
-
-    #[test]
-    fn reads_anilist_answers() {
-        let anilist = engine(BUNDLED[0]);
-        let search = Document::Json(json!({"data": {"Page": {"media": [
+    fn reads_json_answers() {
+        let engine = engine(TEST_PLUGIN);
+        let search = Document::Json(json!({"data": {"results": [
             {"id": 30013, "title": {"romaji": "One Piece", "english": "One Piece", "native": "ワンピース"},
              "synonyms": ["OP"], "startDate": {"year": 1997}},
             {"id": 1, "title": {"romaji": null}}
-        ]}}}));
+        ]}}));
         assert_eq!(
-            anilist.read_candidates(&search),
+            engine.read_candidates(&search),
             [Candidate {
                 id: "30013".into(),
                 title: "One Piece".into(),
@@ -697,89 +693,59 @@ mod tests {
                 year: "1997".into(),
             }]
         );
-        let serie = Document::Json(json!({"data": {"Media": {
+        let serie = Document::Json(json!({"data": {
             "description": "A <i>pirate</i>.<br>\n<br>\nThe end.",
-            "status": "RELEASING",
-            "countryOfOrigin": "JP",
-            "title": {"romaji": "One Piece", "english": "One Piece", "native": "ワンピース"},
+            "status": "107 Volumes (Ongoing)\n4 side stories (Complete)",
+            "country": "JP",
+            "title": {"romaji": "Wan Pisu", "english": "One Piece"},
+            "altTitles": [{"ja": "ワンピース"}, {"fr": "One Piece"}],
             "synonyms": ["OP"],
             "genres": ["Action", "Adventure"],
-            "tags": [{"name": "Pirates", "isMediaSpoiler": false}, {"name": "Secret", "isMediaSpoiler": true}],
-            "staff": {"edges": [
-                {"role": "Story & Art", "node": {"id": 96881, "name": {"full": "Eiichiro Oda"}}},
-                {"role": "Assistant (eps 1-2)", "node": {"id": 2, "name": {"full": "Someone"}}}
-            ]},
-            "coverImage": {"extraLarge": "https://s4.anilist.co/cover.jpg"},
-            "bannerImage": null,
-            "relations": {"edges": [
-                {"relationType": "SEQUEL", "node": {"id": 5, "type": "MANGA"}},
-                {"relationType": "ADAPTATION", "node": {"id": 6, "type": "ANIME"}},
-                {"relationType": "SIDE_STORY", "node": {"id": 7, "type": "ANIME"}}
-            ]},
-            "recommendations": {"nodes": [{"mediaRecommendation": {"id": 8}}, {"mediaRecommendation": null}]}
-        }}}));
-        let read = anilist.read_serie(&serie, "30013");
+            "tags": [{"name": "Pirates", "spoiler": false}, {"name": "Secret", "spoiler": true}],
+            "staff": [
+                {"role": "Story & Art", "person": {"id": 96881, "name": "Eiichiro Oda"}},
+                {"role": "Art (vol 1-2)", "person": {"id": 3, "name": "Someone Else"}},
+                {"role": "Assistant (vol 1-2)", "person": {"id": 2, "name": "Someone"}}
+            ],
+            "images": [{"type": "back", "file": "b.jpg"}, {"type": "cover", "file": "f.jpg"}],
+            "banner": null,
+            "relations": [
+                {"relation": "SEQUEL", "entry": {"id": 5, "type": "MANGA"}},
+                {"relation": "ADAPTATION", "entry": {"id": 6, "type": "MANGA"}},
+                {"relation": "SIDE_STORY", "entry": {"id": 7, "type": "ANIME"}}
+            ],
+            "recommendations": [{"entry": {"id": 8}}, {"entry": null}]
+        }}));
         assert_eq!(
-            read,
+            engine.read_serie(&serie, "30013"),
             SourceSerie {
                 description: Some("A pirate.\n\nThe end.".into()),
                 status: Some(Status::Ongoing),
                 alternative_titles: vec![
-                    ("One Piece".into(), "ja-ro".into()),
+                    ("Wan Pisu".into(), "ja-ro".into()),
+                    ("One Piece".into(), "en".into()),
                     ("ワンピース".into(), "ja".into()),
                     ("OP".into(), String::new()),
                 ],
                 tags: vec!["Action".into(), "Adventure".into(), "Pirates".into()],
-                persons: vec![Credit {
-                    id: Some("96881".into()),
-                    name: "Eiichiro Oda".into(),
-                    role: "author".into(),
-                }],
-                poster: Some("https://s4.anilist.co/cover.jpg".into()),
+                persons: vec![
+                    Credit {
+                        id: Some("96881".into()),
+                        name: "Eiichiro Oda".into(),
+                        role: "author".into(),
+                    },
+                    Credit {
+                        id: Some("3".into()),
+                        name: "Someone Else".into(),
+                        role: "artist".into(),
+                    },
+                ],
+                poster: Some("https://img.example.org/covers/30013/f.jpg".into()),
                 banner: None,
                 relations: vec![("5".into(), SerieRelationType::Sequel)],
                 similar: vec!["8".into()],
             }
         );
-    }
-
-    #[test]
-    fn reads_mangadex_keys_and_templates() {
-        let mangadex = engine(BUNDLED[1]);
-        let serie = Document::Json(json!({"data": {
-            "attributes": {
-                "description": {"en": "Text"},
-                "status": "completed",
-                "altTitles": [{"ja-ro": "Ichi"}, {"en": "One"}],
-                "tags": [{"attributes": {"name": {"en": "Drama"}}}]
-            },
-            "relationships": [
-                {"id": "p1", "type": "author", "attributes": {"name": "Writer"}},
-                {"id": "p1", "type": "artist", "attributes": {"name": "Writer"}},
-                {"id": "c", "type": "cover_art", "attributes": {"fileName": "f.jpg"}},
-                {"id": "m2", "type": "manga", "related": "prequel"}
-            ]
-        }}));
-        let read = mangadex.read_serie(&serie, "m1");
-        assert_eq!(read.status, Some(Status::Completed));
-        assert_eq!(
-            read.alternative_titles,
-            [("Ichi".into(), "ja-ro".into()), ("One".into(), "en".into())]
-        );
-        assert_eq!(read.persons.len(), 2);
-        assert_eq!(read.persons[0].role, "writer");
-        assert_eq!(
-            read.poster.as_deref(),
-            Some("https://uploads.mangadex.org/covers/m1/f.jpg")
-        );
-        assert_eq!(read.relations, [("m2".into(), SerieRelationType::Prequel)]);
-    }
-
-    #[test]
-    fn reads_the_mangaupdates_status_with_its_pattern() {
-        let mangaupdates = engine(BUNDLED[2]);
-        let serie = Document::Json(json!({"status": "107 Volumes (Ongoing)\n4 side stories (Complete)"}));
-        assert_eq!(mangaupdates.read_serie(&serie, "1").status, Some(Status::Ongoing));
     }
 
     #[test]
@@ -823,7 +789,7 @@ mod tests {
 
     #[test]
     fn refuses_bad_expressions() {
-        let mut plugin: Value = serde_json::from_str(BUNDLED[2]).unwrap();
+        let mut plugin: Value = serde_json::from_str(TEST_PLUGIN).unwrap();
         plugin["serie"]["status"]["pattern"] = "(".into();
         assert!(Engine::new(serde_json::from_value(plugin).unwrap()).is_err());
     }
@@ -852,10 +818,11 @@ mod tests {
         assert!(!allowed(&hosts, "https://api.example.org@evil.org/"));
     }
 
-    /// Reaches the sources of the bundled plugins: `cargo test -- --ignored live`.
+    /// Reaches the sources of the plugins of manax-sources, cloned beside this repository:
+    /// `cargo test -- --ignored live`.
     #[test]
-    #[ignore = "reaches the sources over the network"]
-    fn live_bundled_plugins_read_their_sources() {
+    #[ignore = "needs manax-sources and reaches the sources over the network"]
+    fn live_plugins_read_their_sources() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -864,8 +831,16 @@ mod tests {
     }
 
     async fn live() {
-        for text in BUNDLED {
-            let engine = engine(text);
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../manax-sources");
+        let mut files: Vec<_> = std::fs::read_dir(folder)
+            .expect("manax-sources is not beside manax-client")
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+            .collect();
+        files.sort();
+        assert!(!files.is_empty(), "no plugin in manax-sources");
+        for file in files {
+            let engine = engine(&std::fs::read_to_string(file).unwrap());
             let key = &engine.definition.key;
             let found = engine
                 .search("One Piece")

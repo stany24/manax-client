@@ -1,0 +1,73 @@
+{
+  "key": "example",
+  "name": "Example",
+  "version": 1,
+  "hosts": ["api.example.org", "img.example.org"],
+  "search": {
+    "request": {
+      "method": "POST",
+      "url": "https://api.example.org/search",
+      "body": { "search": "${query}" }
+    },
+    "results": { "path": "data.results[*]" },
+    "id": { "path": "id" },
+    "title": { "path": "title.romaji" },
+    "alternativeTitles": [{ "path": "title.english" }, { "path": "title.native" }, { "path": "synonyms" }],
+    "year": { "path": "startDate.year" }
+  },
+  "serie": {
+    "request": { "url": "https://api.example.org/series/${id}" },
+    "description": { "path": "data.description", "stripHtml": true },
+    "status": {
+      "path": "data.status",
+      "pattern": "(?i)\\((ongoing|complete)\\b",
+      "map": { "ongoing": "Ongoing", "complete": "Completed" },
+      "mapOnly": true
+    },
+    "alternativeTitles": [
+      {
+        "items": { "path": "data.title.romaji" },
+        "language": { "path": "$.data.country", "map": { "JP": "ja-ro", "KR": "ko-ro" }, "mapOnly": true }
+      },
+      { "items": { "path": "data.title.english" }, "language": { "value": "en" } },
+      { "items": { "path": "data.altTitles[*].*" }, "language": { "path": "@key" } },
+      { "items": { "path": "data.synonyms[*]" } }
+    ],
+    "tags": [{ "path": "data.genres" }, { "path": "data.tags[?spoiler=false].name" }],
+    "persons": [
+      {
+        "items": { "path": "data.staff[*]" },
+        "id": { "path": "person.id" },
+        "name": { "path": "person.name" },
+        "role": {
+          "path": "role",
+          "pattern": "^([^(]*)",
+          "map": { "Story & Art": "author", "Art": "artist" },
+          "mapOnly": true
+        }
+      }
+    ],
+    "poster": {
+      "path": "data.images[?type=cover].file",
+      "template": "https://img.example.org/covers/${id}/${value}"
+    },
+    "banner": { "path": "data.banner" },
+    "relations": [
+      {
+        "items": { "path": "data.relations[?entry.type=MANGA]" },
+        "id": { "path": "entry.id" },
+        "relation": {
+          "path": "relation",
+          "map": { "SEQUEL": "Sequel", "SIDE_STORY": "SideStory" },
+          "mapOnly": true
+        }
+      }
+    ],
+    "similar": [{ "path": "data.recommendations[*].entry.id" }]
+  },
+  "person": {
+    "request": { "url": "https://api.example.org/people/${id}" },
+    "description": { "path": "data.description", "stripHtml": true },
+    "poster": { "path": "data.image" }
+  }
+}
