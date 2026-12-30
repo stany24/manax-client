@@ -1231,6 +1231,12 @@ msgstr "Ganti dengan bab baru"
 msgid "Add to the end of the current chapter"
 msgstr "Tambahkan di akhir bab saat ini"
 
+msgid "Chapter number"
+msgstr "Nomor bab"
+
+msgid "Upload as chapter {}"
+msgstr "Unggah sebagai bab {}"
+
 msgid "Series folders"
 msgstr "Folder seri"
 

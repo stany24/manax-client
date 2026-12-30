@@ -1,5 +1,6 @@
 //! The choice the auto upload asks for when the server refuses a chapter with `ChapterAlreadyExists`: the chapter it has
-//! on the left, the new one on the right: one of them is kept, or the new one is added to the end of the other.
+//! on the left, the new one on the right: one of them is kept, the new one is added to the end of the other, or it is
+//! uploaded under another number. A chapter without a number in its name is shown alone, to be given one.
 
 use std::cell::{Cell, RefCell};
 use std::io::{Cursor, Read};
@@ -20,9 +21,18 @@ use crate::manual::{MAX_COLUMNS, PREVIEW_WIDTH, columns_for, grid, within};
 use crate::navigation::Page;
 use crate::runtime::{compute, page_permits};
 use crate::session::Session;
+use crate::ui_int::{chapter_to_ui, from_ui, to_ui};
 use crate::upload::UploadPage;
 use crate::upload_settings::ZoomMode;
 use crate::{CleanupImage, ConflictChoice, ConflictData, cleanup, pictures};
+
+/// What the user wants done with the new chapter.
+#[derive(Clone, Copy, Debug)]
+pub enum Answer {
+    Choice(ConflictChoice),
+    /// Uploaded under this number instead.
+    Number(u32),
+}
 
 /// One of the two chapters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +59,7 @@ pub struct ConflictState {
     columns: Cell<u32>,
     zoomed_by_user: Cell<bool>,
     /// Waited for by the auto upload; dropped without an answer when the page is left.
-    answer: RefCell<Option<oneshot::Sender<ConflictChoice>>>,
+    answer: RefCell<Option<oneshot::Sender<Answer>>>,
     /// Tells the pages of a conflict answered from those of the one shown.
     generation: Cell<u64>,
 }
@@ -80,15 +90,16 @@ fn is_displayed(app: &Rc<App>, page: &Rc<UploadPage>) -> bool {
     displayed(app).is_some_and(|shown| Rc::ptr_eq(&shown, page))
 }
 
-/// Shows both chapters and waits for a choice; `None` when the page is left first.
+/// Shows both chapters, or the new one alone without a `number`, and waits for a choice; `None` when it is skipped or
+/// the page is left first.
 pub async fn ask(
     app: &Rc<App>,
     page: &Rc<UploadPage>,
     session: &Session,
     name: String,
     file: &Path,
-    (serie_id, number): (i64, u32),
-) -> Option<ConflictChoice> {
+    (serie_id, number): (i64, Option<u32>),
+) -> Option<Answer> {
     let state = &page.conflict;
     let settings = app.local.upload.get();
     let generation = state.generation.get() + 1;
@@ -106,12 +117,16 @@ pub async fn ask(
     {
         let window = app.window();
         let data = window.global::<ConflictData>();
+        data.set_taken_number(chapter_to_ui(number));
+        data.set_number(number.map_or(0, to_ui));
         data.set_current_scroll_y(0.0);
         data.set_new_scroll_y(0.0);
         data.set_scroll_step(settings.scroll_step as f32);
     }
     show(app, page);
-    load_current(app, page, session, generation, (serie_id, number));
+    if let Some(number) = number {
+        load_current(app, page, session, generation, (serie_id, number));
+    }
     load_new(app, page, generation, file.to_path_buf());
 
     let choice = answer.await.ok();
@@ -126,7 +141,7 @@ pub async fn ask(
     choice
 }
 
-/// The page is left: the chapter waiting for a choice stays in its folder.
+/// The page is left, or the chapter skipped: the one waiting for a choice stays in its folder.
 pub fn cancel(page: &UploadPage) {
     page.conflict.answer.replace(None);
 }
@@ -338,13 +353,24 @@ fn place(side: &Side, columns: u32, width: f32) -> f32 {
     content
 }
 
+fn reply(page: &UploadPage, answer: Answer) {
+    if let Some(sender) = page.conflict.answer.take() {
+        let _ = sender.send(answer);
+    }
+}
+
 pub fn attach(app: &Rc<App>, data: ConflictData) {
     data.on_choose(bind!(app, |app, choice| {
         let Some(page) = displayed(&app) else { return };
-        let answer = page.conflict.answer.take();
-        if let Some(answer) = answer {
-            let _ = answer.send(choice);
-        }
+        reply(&page, Answer::Choice(choice));
+    }));
+    data.on_renumber(bind!(app, |app, number| {
+        let Some(page) = displayed(&app) else { return };
+        reply(&page, Answer::Number(from_ui(number)));
+    }));
+    data.on_skip(bind!(app, |app| {
+        let Some(page) = displayed(&app) else { return };
+        cancel(&page);
     }));
     data.on_resized(bind!(app, |app| {
         let Some(page) = displayed(&app) else { return };
