@@ -55,6 +55,8 @@ mod ranks;
 mod reader;
 mod reader_settings;
 mod reading_history;
+#[cfg(test)]
+mod real_server;
 mod recent;
 mod replace;
 mod report;

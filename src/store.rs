@@ -36,6 +36,8 @@ mod changes;
 mod fetch;
 mod issues;
 mod loaded_form;
+#[cfg(test)]
+mod real_server_tests;
 mod resource;
 mod series;
 
