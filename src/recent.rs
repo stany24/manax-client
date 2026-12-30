@@ -18,6 +18,7 @@ use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Pictured, Slot, Slots};
 use crate::browse::full_name;
+use crate::home_rating::{self, HomeLimit};
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::serie_page::tag_chips;
@@ -50,6 +51,8 @@ struct RecentState {
     latest: Load<Vec<LatestChapterDto>>,
     /// How many of them are asked for: it only grows, so that a refresh keeps the place in the row.
     asked: Rc<Cell<u32>>,
+    /// The maximum age rating both rows are asked with.
+    maximum: Rc<Cell<Option<i32>>>,
     /// The posters of the series shown, and the banners of the featured ones.
     pictures: Slots<slint::Image>,
     /// The width the posters are decoded at, in logical pixels.
@@ -132,6 +135,13 @@ fn items(recent: &Recent) -> RefMut<'_, Load<Vec<ContinueReadingDto>>> {
     RefMut::map(recent.state.borrow_mut(), |state| &mut state.items)
 }
 
+/// The maximum age rating to ask the rows with, read on each fetch: another may be picked during the one before.
+fn asked_maximum(app: &App, recent: &Recent) -> Rc<Cell<Option<i32>>> {
+    let maximum = recent.state.borrow().maximum.clone();
+    maximum.set(home_rating::maximum(app));
+    maximum
+}
+
 /// Asks for the series in progress again.
 fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
     if !app.store().allows_action(Action::ReadProgress) {
@@ -139,12 +149,16 @@ fn refresh(app: &Rc<App>, recent: &Rc<Recent>) {
         render(app, recent);
         return;
     }
+    let maximum = asked_maximum(app, recent);
     store::load_own(
         app,
         recent,
         items,
         Load::refresh,
-        |api| async move { api.continue_reading(CONTINUE_COUNT, None).await },
+        move |api| {
+            let maximum = maximum.get();
+            async move { api.continue_reading(CONTINUE_COUNT, maximum).await }
+        },
         render,
     );
 }
@@ -183,6 +197,7 @@ fn refresh_latest(app: &Rc<App>, recent: &Rc<Recent>) {
     }
     let asked = recent.state.borrow().asked.clone();
     asked.set(asked.get().max(wanted(app)));
+    let maximum = asked_maximum(app, recent);
     store::load_own(
         app,
         recent,
@@ -190,8 +205,8 @@ fn refresh_latest(app: &Rc<App>, recent: &Rc<Recent>) {
         Load::refresh,
         move |api| {
             // Read on each fetch: the row may have been scrolled during the one before.
-            let count = asked.get();
-            async move { api.latest_chapters(count, None).await }
+            let (count, maximum) = (asked.get(), maximum.get());
+            async move { api.latest_chapters(count, maximum).await }
         },
         render,
     );
@@ -228,7 +243,10 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         return;
     }
     let store = app.store();
-    let series = store.series().unwrap_or_default();
+    let mut series = store.series().unwrap_or_default();
+    // An older server does not filter the rows: they are here too.
+    let limit = HomeLimit::of(app);
+    series.retain(|serie| limit.shows(serie));
     let featured = newest(series, FEATURED_COUNT);
     let updated: Vec<(Rc<SerieDto>, u32)> = recent
         .state
@@ -238,6 +256,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         .into_iter()
         .flatten()
         .filter_map(|latest| Some((store.serie(latest.serie_id)?, latest.number)))
+        .filter(|(serie, _)| limit.shows(serie))
         .collect();
     store.ensure_progress(app);
     let updated_unread: Vec<usize> = updated.iter().map(|(serie, _)| unread_of(app, serie)).collect();
@@ -257,6 +276,7 @@ fn render(app: &Rc<App>, recent: &Rc<Recent>) {
         .into_iter()
         .flatten()
         .filter_map(|item| Some((store.serie(item.chapter.serie_id)?, item)))
+        .filter(|(serie, _)| limit.shows(serie))
         .collect();
     let wanted: HashSet<i64> = featured
         .iter()
@@ -414,6 +434,14 @@ pub fn changed(app: &Rc<App>, recent: &Rc<Recent>, change: &Change) {
             render(app, recent);
         }
         Change::Progress => render(app, recent),
+        // The server filters the rows by the ratings too.
+        Change::HomeLimit | Change::AgeRatings
+            if *change == Change::HomeLimit || home_rating::maximum(app).is_some() =>
+        {
+            refresh_later(app, recent);
+            refresh_latest_later(app, recent);
+            render(app, recent);
+        }
         // A new chapter, or a new page count, can finish a serie or open it again, and reorders the new chapters.
         Change::Chapters(_) | Change::UnknownChapterRemoved => {
             refresh_later(app, recent);

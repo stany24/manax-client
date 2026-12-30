@@ -19,8 +19,8 @@ use crate::tags::TagsPage;
 use crate::upload::UploadPage;
 use crate::users::UsersPage;
 use crate::{
-    Screen, Section, about, account, browse, conflict, issues, person, persons, popup, ranks, reader, reading_history,
-    serie_page, server_settings, stats, tags, upload, users,
+    Screen, Section, about, account, browse, conflict, home_rating, issues, person, persons, popup, ranks, reader,
+    reading_history, serie_page, server_settings, stats, tags, upload, users,
 };
 
 #[derive(Clone)]
@@ -112,6 +112,7 @@ impl Page {
             Page::Settings => {
                 account::clear(app);
                 account::load_rules(app);
+                home_rating::opened(app);
                 upload::show_settings(app);
             }
             Page::About => about::opened(app),

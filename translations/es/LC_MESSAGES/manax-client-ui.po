@@ -2666,3 +2666,12 @@ msgstr "Título y posición…"
 
 msgid "After chapter (empty for before the first one)"
 msgstr "Después del capítulo (vacío para antes del primero)"
+
+msgid "Maximum age rating"
+msgstr "Clasificación por edad máxima"
+
+msgid "No limit"
+msgstr "Sin límite"
+
+msgid "Series rated above it are left out of the home page on this device."
+msgstr "Las series con una clasificación superior no aparecen en la página de inicio en este dispositivo."

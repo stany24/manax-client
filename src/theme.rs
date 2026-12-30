@@ -59,6 +59,8 @@ pub struct Appearance {
     pub chapters_newest_first: bool,
     /// Whether the libraries share one search, filter and order, and the categories another, rather than having one each.
     pub shared_filters: bool,
+    /// The value of the highest age rating the home page shows, not its id: it outlives a deleted rating.
+    pub home_max_age_rating: Option<i32>,
 }
 
 impl Default for Appearance {
@@ -73,6 +75,7 @@ impl Default for Appearance {
             language: None,
             chapters_newest_first: true,
             shared_filters: true,
+            home_max_age_rating: None,
         }
     }
 }
@@ -440,6 +443,7 @@ mod tests {
         assert_eq!(appearance.language, None);
         assert!(appearance.chapters_newest_first);
         assert!(appearance.shared_filters);
+        assert_eq!(appearance.home_max_age_rating, None);
 
         let appearance = Appearance {
             mode: Mode::Light,
@@ -451,6 +455,7 @@ mod tests {
             language: Some("fr".into()),
             chapters_newest_first: false,
             shared_filters: false,
+            home_max_age_rating: Some(12),
         };
         let text = serde_json::to_string(&appearance).unwrap();
         assert_eq!(serde_json::from_str::<Appearance>(&text).unwrap(), appearance);
