@@ -3460,6 +3460,7 @@ dependencies = [
  "criterion",
  "fast_image_resize",
  "heifer",
+ "i-slint-backend-testing",
  "icu_collator",
  "image",
  "jxl-oxide",

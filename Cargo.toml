@@ -36,6 +36,8 @@ scraper = "0.29.0"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 
 [dev-dependencies]
+# The window of the end-to-end tests, without a display. Not semver-stable: the exact version of `slint`.
+i-slint-backend-testing = "=1.19.1"
 # Benchmarks (`cargo bench`), without the HTML reports and their plotting.
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 # Writes the archives the tests extract.
