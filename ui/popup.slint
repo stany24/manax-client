@@ -5,6 +5,7 @@ import { PasswordChecklist, PasswordChecks } from "password.slint";
 import { Texts } from "texts.slint";
 import { InkButton, InkCheckBox, InkChoice, InkDialog, InkError, InkField, InkMuted, InkRow, InkText, InkTextEdit, InkTriCheckBox } from "ink.slint";
 import { Theme } from "theme.slint";
+import { PickRow } from "widgets.slint";
 import { FolderPicker } from "folder-picker.slint";
 import { InverseForm, SerieEditData, SerieEditForm } from "serie-edit.slint";
 
@@ -704,54 +705,28 @@ export component PopupLayer inherits Rectangle {
                 ListView {
                     // Shorter in a low window, to keep the buttons in sight.
                     height: clamp(root.height - 330px, 128px, 280px);
-                    for option in SeriePickData.options: entry := Rectangle {
-                        height: 64px;
-                        border-radius: 8px;
-                        background: SeriePickData.picked == option.id ? Theme.colors.accent-soft : transparent;
-                        property <color> foreground: SeriePickData.picked == option.id ? Theme.colors.accent-soft-text : Theme.colors.foreground;
-                        HorizontalLayout {
-                            padding: 4px;
-                            spacing: 8px;
-                            Image {
-                                width: 40px;
-                                source: option.poster;
-                                image-fit: cover;
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-                                InkText {
-                                    text: option.title;
-                                    color: entry.foreground;
-                                    overflow: elide;
-                                }
-
-                                HorizontalLayout {
-                                    alignment: start;
-                                    spacing: 8px;
-                                    if option.matches-name: InkText {
-                                        text: @tr("Same name");
-                                        color: Theme.colors.success;
-                                    }
-                                    if option.matches-chapter: InkText {
-                                        text: @tr("Follows its chapters");
-                                        color: Theme.colors.success;
-                                    }
-                                    if option.last-chapter >= 0: InkText {
-                                        text: @tr("Last chapter: {}", option.last-chapter);
-                                        color: Theme.colors.muted;
-                                    }
-                                }
-                            }
+                    for option in SeriePickData.options: PickRow {
+                        poster: option.poster;
+                        title: option.title;
+                        selected: SeriePickData.picked == option.id;
+                        clicked => {
+                            SeriePickData.picked = option.id;
+                            PopupData.edited();
                         }
-
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                SeriePickData.picked = option.id;
-                                PopupData.edited();
-                            }
+                        if option.matches-name: InkText {
+                            text: @tr("Same name");
+                            color: Theme.colors.success;
                         }
+                        if option.matches-chapter: InkText {
+                            text: @tr("Follows its chapters");
+                            color: Theme.colors.success;
+                        }
+                        if option.last-chapter >= 0: InkText {
+                            text: @tr("Last chapter: {}", option.last-chapter);
+                            color: Theme.colors.muted;
+                        }
+                        // Keeps them on the left.
+                        Rectangle { }
                     }
                 }
             }

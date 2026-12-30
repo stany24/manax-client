@@ -52,8 +52,16 @@ struct State {
 impl ServerSettingsPage {
     /// Follows the store as long as it lives.
     pub fn new(app: &Rc<App>) -> Rc<Self> {
+        Self::on_tab(app, ServerSettingsTab::default())
+    }
+
+    /// The page, opening on `tab`.
+    pub fn on_tab(app: &Rc<App>, tab: ServerSettingsTab) -> Rc<Self> {
         let page = Rc::new(Self {
-            state: RefCell::default(),
+            state: RefCell::new(State {
+                tab,
+                ..State::default()
+            }),
         });
         view::subscribe(app, &page);
         page

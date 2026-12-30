@@ -111,6 +111,8 @@ pub struct Question {
     pub serie_title: String,
     pub query: String,
     pub candidates: Vec<Candidate>,
+    /// The ids of the candidates that have one of the serie's names.
+    pub same_name: HashSet<String>,
     /// The key of the text of a failed search.
     pub error: Option<&'static str>,
 }
@@ -211,20 +213,28 @@ fn normalize(title: &str) -> String {
         .join(" ")
 }
 
-/// The one entry whose title or an alternative title is the serie's title or one of its alternative titles.
-fn sure_match(serie: &SerieDto, candidates: &[Candidate]) -> Option<String> {
+/// The entries whose title or an alternative title is the serie's title or one of its alternative titles.
+fn same_name(serie: &SerieDto, candidates: &[Candidate]) -> HashSet<String> {
     let names: HashSet<String> = std::iter::once(&serie.title)
         .chain(serie.alternative_titles.iter().map(|title| &title.name))
         .map(|name| normalize(name))
         .filter(|name| !name.is_empty())
         .collect();
-    let mut matching = candidates.iter().filter(|candidate| {
-        std::iter::once(&candidate.title)
-            .chain(&candidate.alternative_titles)
-            .any(|name| names.contains(&normalize(name)))
-    });
-    let first = matching.next()?;
-    matching.all(|other| other.id == first.id).then(|| first.id.clone())
+    candidates
+        .iter()
+        .filter(|candidate| {
+            std::iter::once(&candidate.title)
+                .chain(&candidate.alternative_titles)
+                .any(|name| names.contains(&normalize(name)))
+        })
+        .map(|candidate| candidate.id.clone())
+        .collect()
+}
+
+/// The one entry of the same name.
+fn sure_match(serie: &SerieDto, candidates: &[Candidate]) -> Option<String> {
+    let mut matching = same_name(serie, candidates).into_iter();
+    matching.next().filter(|_| matching.next().is_none())
 }
 
 /// The words of a name, lowercased and sorted, so that "Oda Eiichiro" is "Eiichiro Oda".
@@ -468,6 +478,7 @@ impl Importer {
             let question = Question {
                 serie_title: serie.title.clone(),
                 query: query.clone(),
+                same_name: same_name(serie, &candidates),
                 candidates,
                 error,
             };
@@ -857,6 +868,7 @@ mod tests {
             title: title.into(),
             alternative_titles: alternatives.iter().map(|name| (*name).into()).collect(),
             year: String::new(),
+            poster: None,
         }
     }
 
@@ -872,6 +884,7 @@ mod tests {
         assert_eq!(sure_match(&one_piece, &by_alternative).as_deref(), Some("3"));
         let two = [candidate("1", "One Piece", &[]), candidate("2", "One-Piece", &[])];
         assert_eq!(sure_match(&one_piece, &two), None);
+        assert_eq!(same_name(&one_piece, &two), HashSet::from(["1".into(), "2".into()]));
         assert_eq!(sure_match(&one_piece, &[candidate("1", "Naruto", &[])]), None);
     }
 

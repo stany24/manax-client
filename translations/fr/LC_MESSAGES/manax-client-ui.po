@@ -2565,6 +2565,12 @@ msgstr[1] "{n} sélectionnées"
 msgid "Mark read"
 msgstr "Marquer comme lu"
 
+msgid "Stop the import"
+msgstr "Arrêter l'import"
+
+msgid "Import metadata"
+msgstr "Importer les métadonnées"
+
 msgid "Mark unread"
 msgstr "Marquer comme non lu"
 

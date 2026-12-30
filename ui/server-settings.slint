@@ -5,7 +5,7 @@ import { Theme } from "theme.slint";
 import { Texts } from "texts.slint";
 import { FeatureList } from "features.slint";
 import { MigrationTab } from "migration.slint";
-import { SourcesTab } from "sources.slint";
+import { SourceQuestion, SourcesData, SourcesTab } from "sources.slint";
 import { BackupTab } from "backup.slint";
 
 /// The tabs of the server settings page, in their order.
@@ -583,4 +583,6 @@ export component ServerSettingsView inherits Rectangle {
             }
         }
     }
+
+    if ServerSettingsData.tab == ServerSettingsTab.sources && ServerSettingsData.show-sources && SourcesData.asking: SourceQuestion { }
 }

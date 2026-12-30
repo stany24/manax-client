@@ -19,7 +19,7 @@ use crate::series::{self, SeriesPage};
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::{
     AgeOption, AppWindow, BrowseData, BulkAction, FailureRow, PopupData, PopupKind, TagOption, categories, collate,
-    notices,
+    notices, sources,
 };
 
 /// The serie and the title of each serie selected, in the order shown.
@@ -58,6 +58,7 @@ pub fn show_actions(app: &Rc<App>) {
     data.set_can_categorize(store.allows(Permission::ReadMyCategories) && store.allows(Permission::WriteMyCategories));
     data.set_can_rank(store.allows(Permission::ReadRanks) && store.allows(Permission::SetMyRank));
     data.set_can_edit(store.allows(Permission::WriteSeries));
+    data.set_can_import(sources::allowed(app));
     data.set_can_delete(store.allows(Permission::DeleteSeries));
 }
 
@@ -72,6 +73,7 @@ fn act(app: &Rc<App>, page: &Rc<SeriesPage>, action: BulkAction) {
         BulkAction::Categories => categorize(app, selected),
         BulkAction::Rank => rank(app, selected),
         BulkAction::Edit => edit(app, selected),
+        BulkAction::Import => sources::open_with(app, selected.iter().map(|(id, _)| *id).collect()),
         BulkAction::Delete => delete(app, selected),
     }
 }
