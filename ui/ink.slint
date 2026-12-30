@@ -132,10 +132,6 @@ export component InkButton inherits Rectangle {
         }
     }
 
-    if root.iconic && root.hint: Tooltip {
-        text: @markdown("\{root.label}");
-    }
-
     if root.iconic: Image {
         width: min(14px, root.side - 6px);
         height: self.width;
@@ -163,6 +159,11 @@ export component InkButton inherits Rectangle {
             }
             return reject;
         }
+    }
+
+    // Last, so over `touch`: a touch area keeps the pointer from what is under it.
+    if root.iconic && root.hint: Tooltip {
+        text: @markdown("\{root.label}");
     }
 }
 
