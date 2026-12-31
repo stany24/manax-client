@@ -272,16 +272,28 @@ impl Client {
         button.single_click(PointerEventButton::Left).await;
     }
 
-    /// Opens a page from the sidebar.
+    /// Opens a page from the sidebar. After a sign-in the entries still move as others come: a click during which this
+    /// one moved was lost, and is made again.
     async fn open(&self, entry: &str) {
         let what = format!("“{entry}” in the sidebar");
-        let entry = self
-            .wait(&what, || {
-                let mut entries = self.sidebar_entries().into_iter();
-                entries.find(|(label, _)| label == entry).map(|(_, element)| element)
-            })
-            .await;
-        entry.single_click(PointerEventButton::Left).await;
+        loop {
+            let element = self.wait(&what, || self.sidebar_entry(entry)).await;
+            let place = element.absolute_position();
+            element.single_click(PointerEventButton::Left).await;
+            settle();
+            // Its label changes with the language, never by this click.
+            if self
+                .sidebar_entry(entry)
+                .is_some_and(|element| element.absolute_position() == place)
+            {
+                return;
+            }
+        }
+    }
+
+    fn sidebar_entry(&self, entry: &str) -> Option<ElementHandle> {
+        let mut entries = self.sidebar_entries().into_iter();
+        entries.find(|(label, _)| label == entry).map(|(_, element)| element)
     }
 
     /// The labels of the sidebar's entries, from the top.
@@ -326,9 +338,10 @@ impl Client {
             })
             .await;
         let held = field.accessible_value().unwrap_or_default().chars().count();
-        self.key(Key::End);
+        // On both sides of the cursor, wherever it is: the End key moves it nowhere on macOS.
         for _ in 0..held {
             self.key(Key::Backspace);
+            self.key(Key::Delete);
         }
         for letter in text.chars() {
             self.key(letter);
