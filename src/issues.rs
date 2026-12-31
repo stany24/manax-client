@@ -756,7 +756,6 @@ fn chapter_problem_key(problem: IssueChapterAutomaticType) -> &'static str {
 
 fn serie_problem_key(problem: IssueSerieAutomaticType) -> &'static str {
     match problem {
-        IssueSerieAutomaticType::PosterCouldNotOpen => "IssuePosterCouldNotOpen",
         IssueSerieAutomaticType::PosterMissing => "IssuePosterMissing",
         IssueSerieAutomaticType::PosterTooSmall => "IssuePosterTooSmall",
         IssueSerieAutomaticType::MissingChapter => "IssueMissingChapter",
@@ -782,7 +781,8 @@ fn type_chips(store: &Store, filters: &Filters, counts: Option<&HashMap<String, 
                 ..TypeChip::default()
             });
         }
-        for problem in (0..).map(IssueSerieAutomaticType::try_from).map_while(Result::ok) {
+        // 0 is retired.
+        for problem in (1..).map(IssueSerieAutomaticType::try_from).map_while(Result::ok) {
             let id = format!("as:{}", problem as i32);
             chips.push(TypeChip {
                 state: state(&id),

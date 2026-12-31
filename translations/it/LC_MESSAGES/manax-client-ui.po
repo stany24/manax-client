@@ -1587,9 +1587,6 @@ msgstr "Nessuna segnalazione trovata."
 msgid "Image too small"
 msgstr "Immagine troppo piccola"
 
-msgid "Poster could not be opened"
-msgstr "Impossibile aprire il poster"
-
 msgid "Poster missing"
 msgstr "Poster mancante"
 
