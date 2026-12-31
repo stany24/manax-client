@@ -2,6 +2,8 @@
 # Builds releases into dist/ from Linux, cross-compiling the other systems. On Windows (Git Bash) and macOS, builds that
 # system's own, with its own tools.
 # Usage: packaging/release.sh [linux] [windows] [macos]
+# On a Mac, x86_64-apple-darwin or aarch64-apple-darwin builds that binary alone, without an archive; `macos` with
+# MACOS_PREBUILT=1 then makes the archive of the two.
 # SKIP_LICENSES=1 leaves out the check of the licenses, which needs cargo-about and jq.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -80,12 +82,17 @@ macos_cross() {
     done
 }
 
+# One binary, on a Mac.
+macos_binary() { # triple
+    MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --target "$1"
+}
+
 # The same on a Mac, with Xcode's tools.
 macos_native() {
     need lipo codesign
     local triple
     for triple in x86_64-apple-darwin aarch64-apple-darwin; do
-        MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked --target "$triple"
+        [[ -n ${MACOS_PREBUILT:-} ]] || macos_binary "$triple"
         binaries+=("$target/$triple/release/manax-client")
     done
 }
@@ -103,6 +110,8 @@ macos() {
     mkdir -p "$app/MacOS" "$app/Resources"
     # One binary for Intel and Apple Silicon; the linker has signed the latter ad hoc.
     "$lipo" -create "${binaries[@]}" -output "$app/MacOS/manax-client"
+    # Artifacts of GitHub lose the mode of their files.
+    chmod 755 "$app/MacOS/manax-client"
     sed "s/@VERSION@/$version/g" packaging/Info.plist >"$app/Info.plist"
     cp packaging/icon.icns "$app/Resources/manax-client.icns"
     # Not notarized: the first start has to be allowed by hand.
@@ -136,6 +145,11 @@ fi
 for system in "$@"; do
     case $system in
         linux | windows | macos) "$system" ;;
+        *-apple-darwin)
+            macos_binary "$system"
+            echo "built $system"
+            continue
+            ;;
         *) echo "unknown system: $system" >&2 && exit 1 ;;
     esac
     rm -rf "dist/$name"
