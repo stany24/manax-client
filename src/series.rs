@@ -14,7 +14,6 @@ use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Pictured, Slot, Slots};
 use crate::filter::Filter;
 use crate::filter_memory::SharedFilter;
-use crate::home_rating::HomeLimit;
 use crate::selection::Selection;
 use crate::store::Change;
 use crate::ui_int::{from_ui, to_ui};
@@ -48,11 +47,10 @@ pub enum Source {
 }
 
 impl Source {
-    /// `limit` is that of the home page, which the categories page does not follow.
-    fn holds(&self, serie: &SerieDto, limit: &HomeLimit) -> bool {
+    fn holds(&self, serie: &SerieDto) -> bool {
         match self {
-            Source::All => limit.shows(serie),
-            Source::Library(id) => serie.library_id == Some(*id) && limit.shows(serie),
+            Source::All => true,
+            Source::Library(id) => serie.library_id == Some(*id),
             Source::Category(ids) => ids.contains(&serie.id),
         }
     }
@@ -455,8 +453,7 @@ fn load(app: &Rc<App>, page: &Rc<SeriesPage>) {
 /// Fills the grid with the series of the library passing the filter, in its order.
 fn build(app: &Rc<App>, page: &Rc<SeriesPage>) {
     let Some(mut series) = app.store().series() else { return };
-    let limit = HomeLimit::of(app);
-    series.retain(|serie| page.source.borrow().holds(serie, &limit));
+    series.retain(|serie| page.source.borrow().holds(serie));
     let empty = series.is_empty();
     {
         let mut state = page.state.borrow_mut();
@@ -636,18 +633,7 @@ mod tests {
 
     use manax_library::dto::read::SerieProgressDto;
 
-    use super::{SerieEntry, SeriesState, Source, marks};
-    use crate::home_rating::tests::{rated, up_to};
-
-    #[test]
-    fn the_maximum_of_the_home_page_leaves_the_categories_alone() {
-        let (teen, adult) = (rated(Some(1)), rated(Some(2)));
-        let limit = up_to(12);
-        for source in [Source::All, Source::Library(1)] {
-            assert!(source.holds(&teen, &limit) && !source.holds(&adult, &limit));
-        }
-        assert!(Source::Category([1].into()).holds(&adult, &limit));
-    }
+    use super::{SerieEntry, SeriesState, marks};
 
     #[test]
     fn a_cover_shows_the_chapters_left_or_a_check() {

@@ -16,7 +16,7 @@ use crate::store::{Change, Domain, Stage};
 use crate::ui_int::{to_ui, ui_index};
 use crate::{AppWindow, BrowseData};
 
-/// The series the home page shows.
+/// The series the home page shows. The tabs of the libraries show them all.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct HomeLimit {
     /// The ids of the age ratings within the maximum; `None` without one.
@@ -64,7 +64,7 @@ fn in_use(kept: Option<i32>, may_read_ratings: bool) -> Option<i32> {
 }
 
 /// Whether `change` may alter which series the home page shows.
-pub fn altered_by(change: &Change) -> bool {
+fn altered_by(change: &Change) -> bool {
     matches!(
         change,
         Change::HomeLimit | Change::AgeRatings | Change::Features | Change::Permissions
@@ -152,7 +152,7 @@ impl Choices {
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use manax_library::dto::age_rating::AgeRatingDto;
     use manax_library::dto::serie::SerieDto;
     use serde_json::json;
@@ -168,7 +168,7 @@ pub mod tests {
         vec![rating(3, "Everyone", 0), rating(1, "Teen", 12), rating(2, "Adult", 18)]
     }
 
-    pub fn rated(rating: Option<i64>) -> SerieDto {
+    fn rated(rating: Option<i64>) -> SerieDto {
         serde_json::from_value(json!({
             "id": 1, "title": "Serie", "description": "", "status": 0, "ageRatingId": rating,
             "isAgeRatingManual": false, "libraryId": 1, "persons": [], "tagIds": [], "alternativeTitles": [],
@@ -179,7 +179,7 @@ pub mod tests {
     }
 
     /// The home page of a user with this maximum.
-    pub fn up_to(maximum: i32) -> HomeLimit {
+    fn up_to(maximum: i32) -> HomeLimit {
         HomeLimit::new(Some(maximum), &ratings())
     }
 

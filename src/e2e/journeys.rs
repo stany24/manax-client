@@ -519,9 +519,12 @@ fn the_maximum_age_rating_of_the_home_page_is_picked_on_the_settings_page() {
                 (!server.received("GET", path).is_empty()).then_some(())
             })
             .await;
+        client.no_longer_see("Quiet Orbit").await;
+        // The libraries are not filtered.
         client.click("All series").await;
-        client.see("Glass Harbor").await;
-        assert!(client.shows("Dungeon Meals") && !client.shows("Quiet Orbit"));
+        for title in ["Glass Harbor", "Dungeon Meals", "Quiet Orbit"] {
+            client.see(title).await;
+        }
 
         client.open("Settings").await;
         let choice = client
@@ -537,8 +540,12 @@ fn the_maximum_age_rating_of_the_home_page_is_picked_on_the_settings_page() {
         assert!(client.find(AccessibleRole::ListItem, "Extreme").is_none());
         client.key(Key::Escape);
         client.choose("Maximum age rating", "No limit").await;
-        client.open("Home").await;
-        client.click("All series").await;
-        client.see("Quiet Orbit").await;
+        client
+            .wait("no maximum saved", || {
+                Client::saved("appearance.json")["homeMaxAgeRating"]
+                    .is_null()
+                    .then_some(())
+            })
+            .await;
     });
 }

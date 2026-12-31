@@ -564,9 +564,6 @@ impl View for BrowsePage {
             _ => {}
         }
         if let Some(recent) = page.recent() {
-            if home_rating::altered_by(change) {
-                refilter_all(app, page);
-            }
             recent::changed(app, &recent, change);
         }
         for grid in page.grids() {
