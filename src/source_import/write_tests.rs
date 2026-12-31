@@ -249,7 +249,8 @@ fn a_serie_with_every_field_imported_is_left_when_only_the_missing_are_asked_for
     // Left before it is matched: the serie has no saved match, and the source is not reached.
     let mut pending = Vec::new();
     let import = run.importer.import(&mut run.catalog, &serie, &mut pending);
-    assert_eq!(run.runtime.block_on(import).unwrap(), Outcome::Unchanged);
+    let imported = run.runtime.block_on(import).unwrap();
+    assert!(matches!(imported, Imported::Done(Outcome::Unchanged)));
     assert!(manax.writes().is_empty());
 }
 

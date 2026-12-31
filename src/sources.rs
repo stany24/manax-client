@@ -224,6 +224,7 @@ pub fn reset(app: &Rc<App>) {
     data.set_running(false);
     data.set_started(false);
     data.set_asking(false);
+    data.set_unsure(0);
     data.set_searching(false);
     data.set_question_poster(slint::Image::default());
     data.set_run_status(SharedString::default());
@@ -617,6 +618,7 @@ fn start(app: &Rc<App>) {
     data.set_running(true);
     data.set_started(true);
     data.set_asking(false);
+    data.set_unsure(0);
     data.set_done(0);
     data.set_total(int(plan.serie_ids.len()));
     data.set_updated(0);
@@ -657,6 +659,9 @@ fn answer(app: &Rc<App>, answer: Answer) {
         stop_covers(app);
         app.window().global::<SourcesData>().set_searching(true);
     } else {
+        let window = app.window();
+        let data = window.global::<SourcesData>();
+        data.set_unsure((data.get_unsure() - 1).max(0));
         close_question(app);
     }
 }
@@ -811,6 +816,7 @@ fn handle_event(app: &Rc<App>, data: &SourcesData, event: Event) {
             data.set_done(int(done));
             data.set_total(int(total));
         }
+        Event::Unsure => data.set_unsure(data.get_unsure() + 1),
         Event::Serie { title, outcome } => {
             let row = |outcome: &str, error: &str| SourceResultRow {
                 title: title.as_str().into(),

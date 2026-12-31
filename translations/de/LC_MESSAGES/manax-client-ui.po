@@ -2234,6 +2234,9 @@ msgstr "Verwenden"
 msgid "Values already set"
 msgstr "Bereits gesetzte Werte"
 
+msgid "Series still to match after this one: {}"
+msgstr "Danach noch zuzuordnende Serien: {}"
+
 msgid "Which entry is {}?"
 msgstr "Welcher Eintrag ist {}?"
 

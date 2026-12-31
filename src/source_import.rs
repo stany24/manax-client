@@ -1,10 +1,12 @@
 //! An import from a source plugin: each serie is matched to an entry of the source (the saved match, a sure one, or
 //! the user's answer), then the fields picked are written as the run was told: filling what is empty, merging lists or
-//! replacing. Runs on tokio and reports on a channel; the tab that shows it is in [sources.rs](sources.rs).
+//! replacing. The import goes on while the user is asked. Runs on tokio and reports on a channel; the tab that shows it
+//! is in [sources.rs](sources.rs).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
@@ -14,11 +16,16 @@ use manax_library::dto::serie::{
 };
 use manax_library::dto::source::{SerieSourceLinkDto, SourceDefinition};
 use manax_library::logging::LogName;
+use tokio::sync::mpsc;
 
 use crate::creation;
 use crate::import_run::{Link, Runner};
 use crate::prepare::{self, Kind};
-use crate::source_engine::{Candidate, Engine, SourceSerie};
+use crate::runtime::detach;
+use crate::source_engine::{self, Candidate, Engine, SourceSerie};
+
+/// Between an answer and the next question, so that a double click does not answer both.
+const NEXT_QUESTION: Duration = Duration::from_millis(500);
 
 /// The fields an import writes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -139,8 +146,16 @@ pub enum Outcome {
 }
 
 pub enum Event {
-    Progress { done: usize, total: usize },
-    Serie { title: String, outcome: Outcome },
+    Progress {
+        done: usize,
+        total: usize,
+    },
+    /// One more serie waits for the user, who is asked about one at a time.
+    Unsure,
+    Serie {
+        title: String,
+        outcome: Outcome,
+    },
 }
 
 #[derive(Debug)]
@@ -203,7 +218,81 @@ impl Catalog {
 enum Match {
     Found(String),
     NotFound,
-    Skipped,
+    Unsure(Box<Unsure>),
+}
+
+/// A serie the user is to be asked about.
+struct Unsure {
+    serie: SerieDto,
+    query: String,
+    /// What the search of `query` gave.
+    found: Result<Vec<Candidate>, source_engine::Error>,
+}
+
+/// What the user answered about a serie.
+#[derive(Debug, PartialEq, Eq)]
+struct Reply {
+    serie_id: i64,
+    /// `None` when skipped.
+    external_id: Option<String>,
+}
+
+enum Imported {
+    Done(Outcome),
+    Unsure(Box<Unsure>),
+}
+
+/// Asks the user about each serie of `asked`, one at a time, searching again as told. Ends once the import does, or on
+/// a cancel, which closes `replies`.
+async fn ask_each(
+    engine: Arc<Engine>,
+    events: Link<SourceJob>,
+    cancelled: Arc<AtomicBool>,
+    mut asked: mpsc::UnboundedReceiver<Unsure>,
+    replies: mpsc::UnboundedSender<Reply>,
+) {
+    while let Some(unsure) = asked.recv().await {
+        let Unsure {
+            serie,
+            mut query,
+            mut found,
+        } = unsure;
+        let external_id = loop {
+            if cancelled.load(Ordering::Relaxed) {
+                return;
+            }
+            let (candidates, error) = match found {
+                Ok(candidates) => (candidates, None),
+                Err(error) => (Vec::new(), Some(error.key())),
+            };
+            let question = Question {
+                serie_id: serie.id,
+                serie_title: serie.title.clone(),
+                query,
+                same_name: same_name(&serie, &candidates),
+                candidates,
+                error,
+            };
+            match events.ask(question).await {
+                Some(Answer::Use(id)) => break Some(id),
+                Some(Answer::Skip) => break None,
+                Some(Answer::Search(text)) => {
+                    found = engine.search(&text).await;
+                    query = text;
+                }
+                // A cancel drops the question.
+                None => return,
+            }
+        };
+        let reply = Reply {
+            serie_id: serie.id,
+            external_id,
+        };
+        if replies.send(reply).is_err() {
+            return;
+        }
+        tokio::time::sleep(NEXT_QUESTION).await;
+    }
 }
 
 /// Letters and digits of a title, lowercased, words separated by one space.
@@ -354,18 +443,50 @@ impl Importer {
         self.events.send(event);
     }
 
+    /// Goes on with the next series while the user is asked about the unsure ones. One serie is written at a time, those
+    /// answered first: what one creates is known to the next.
     pub async fn run(self) -> Result<(), Failure> {
         let mut catalog = self.load().await.map_err(|error| Failure::Load(error.key()))?;
         let total = self.plan.serie_ids.len();
         let mut pending = Vec::new();
-        for (done, &serie_id) in self.plan.serie_ids.iter().enumerate() {
+        let (questions, asked) = mpsc::unbounded_channel();
+        let (replies, mut answered) = mpsc::unbounded_channel();
+        detach(ask_each(
+            self.plan.engine.clone(),
+            self.events.clone(),
+            self.cancelled.clone(),
+            asked,
+            replies,
+        ));
+        let mut series = self.plan.serie_ids.iter();
+        let mut waiting = 0;
+        let mut done = 0;
+        loop {
             self.check()?;
             self.send(Event::Progress { done, total });
+            let (serie_id, answer) = if let Ok(reply) = answered.try_recv() {
+                waiting -= 1;
+                (reply.serie_id, Some(reply.external_id))
+            } else if let Some(&serie_id) = series.next() {
+                (serie_id, None)
+            } else if waiting > 0 {
+                // The questions end without an answer only when the run is cancelled.
+                let reply = answered.recv().await.ok_or(Failure::Cancelled)?;
+                waiting -= 1;
+                (reply.serie_id, Some(reply.external_id))
+            } else {
+                break;
+            };
+            // Read again after an answer: the serie may have changed since it was asked about.
             let serie = match self.api.serie(serie_id).await {
                 Ok(serie) => serie,
                 // Deleted or hidden since the run started.
-                Err(error) if error.code() == Some(ErrorCode::SerieDoesNotExist) => continue,
+                Err(error) if error.code() == Some(ErrorCode::SerieDoesNotExist) => {
+                    done += 1;
+                    continue;
+                }
                 Err(error) => {
+                    done += 1;
                     self.send(Event::Serie {
                         title: String::new(),
                         outcome: Outcome::Failed(error.key()),
@@ -373,13 +494,30 @@ impl Importer {
                     continue;
                 }
             };
-            let outcome = self.import(&mut catalog, &serie, &mut pending).await?;
+            let outcome = match answer {
+                None => match self.import(&mut catalog, &serie, &mut pending).await? {
+                    Imported::Done(outcome) => outcome,
+                    Imported::Unsure(unsure) => {
+                        waiting += 1;
+                        self.send(Event::Unsure);
+                        // Refused only once the run is cancelled, which the next check tells.
+                        let _ = questions.send(*unsure);
+                        continue;
+                    }
+                },
+                Some(None) => Outcome::Skipped,
+                Some(Some(external_id)) => {
+                    self.save_link(&mut catalog, serie_id, &external_id).await;
+                    self.write(&mut catalog, &serie, &external_id, &mut pending).await?
+                }
+            };
             if let Outcome::Failed(key) = &outcome {
                 tracing::warn!(
                     "import of {} failed: {key}",
                     LogName::serie(serie.id, serie.title.as_str())
                 );
             }
+            done += 1;
             self.send(Event::Serie {
                 title: serie.title,
                 outcome,
@@ -419,27 +557,38 @@ impl Importer {
         Ok(catalog)
     }
 
-    /// Imports the serie; one whose related entries are not matched yet goes to `pending`.
+    /// Matches the serie and imports it, unless the user is to be asked first.
     async fn import(
         &self,
         catalog: &mut Catalog,
         serie: &SerieDto,
         pending: &mut Vec<(i64, SourceSerie)>,
-    ) -> Result<Outcome, Failure> {
+    ) -> Result<Imported, Failure> {
         if self.plan.only_missing {
             match self.lacks_a_field(catalog, serie).await {
                 Ok(true) => {}
-                Ok(false) => return Ok(Outcome::Unchanged),
-                Err(error) => return Ok(Outcome::Failed(error.key())),
+                Ok(false) => return Ok(Imported::Done(Outcome::Unchanged)),
+                Err(error) => return Ok(Imported::Done(Outcome::Failed(error.key()))),
             }
             self.check()?;
         }
-        let external_id = match self.external_id(catalog, serie).await? {
-            Match::Found(id) => id,
-            Match::NotFound => return Ok(Outcome::NotFound),
-            Match::Skipped => return Ok(Outcome::Skipped),
-        };
-        let source = match self.plan.engine.serie(&external_id).await {
+        match self.external_id(catalog, serie).await? {
+            Match::Found(id) => Ok(Imported::Done(self.write(catalog, serie, &id, pending).await?)),
+            Match::NotFound => Ok(Imported::Done(Outcome::NotFound)),
+            Match::Unsure(unsure) => Ok(Imported::Unsure(unsure)),
+        }
+    }
+
+    /// Writes what the source has of the entry to the serie; one whose related entries are not matched yet goes to
+    /// `pending`.
+    async fn write(
+        &self,
+        catalog: &mut Catalog,
+        serie: &SerieDto,
+        external_id: &str,
+        pending: &mut Vec<(i64, SourceSerie)>,
+    ) -> Result<Outcome, Failure> {
+        let source = match self.plan.engine.serie(external_id).await {
             Ok(source) => source,
             Err(error) => {
                 tracing::warn!("the source refused an entry: {}", error.key());
@@ -546,33 +695,11 @@ impl Importer {
                 }
             });
         }
-        loop {
-            let (candidates, error) = match &found {
-                Ok(candidates) => (candidates.clone(), None),
-                Err(error) => (Vec::new(), Some(error.key())),
-            };
-            let question = Question {
-                serie_id: serie.id,
-                serie_title: serie.title.clone(),
-                query: query.clone(),
-                same_name: same_name(serie, &candidates),
-                candidates,
-                error,
-            };
-            // A cancel drops the question.
-            match self.events.ask(question).await.ok_or(Failure::Cancelled)? {
-                Answer::Use(id) => {
-                    self.save_link(catalog, serie.id, &id).await;
-                    return Ok(Match::Found(id));
-                }
-                Answer::Skip => return Ok(Match::Skipped),
-                Answer::Search(text) => {
-                    self.check()?;
-                    query = text;
-                    found = engine.search(&query).await;
-                }
-            }
-        }
+        Ok(Match::Unsure(Box::new(Unsure {
+            serie: serie.clone(),
+            query,
+            found,
+        })))
     }
 
     async fn save_link(&self, catalog: &mut Catalog, serie_id: i64, external_id: &str) {
@@ -965,6 +1092,54 @@ mod tests {
         assert_eq!(sure_match(&one_piece, &two), None);
         assert_eq!(same_name(&one_piece, &two), HashSet::from(["1".into(), "2".into()]));
         assert_eq!(sure_match(&one_piece, &[candidate("1", "Naruto", &[])]), None);
+    }
+
+    #[test]
+    fn the_unsure_series_are_asked_about_one_at_a_time() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            use crate::source_engine::TEST_PLUGIN;
+            let engine = Arc::new(Engine::new(SourceDefinition::parse(TEST_PLUGIN).unwrap()).unwrap());
+            let (events, mut link) = Link::collecting();
+            let (questions, asked) = mpsc::unbounded_channel();
+            let (replies, mut answered) = mpsc::unbounded_channel();
+            for id in 1..=3 {
+                let unsure = Unsure {
+                    serie: SerieDto {
+                        id,
+                        ..serie("One", &[])
+                    },
+                    query: "One".into(),
+                    found: Ok(vec![candidate("a", "One", &[]), candidate("b", "One", &[])]),
+                };
+                assert!(questions.send(unsure).is_ok());
+            }
+            tokio::spawn(ask_each(engine, events, Arc::default(), asked, replies));
+
+            let (question, reply) = link.question().await.unwrap();
+            assert_eq!((question.serie_id, question.same_name.len()), (1, 2));
+            assert!(reply.send(Answer::Use("b".into())).is_ok());
+            let used = Reply {
+                serie_id: 1,
+                external_id: Some("b".into()),
+            };
+            assert_eq!(answered.recv().await, Some(used));
+
+            let (question, reply) = link.question().await.unwrap();
+            assert_eq!(question.serie_id, 2);
+            assert!(reply.send(Answer::Skip).is_ok());
+            let skipped = Reply {
+                serie_id: 2,
+                external_id: None,
+            };
+            assert_eq!(answered.recv().await, Some(skipped));
+
+            // A cancel drops the question: no answer comes any more.
+            let (question, reply) = link.question().await.unwrap();
+            assert_eq!(question.serie_id, 3);
+            drop(reply);
+            assert_eq!(answered.recv().await, None);
+        });
     }
 
     #[test]
