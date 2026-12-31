@@ -74,6 +74,8 @@ export global SourcesData {
     in property <[SourceResultRow]> results;
 
     in property <bool> asking;
+    // The series the user is still to be asked about, the one asked now included.
+    in property <int> unsure;
     // Another search was asked for: the answers shown are the ones before.
     in property <bool> searching;
     in property <string> question-title;
@@ -535,6 +537,11 @@ export component SourcesTab inherits VerticalLayout {
 export component SourceQuestion inherits InkDialog {
     title: @tr("Which entry is {}?", SourcesData.question-title);
 
+    if SourcesData.unsure > 1: InkMuted {
+        text: @tr("Series still to match after this one: {}", SourcesData.unsure - 1);
+        wrap: word-wrap;
+    }
+
     HorizontalLayout {
         spacing: 12px;
         // To compare with the covers of the entries.
@@ -589,7 +596,7 @@ export component SourceQuestion inherits InkDialog {
 
     if SourcesData.candidates.length > 0: ListView {
         // Shorter in a low window, to keep the buttons in sight.
-        height: clamp(root.height - 330px, 128px, 320px);
+        height: clamp(root.height - (SourcesData.unsure > 1 ? 360px : 330px), 128px, 320px);
         for candidate in SourcesData.candidates: PickRow {
             poster: candidate.poster;
             title: candidate.title;

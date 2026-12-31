@@ -2234,6 +2234,9 @@ msgstr "Usa"
 msgid "Values already set"
 msgstr "Valori già impostati"
 
+msgid "Series still to match after this one: {}"
+msgstr "Serie da abbinare dopo questa: {}"
+
 msgid "Which entry is {}?"
 msgstr "Quale voce è {}?"
 

@@ -125,7 +125,16 @@ pub struct Collected<R: Runner> {
 
 #[cfg(test)]
 impl<R: Runner> Collected<R> {
-    /// The events sent so far (questions are not answered: a test that asks drives the run itself).
+    /// The next question and where its answer goes; the events before it are dropped.
+    pub async fn question(&mut self) -> Option<(R::Question, oneshot::Sender<R::Answer>)> {
+        loop {
+            if let Message::Question(question, reply) = self.received.recv().await? {
+                return Some((question, reply));
+            }
+        }
+    }
+
+    /// The events sent so far (questions are not answered: see [`Self::question`]).
     pub fn events(&mut self) -> Vec<R::Event> {
         std::iter::from_fn(|| self.received.try_recv().ok())
             .filter_map(|message| match message {
@@ -251,6 +260,8 @@ async fn pump<R: Runner, S: FnMut(Update<R>)>(
         }
         match message {
             Message::Event(event) => sink(Update::Event(event)),
+            // Asked as the run was cancelled: dropped like the question that was waiting.
+            Message::Question(..) if shared.cancelled.borrow().load(Ordering::Relaxed) => {}
             Message::Question(question, reply) => {
                 *shared.reply.borrow_mut() = Some(reply);
                 sink(Update::Question(question));

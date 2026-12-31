@@ -2231,6 +2231,9 @@ msgstr "Gunakan"
 msgid "Values already set"
 msgstr "Nilai yang sudah terisi"
 
+msgid "Series still to match after this one: {}"
+msgstr "Seri yang masih harus dicocokkan setelah ini: {}"
+
 msgid "Which entry is {}?"
 msgstr "Entri mana yang merupakan {}?"
 
