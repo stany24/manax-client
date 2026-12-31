@@ -169,6 +169,16 @@ impl Edits {
         Ok(())
     }
 
+    /// How many images were deleted and how many merges made, without those undone.
+    pub fn counts(&self) -> (usize, usize) {
+        self.actions
+            .iter()
+            .fold((0, 0), |(deleted, merged), (_, action)| match action {
+                Action::Delete(pages) => (deleted + pages.len(), merged),
+                Action::Merge(..) => (deleted, merged + 1),
+            })
+    }
+
     /// Reverts the last deletion or merge made in `chapter`; false when there is none.
     pub fn undo(&mut self, chapter: &Path) -> io::Result<bool> {
         let Some(index) = self.actions.iter().rposition(|(of, _)| of == chapter) else {
@@ -246,6 +256,7 @@ mod tests {
         edits.delete(&chapter, &pages[2..]).unwrap();
         edits.merge(&chapter, &pages[0], &pages[1], 94).unwrap();
         assert_eq!(images(&chapter).unwrap(), [pages[0].clone()]);
+        assert_eq!(edits.counts(), (1, 1));
         // 12 pixels wide shrunk to the widest page, the next page on the left.
         let merged = pictures::decode(&pages[0]).unwrap().into_rgb8();
         assert_eq!(merged.dimensions(), (8, 4));
@@ -255,6 +266,7 @@ mod tests {
         assert!(edits.undo(&chapter).unwrap());
         assert!(edits.undo(&chapter).unwrap());
         assert!(!edits.undo(&chapter).unwrap());
+        assert_eq!(edits.counts(), (0, 0));
         for (path, bytes) in pages.iter().zip(&originals) {
             assert_eq!(&std::fs::read(path).unwrap(), bytes);
         }

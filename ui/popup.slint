@@ -262,14 +262,6 @@ export component PopupLayer inherits Rectangle {
         return @tr("Delete this person role?");
     }
 
-    pure function unit(unit: int) -> string {
-        if unit == 0 { return @tr("size unit" => "B"); }
-        if unit == 1 { return @tr("size unit" => "KB"); }
-        if unit == 2 { return @tr("size unit" => "MB"); }
-        if unit == 3 { return @tr("size unit" => "GB"); }
-        return @tr("size unit" => "TB");
-    }
-
     scope := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape {
@@ -803,7 +795,7 @@ export component PopupLayer inherits Rectangle {
                     wrap: word-wrap;
                 }
                 if SavePointDeletionData.preview == 1: InkText {
-                    text: @tr("Series to move: {} ({} {})", SavePointDeletionData.series-count, SavePointDeletionData.size, root.unit(SavePointDeletionData.size-unit));
+                    text: @tr("Series to move: {} ({} {})", SavePointDeletionData.series-count, SavePointDeletionData.size, Texts.size-unit(SavePointDeletionData.size-unit));
                     wrap: word-wrap;
                 }
                 if SavePointDeletionData.preview == 1 && SavePointDeletionData.large: InkText {

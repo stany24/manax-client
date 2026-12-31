@@ -2684,3 +2684,45 @@ msgstr "Sem limite"
 
 msgid "Series rated above it are left out of the home page on this device."
 msgstr "Séries com classificação acima dela não aparecem na página inicial neste dispositivo."
+
+msgid "Cleanup summary"
+msgstr "Resumo da limpeza"
+
+msgid "Before cleanup"
+msgstr "Antes da limpeza"
+
+msgid "After splitting"
+msgstr "Após a divisão"
+
+msgid "After auto cleanup"
+msgstr "Após a limpeza automática"
+
+msgid "After manual cleanup"
+msgstr "Após a limpeza manual"
+
+msgid "Weight"
+msgstr "Tamanho"
+
+msgid "Weight added"
+msgstr "Tamanho acrescentado"
+
+msgid "Weight saved"
+msgstr "Tamanho economizado"
+
+msgid "Images deleted by hand"
+msgstr "Imagens excluídas à mão"
+
+msgid "Merges by hand"
+msgstr "Mesclagens à mão"
+
+msgid "Images edited"
+msgstr "Imagens editadas"
+
+msgid "Auto cleanup duration"
+msgstr "Duração da limpeza automática"
+
+msgid "{} s"
+msgstr "{} s"
+
+msgid "{} min {} s"
+msgstr "{} min {} s"

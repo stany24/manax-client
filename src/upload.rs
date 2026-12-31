@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 use manax_library::dto::setting::SettingsDataDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -10,6 +11,7 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
 use crate::cleanup::{self, CleanupError, Event};
+use crate::cleanup_stats::{self, Stats};
 use crate::conflict::{self, ConflictState};
 use crate::editor::{self, Editor};
 use crate::manual::{self, ManualState};
@@ -45,6 +47,7 @@ pub struct UploadPage {
     archives: Cell<(usize, usize)>,
     images: Cell<(usize, usize)>,
     errors: Rc<VecModel<UploadError>>,
+    pub stats: Stats,
     pub manual: ManualState,
     pub editor: RefCell<Option<Editor>>,
     pub conflict: ConflictState,
@@ -75,6 +78,7 @@ impl UploadPage {
             archives: Cell::default(),
             images: Cell::default(),
             errors: Rc::default(),
+            stats: Stats::default(),
             manual: ManualState::new(settings.zoom_columns),
             editor: RefCell::default(),
             conflict: ConflictState::default(),
@@ -134,8 +138,14 @@ fn attach_tabs(app: &Rc<App>, data: UploadData) {
         if let Some(Page::Upload(page)) = app.current_page() {
             page.tab.set(match page.tab.get() {
                 UploadTab::Fetch => UploadTab::AutoCleanup,
-                UploadTab::ManualCleanup => UploadTab::AutoUpload,
-                _ => UploadTab::ManualCleanup,
+                UploadTab::ManualCleanup => {
+                    cleanup_stats::weigh_end(&app, &page);
+                    UploadTab::AutoUpload
+                }
+                _ => {
+                    cleanup_stats::weigh_start(&app, &page);
+                    UploadTab::ManualCleanup
+                }
             });
             show(&app, &page);
         }
@@ -232,6 +242,10 @@ pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {
     data.set_errors(ModelRc::from(page.errors.clone()));
     data.set_series(ModelRc::from(page.auto.series.clone()));
     data.set_upload_errors(ModelRc::from(page.auto.errors.clone()));
+    cleanup_stats::show(app, page);
+    if page.tab.get() == UploadTab::AutoUpload {
+        cleanup_stats::weigh_end(app, page);
+    }
     show(app, page);
 }
 
@@ -335,7 +349,10 @@ fn clean(app: &Rc<App>, page: &Rc<UploadPage>) {
                     small_image_height: settings.small_image_height,
                     formats_to_delete: settings.formats_to_delete,
                 };
+                page.stats.restarted();
+                let started = Instant::now();
                 run_cleanup(&app, &page, options).await;
+                page.stats.lasted(started.elapsed());
             }
             Err(error) => {
                 tracing::warn!(%error, "could not load the server settings");
@@ -374,6 +391,7 @@ async fn run_cleanup(app: &Rc<App>, page: &Rc<UploadPage>, options: cleanup::Opt
         match event {
             Event::Archives { done, total } => advance(&page.archives, done, total),
             Event::Images { done, total } => advance(&page.images, done, total),
+            Event::Weighed(step, weight) => page.stats.weighed(step, weight),
             Event::Error(error) => add_error(page, error),
         }
         show(app, page);
@@ -396,6 +414,7 @@ fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
         return;
     }
     page.failed.set(false);
+    page.stats.reset();
     show(app, page);
     let folders = page.folders.borrow().clone();
     let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
