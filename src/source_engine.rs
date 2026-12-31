@@ -355,7 +355,8 @@ impl Engine {
         if !allowed(&self.definition.hosts, url) {
             return Err(Error::HostNotAllowed);
         }
-        self.send(|client| client.get(url)).await
+        let sent = headers(&self.definition.headers, &[]);
+        self.send(|client| client.get(url).headers(sent.clone())).await
     }
 
     async fn fetch(&self, request: &RequestSpec, values: &[(&str, &str)]) -> Result<Document, Error> {
@@ -363,13 +364,8 @@ impl Engine {
         if !allowed(&self.definition.hosts, &url) {
             return Err(Error::HostNotAllowed);
         }
-        let mut headers = HeaderMap::new();
-        for (name, value) in self.definition.headers.iter().chain(&request.headers) {
-            let value = fill(value, values, false);
-            if let (Ok(name), Ok(value)) = (HeaderName::try_from(name.as_str()), HeaderValue::try_from(value)) {
-                headers.insert(name, value);
-            }
-        }
+        let mut sent = headers(&self.definition.headers, values);
+        sent.extend(headers(&request.headers, values));
         let body = request.body.as_ref().map(|body| fill_body(body, values));
         let bytes = self
             .send(|client| {
@@ -377,7 +373,7 @@ impl Engine {
                     RequestMethod::Get => client.get(&url),
                     RequestMethod::Post => client.post(&url),
                 };
-                let builder = builder.headers(headers.clone());
+                let builder = builder.headers(sent.clone());
                 match &body {
                     Some(body) => builder.json(body),
                     None => builder,
@@ -601,6 +597,17 @@ fn fill(template: &str, values: &[(&str, &str)], encode: bool) -> String {
         text = text.replace(&format!("${{{name}}}"), &value);
     }
     text
+}
+
+/// The headers of a plugin with their values filled, those that cannot be sent left out.
+fn headers(headers: &BTreeMap<String, String>, values: &[(&str, &str)]) -> HeaderMap {
+    headers
+        .iter()
+        .filter_map(|(name, value)| {
+            let name = HeaderName::try_from(name.as_str()).ok()?;
+            Some((name, HeaderValue::try_from(fill(value, values, false)).ok()?))
+        })
+        .collect()
 }
 
 /// The body with its strings filled; a string that is exactly `${id:int}` becomes the id as a number when it is one.
@@ -901,6 +908,19 @@ mod tests {
                 assert!(person.is_ok(), "{key}: {person:?}");
             }
         }
+    }
+
+    #[test]
+    fn headers_are_filled() {
+        let sent = headers(
+            &BTreeMap::from([
+                ("Referer".into(), "https://example.org/${id}".into()),
+                ("not a name".into(), "x".into()),
+            ]),
+            &[("id", "7")],
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent["referer"], "https://example.org/7");
     }
 
     #[test]
