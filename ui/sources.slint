@@ -501,15 +501,18 @@ export component SourcesTab inherits VerticalLayout {
 
         for row in SourcesData.results: HorizontalLayout {
             spacing: 12px;
+            // No preferred widths: the columns are halves, aligned from row to row whatever the texts.
             InkText {
                 text: row.title;
                 wrap: word-wrap;
+                preferred-width: 0px;
                 horizontal-stretch: 1;
             }
 
             InkMuted {
                 text: outcome-text(row);
                 wrap: word-wrap;
+                preferred-width: 0px;
                 horizontal-stretch: 1;
             }
         }
