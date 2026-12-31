@@ -128,163 +128,186 @@ component Hero inherits VerticalLayout {
     property <bool> narrow: self.width <= 640px;
     property <length> side: self.narrow ? 12px : 36px;
     property <length> poster-width: self.narrow ? 100px : 170px;
-    // How far the cover stands over the banner.
+    // The height of the banner over the title, growing with the page.
+    property <length> banner-top: self.narrow ? 100px : clamp(self.width * 0.13, 180px, 260px);
+    // How far the cover stands over the title.
     property <length> overlap: self.narrow ? 60px : 110px;
     property <string> status: SerieData.status == 1 ? @tr("Completed") : SerieData.status == 2 ? @tr("Hiatus") : SerieData.status == 3 ? @tr("Cancelled") : @tr("Ongoing");
 
     padding-bottom: 8px;
 
+    // The banner stands behind everything down to the description.
     Rectangle {
-        height: root.narrow ? 100px : 180px;
-        background: Theme.colors.accent-soft;
-        clip: true;
-
-        Image {
+        Rectangle {
+            x: 0px;
+            y: 0px;
             width: parent.width;
             height: parent.height;
-            source: SerieData.banner;
-            image-fit: cover;
-        }
+            background: Theme.colors.accent-soft;
+            clip: true;
 
-        Rectangle {
-            y: parent.height - self.height;
-            height: 1px;
-            background: Theme.colors.border;
-        }
-    }
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: SerieData.banner;
+                image-fit: cover;
+            }
 
-    HorizontalLayout {
-        padding-left: root.side;
-        padding-right: root.side;
-        spacing: root.narrow ? 12px : 28px;
-        VerticalLayout {
-            alignment: start;
+            // Dims the banner, more where the text is.
             Rectangle {
-                width: root.poster-width;
-                height: root.poster-width * 1.5 - root.overlap;
+                y: 0px;
+                height: root.banner-top;
+                background: @linear-gradient(180deg, Theme.colors.background.with-alpha(0.3) 0%, Theme.colors.background.with-alpha(0.8) 100%);
+            }
 
-                Rectangle {
-                    y: -root.overlap;
-                    height: root.poster-width * 1.5;
-                    border-radius: Theme.radius-large;
-                    background: Theme.colors.control;
-                    drop-shadow-blur: 30px;
-                    drop-shadow-offset-y: 12px;
-                    drop-shadow-color: Theme.shadow;
+            Rectangle {
+                y: root.banner-top;
+                height: parent.height - root.banner-top;
+                background: @linear-gradient(180deg, Theme.colors.background.with-alpha(0.8) 0%, Theme.colors.background.with-alpha(0.9) 100%);
+            }
 
-                    Poster {
-                        border-radius: Theme.radius-large;
-                        source: SerieData.poster;
-                    }
-                }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 1px;
+                background: Theme.colors.border;
             }
         }
 
-        VerticalLayout {
-            padding-top: 8px;
-            spacing: 10px;
-            alignment: start;
-            horizontal-stretch: 1;
-            Text {
-                text: SerieData.title;
-                color: Theme.colors.foreground;
-                font-family: Theme.heading-font;
-                font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
-                font-weight: 700;
-                letter-spacing: -0.8px;
-                wrap: word-wrap;
-            }
+        HorizontalLayout {
+            padding-left: root.side;
+            padding-right: root.side;
+            padding-top: root.banner-top;
+            padding-bottom: 18px;
+            spacing: root.narrow ? 12px : 28px;
+            VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    width: root.poster-width;
+                    height: root.poster-width * 1.5 - root.overlap;
 
-            if SerieData.other-titles.length > 0: FlexboxLayout {
-                spacing: 12px;
-                for other in SerieData.other-titles: Text {
-                    text: other.name;
-                    color: Theme.colors.muted;
-                    font-size: Theme.font-size-large;
-                    overflow: elide;
-                }
-            }
+                    Rectangle {
+                        y: -root.overlap;
+                        height: root.poster-width * 1.5;
+                        border-radius: Theme.radius-large;
+                        background: Theme.colors.control;
+                        drop-shadow-blur: 30px;
+                        drop-shadow-offset-y: 12px;
+                        drop-shadow-color: Theme.shadow;
 
-            Text {
-                text: root.status + " · " + @tr("{n} chapter" | "{n} chapters" % SerieData.chapter-count) + (SerieData.volume-count > 0 ? " · " + @tr("{n} volume" | "{n} volumes" % SerieData.volume-count) : "");
-                color: Theme.colors.secondary;
-                font-size: Theme.font-size;
-            }
-
-            // The credits, as a line of text: each role, then its person, who opens their page.
-            if SerieData.persons.length > 0: FlexboxLayout {
-                spacing-horizontal: 14px;
-                spacing-vertical: 4px;
-                for person in SerieData.persons: Credit {
-                    person: person;
-                }
-            }
-
-            if SerieData.tags.length > 0: FlexboxLayout {
-                spacing: Theme.spacing-small;
-                for tag in SerieData.tags: Label {
-                    text: tag.name;
-                    swatch: tag.color;
-                }
-            }
-
-            FlexboxLayout {
-                padding-top: 4px;
-                spacing: 8px;
-                if SerieData.continue-chapter > 0: InkButton {
-                    primary: true;
-                    control-height: 38px;
-                    glyph: @image-url("icons/play.svg");
-                    text: SerieData.continue-number < 0 ? (SerieData.continue-started ? @tr("Continue · {}", SerieData.continue-title) : @tr("Start · {}", SerieData.continue-title))
-                        : SerieData.continue-started ? @tr("Continue · Ch. {}", SerieData.continue-number) : @tr("Start · Ch. {}", SerieData.continue-number);
-                    clicked => {
-                        SerieData.open-chapter(SerieData.continue-chapter);
+                        Poster {
+                            border-radius: Theme.radius-large;
+                            source: SerieData.poster;
+                        }
                     }
                 }
-                if SerieData.can-rank: InkButton {
-                    control-height: 38px;
-                    glyph: SerieData.rank != "" ? @image-url("icons/star-filled.svg") : @image-url("icons/star.svg");
-                    text: SerieData.rank != "" ? SerieData.rank : @tr("Rate");
-                    clicked => {
-                        SerieData.choose-rank();
-                    }
-                }
-                if SerieData.can-categories: InkButton {
-                    control-height: 38px;
-                    glyph: @image-url("icons/folder.svg");
-                    text: @tr("Categories");
-                    clicked => {
-                        SerieData.edit-categories();
-                    }
-                }
-                // The actions used less, in a menu.
-                if SerieData.can-edit || SerieData.can-report: Rectangle {
-                    width: 38px;
-                    height: 38px;
+            }
 
-                    actions := ContextMenuArea {
-                        Menu {
-                            if SerieData.can-edit: MenuItem {
-                                title: @tr("Edit");
-                                activated => {
-                                    SerieData.edit();
+            VerticalLayout {
+                padding-top: 8px;
+                spacing: 10px;
+                alignment: start;
+                horizontal-stretch: 1;
+                Text {
+                    text: SerieData.title;
+                    color: Theme.colors.foreground;
+                    font-family: Theme.heading-font;
+                    font-size: root.narrow ? Theme.font-size-section : Theme.font-size-title;
+                    font-weight: 700;
+                    letter-spacing: -0.8px;
+                    wrap: word-wrap;
+                }
+
+                if SerieData.other-titles.length > 0: FlexboxLayout {
+                    spacing: 12px;
+                    for other in SerieData.other-titles: Text {
+                        text: other.name;
+                        color: Theme.colors.muted;
+                        font-size: Theme.font-size-large;
+                        overflow: elide;
+                    }
+                }
+
+                Text {
+                    text: root.status + " · " + @tr("{n} chapter" | "{n} chapters" % SerieData.chapter-count) + (SerieData.volume-count > 0 ? " · " + @tr("{n} volume" | "{n} volumes" % SerieData.volume-count) : "");
+                    color: Theme.colors.secondary;
+                    font-size: Theme.font-size;
+                }
+
+                // The credits, as a line of text: each role, then its person, who opens their page.
+                if SerieData.persons.length > 0: FlexboxLayout {
+                    spacing-horizontal: 14px;
+                    spacing-vertical: 4px;
+                    for person in SerieData.persons: Credit {
+                        person: person;
+                    }
+                }
+
+                if SerieData.tags.length > 0: FlexboxLayout {
+                    spacing: Theme.spacing-small;
+                    for tag in SerieData.tags: Label {
+                        text: tag.name;
+                        swatch: tag.color;
+                    }
+                }
+
+                FlexboxLayout {
+                    padding-top: 4px;
+                    spacing: 8px;
+                    if SerieData.continue-chapter > 0: InkButton {
+                        primary: true;
+                        control-height: 38px;
+                        glyph: @image-url("icons/play.svg");
+                        text: SerieData.continue-number < 0 ? (SerieData.continue-started ? @tr("Continue · {}", SerieData.continue-title) : @tr("Start · {}", SerieData.continue-title))
+                            : SerieData.continue-started ? @tr("Continue · Ch. {}", SerieData.continue-number) : @tr("Start · Ch. {}", SerieData.continue-number);
+                        clicked => {
+                            SerieData.open-chapter(SerieData.continue-chapter);
+                        }
+                    }
+                    if SerieData.can-rank: InkButton {
+                        control-height: 38px;
+                        glyph: SerieData.rank != "" ? @image-url("icons/star-filled.svg") : @image-url("icons/star.svg");
+                        text: SerieData.rank != "" ? SerieData.rank : @tr("Rate");
+                        clicked => {
+                            SerieData.choose-rank();
+                        }
+                    }
+                    if SerieData.can-categories: InkButton {
+                        control-height: 38px;
+                        glyph: @image-url("icons/folder.svg");
+                        text: @tr("Categories");
+                        clicked => {
+                            SerieData.edit-categories();
+                        }
+                    }
+                    // The actions used less, in a menu.
+                    if SerieData.can-edit || SerieData.can-report: Rectangle {
+                        width: 38px;
+                        height: 38px;
+
+                        actions := ContextMenuArea {
+                            Menu {
+                                if SerieData.can-edit: MenuItem {
+                                    title: @tr("Edit");
+                                    activated => {
+                                        SerieData.edit();
+                                    }
                                 }
-                            }
-                            if SerieData.can-report: MenuItem {
-                                title: @tr("Report an issue");
-                                activated => {
-                                    SerieData.report-serie();
+                                if SerieData.can-report: MenuItem {
+                                    title: @tr("Report an issue");
+                                    activated => {
+                                        SerieData.report-serie();
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    InkButton {
-                        side: 38px;
-                        icon: @image-url("icons/more.svg");
-                        label: @tr("More actions");
-                        clicked => {
-                            actions.show({ x: 0px, y: self.height + 4px });
+                        InkButton {
+                            side: 38px;
+                            icon: @image-url("icons/more.svg");
+                            label: @tr("More actions");
+                            clicked => {
+                                actions.show({ x: 0px, y: self.height + 4px });
+                            }
                         }
                     }
                 }
