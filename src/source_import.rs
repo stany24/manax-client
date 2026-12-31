@@ -108,6 +108,7 @@ pub struct Plan {
 
 /// The user is asked which entry a serie is.
 pub struct Question {
+    pub serie_id: i64,
     pub serie_title: String,
     pub query: String,
     pub candidates: Vec<Candidate>,
@@ -500,6 +501,7 @@ impl Importer {
                 Err(error) => (Vec::new(), Some(error.key())),
             };
             let question = Question {
+                serie_id: serie.id,
                 serie_title: serie.title.clone(),
                 query: query.clone(),
                 same_name: same_name(serie, &candidates),
