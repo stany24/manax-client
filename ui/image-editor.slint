@@ -335,8 +335,41 @@ export component ImageEditorTab inherits FocusScope {
             }
         }
 
-        ScrollView {
+        strip := ScrollView {
+            property <int> current: EditorData.selected;
+            property <bool> sliding;
+
+            // Brings the current image to the middle, as far as the ends of the strip allow. Off outside of it, the
+            // animation leaves the scrolling by hand alone.
+            function follow(slide: bool) {
+                // The images are 72px wide, 8px apart.
+                let middle = Theme.page-padding + self.current * 80px + 36px;
+                self.sliding = slide;
+                self.content-x = clamp(self.visible-width / 2 - middle, min(0px, self.visible-width - self.content-width), 0px);
+                self.sliding = false;
+            }
+
             height: 110px;
+            animate content-x {
+                duration: self.sliding ? 150ms : 0ms;
+                easing: ease-out;
+            }
+            changed current => {
+                self.follow(true);
+            }
+            changed visible-width => {
+                self.follow(false);
+            }
+
+            // Once the strip is laid out: the editor may be shown again on another image than the first.
+            Timer {
+                interval: 1ms;
+                triggered => {
+                    self.running = false;
+                    strip.follow(false);
+                }
+            }
+
             HorizontalLayout {
                 alignment: start;
                 padding-left: Theme.page-padding;
