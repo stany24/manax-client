@@ -2165,6 +2165,9 @@ msgstr "Accede a {}"
 msgid "Replace the plugin {}?"
 msgstr "¿Reemplazar el plugin {}?"
 
+msgid "Only series missing one of these fields"
+msgstr "Solo las series a las que les falta alguno de estos campos"
+
 msgid "Reuse the matches of earlier imports"
 msgstr "Reutilizar las coincidencias de importaciones anteriores"
 

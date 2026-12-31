@@ -16,7 +16,7 @@ use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
-use crate::artwork::Decode;
+use crate::artwork::{self, Decode, Fetched, Picture};
 use crate::import_run::{ImportRun, Update};
 use crate::navigation::Page;
 use crate::runtime::{background, compute};
@@ -36,6 +36,8 @@ const MAX_SHOWN: usize = 300;
 const PICKED: i32 = 3;
 /// Of the covers of a question, in logical pixels: as `PickRow` shows them.
 const COVER_SIZE: (f32, f32) = (40.0, 56.0);
+/// Of the poster of the serie asked about, in logical pixels: as `SourceQuestion` shows it.
+const POSTER_SIZE: (f32, f32) = (80.0, 112.0);
 /// The largest plugin file read.
 const MAX_FILE: usize = 1 << 20;
 
@@ -223,6 +225,7 @@ pub fn reset(app: &Rc<App>) {
     data.set_started(false);
     data.set_asking(false);
     data.set_searching(false);
+    data.set_question_poster(slint::Image::default());
     data.set_run_status(SharedString::default());
     data.set_serie_filter(SharedString::default());
     data.set_picked_count(0);
@@ -602,6 +605,7 @@ fn start(app: &Rc<App>) {
             _ => Matching::AskWhenUnsure,
         },
         reuse_links: data.get_reuse_links(),
+        only_missing: data.get_only_missing(),
         overwrite: match data.get_overwrite() {
             1 => Overwrite::Merge,
             2 => Overwrite::Replace,
@@ -663,12 +667,36 @@ fn close_question(app: &Rc<App>) {
     let data = window.global::<SourcesData>();
     data.set_asking(false);
     data.set_searching(false);
+    data.set_question_poster(slint::Image::default());
 }
 
 /// Loads no more covers of the question shown.
 fn stop_covers(app: &Rc<App>) {
     let covers = std::mem::take(&mut app.sources.state.borrow_mut().covers);
     covers.store(true, Ordering::Relaxed);
+}
+
+/// Loads the poster the serie asked about has on the server. The one shown stays meanwhile: only a search asks about the
+/// same serie again, any other answer clears it.
+fn load_poster(app: &Rc<App>, serie_id: i64) {
+    let stopped = app.sources.state.borrow().covers.clone();
+    let window = app.window().as_weak();
+    let decode = Decode::cover(app, POSTER_SIZE);
+    artwork::fetch(
+        app,
+        Picture::Poster(serie_id),
+        decode,
+        stopped.clone(),
+        move |fetched| {
+            // The question may be another one now.
+            if let Fetched::Loaded(poster) = fetched
+                && !stopped.load(Ordering::Relaxed)
+                && let Some(window) = window.upgrade()
+            {
+                window.global::<SourcesData>().set_question_poster(poster);
+            }
+        },
+    );
 }
 
 /// Loads the covers of the question into its rows, one after the other at the pace of the source.
@@ -743,6 +771,7 @@ fn ask(app: &Rc<App>, question: Question) {
     app.sources.state.borrow().candidate_rows.set_vec(rows);
     data.set_searching(false);
     data.set_asking(true);
+    load_poster(app, question.serie_id);
     let urls = question.candidates.into_iter().enumerate();
     load_covers(
         app,

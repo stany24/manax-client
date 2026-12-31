@@ -109,6 +109,7 @@ fn run(manax: &Stub, overwrite: Overwrite, create_missing: bool) -> Run {
         fields: every_field(),
         matching: Matching::Automatic,
         reuse_links: true,
+        only_missing: false,
         overwrite,
         create_missing,
     };
@@ -219,6 +220,36 @@ fn an_image_already_there_is_kept_and_one_off_the_hosts_is_refused() {
 
     assert_eq!(write(Kind::Poster), Outcome::Unchanged);
     assert_eq!(write(Kind::Banner), Outcome::Failed("SourceHostNotAllowed".to_owned()));
+    assert!(manax.writes().is_empty());
+}
+
+#[test]
+fn a_serie_with_every_field_imported_is_left_when_only_the_missing_are_asked_for() {
+    let manax = manax();
+    let mut run = run(&manax, Overwrite::Replace, true);
+    run.importer.plan.only_missing = true;
+    let held = Fields {
+        description: true,
+        tags: true,
+        poster: true,
+        ..Fields::default()
+    };
+    let serie: SerieDto = serde_json::from_value(serie_json(1)).unwrap();
+    let mut lacks = |fields| {
+        run.importer.plan.fields = fields;
+        run.runtime
+            .block_on(run.importer.lacks_a_field(&run.catalog, &serie))
+            .unwrap()
+    };
+    assert!(lacks(Fields { banner: true, ..held }));
+    assert!(lacks(Fields { status: true, ..held }));
+    assert!(lacks(Fields { persons: true, ..held }));
+    assert!(!lacks(held));
+
+    // Left before it is matched: the serie has no saved match, and the source is not reached.
+    let mut pending = Vec::new();
+    let import = run.importer.import(&mut run.catalog, &serie, &mut pending);
+    assert_eq!(run.runtime.block_on(import).unwrap(), Outcome::Unchanged);
     assert!(manax.writes().is_empty());
 }
 

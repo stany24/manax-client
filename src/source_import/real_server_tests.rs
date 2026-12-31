@@ -46,6 +46,7 @@ async fn importer(api: &Arc<ManaxApi>, plugin_id: i64, overwrite: Overwrite) -> 
         },
         matching: Matching::Automatic,
         reuse_links: true,
+        only_missing: false,
         overwrite,
         create_missing: true,
     };

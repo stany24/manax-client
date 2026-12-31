@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { SourceCandidateRow, SourceFields, SourcePluginRow, SourceResultRow, SourceSerieRow } from "types.slint";
 import { Texts } from "texts.slint";
 import { InkButton, InkCard, InkCheckBox, InkChoice, InkComboBox, InkDialog, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkText } from "ink.slint";
-import { PickRow } from "widgets.slint";
+import { PickRow, Poster } from "widgets.slint";
 import { Theme } from "theme.slint";
 
 /// What the sources tab of the server settings shows, filled by `src/sources.rs`. Lives as long as the window: an
@@ -51,6 +51,8 @@ export global SourcesData {
     in-out property <bool> relations: true;
     in-out property <bool> similar: true;
     in-out property <bool> person-details: true;
+    // Leaves the series that have a value in every field ticked.
+    in-out property <bool> only-missing;
     // 0 ask when unsure, 1 always ask, 2 automatic only.
     in-out property <int> matching;
     in-out property <bool> reuse-links: true;
@@ -75,6 +77,8 @@ export global SourcesData {
     // Another search was asked for: the answers shown are the ones before.
     in property <bool> searching;
     in property <string> question-title;
+    // The poster of the serie on the server.
+    in property <image> question-poster;
     in-out property <string> question-query;
     in property <[SourceCandidateRow]> candidates;
     // The id of the entry picked, empty for none.
@@ -419,6 +423,12 @@ export component SourcesTab inherits VerticalLayout {
             checked <=> SourcesData.similar;
         }
 
+        InkCheckBox {
+            text: @tr("Only series missing one of these fields");
+            checked <=> SourcesData.only-missing;
+            enabled: root.idle;
+        }
+
         InkText {
             text: @tr("Matching");
         }
@@ -501,15 +511,18 @@ export component SourcesTab inherits VerticalLayout {
 
         for row in SourcesData.results: HorizontalLayout {
             spacing: 12px;
+            // No preferred widths: the columns are halves, aligned from row to row whatever the texts.
             InkText {
                 text: row.title;
                 wrap: word-wrap;
+                preferred-width: 0px;
                 horizontal-stretch: 1;
             }
 
             InkMuted {
                 text: outcome-text(row);
                 wrap: word-wrap;
+                preferred-width: 0px;
                 horizontal-stretch: 1;
             }
         }
@@ -523,42 +536,60 @@ export component SourceQuestion inherits InkDialog {
     title: @tr("Which entry is {}?", SourcesData.question-title);
 
     HorizontalLayout {
-        spacing: 8px;
-        InkField {
-            label: @tr("Search");
-            placeholder: @tr("Search a title");
-            text <=> SourcesData.question-query;
-            horizontal-stretch: 1;
-            init => {
-                self.focus();
+        spacing: 12px;
+        // To compare with the covers of the entries.
+        VerticalLayout {
+            alignment: start;
+            Poster {
+                width: 80px;
+                height: 112px;
+                source: SourcesData.question-poster;
             }
-            accepted(text) => {
-                if !SourcesData.searching {
-                    SourcesData.search(text);
+        }
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                InkField {
+                    label: @tr("Search");
+                    placeholder: @tr("Search a title");
+                    text <=> SourcesData.question-query;
+                    horizontal-stretch: 1;
+                    init => {
+                        self.focus();
+                    }
+                    accepted(text) => {
+                        if !SourcesData.searching {
+                            SourcesData.search(text);
+                        }
+                    }
+                }
+
+                InkButton {
+                    text: @tr("Search");
+                    enabled: !SourcesData.searching;
+                    clicked => {
+                        SourcesData.search(SourcesData.question-query);
+                    }
                 }
             }
-        }
 
-        InkButton {
-            text: @tr("Search");
-            enabled: !SourcesData.searching;
-            clicked => {
-                SourcesData.search(SourcesData.question-query);
+            if SourcesData.question-error != "": InkError {
+                text: Texts.text(SourcesData.question-error);
+                wrap: word-wrap;
+            }
+            if SourcesData.question-error == "" && SourcesData.candidates.length == 0: InkMuted {
+                text: @tr("Nothing found: search another title, or skip this serie.");
+                wrap: word-wrap;
             }
         }
     }
 
-    if SourcesData.question-error != "": InkError {
-        text: Texts.text(SourcesData.question-error);
-        wrap: word-wrap;
-    }
-    if SourcesData.question-error == "" && SourcesData.candidates.length == 0: InkMuted {
-        text: @tr("Nothing found: search another title, or skip this serie.");
-        wrap: word-wrap;
-    }
     if SourcesData.candidates.length > 0: ListView {
         // Shorter in a low window, to keep the buttons in sight.
-        height: clamp(root.height - 270px, 128px, 320px);
+        height: clamp(root.height - 330px, 128px, 320px);
         for candidate in SourcesData.candidates: PickRow {
             poster: candidate.poster;
             title: candidate.title;

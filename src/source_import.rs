@@ -101,6 +101,8 @@ pub struct Plan {
     pub matching: Matching,
     /// Takes the match saved by an earlier import rather than searching.
     pub reuse_links: bool,
+    /// Leaves the series that have a value in every field imported, without asking the source.
+    pub only_missing: bool,
     pub overwrite: Overwrite,
     /// Creates the tags, persons and roles the server lacks, else drops them.
     pub create_missing: bool,
@@ -108,6 +110,7 @@ pub struct Plan {
 
 /// The user is asked which entry a serie is.
 pub struct Question {
+    pub serie_id: i64,
     pub serie_title: String,
     pub query: String,
     pub candidates: Vec<Candidate>,
@@ -211,6 +214,17 @@ fn normalize(title: &str) -> String {
         .map(str::to_lowercase)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The alternative titles to search when the title finds nothing: those that are another search.
+fn other_names(serie: &SerieDto) -> Vec<String> {
+    let mut seen = HashSet::from([String::new(), normalize(&serie.title)]);
+    serie
+        .alternative_titles
+        .iter()
+        .filter(|title| seen.insert(normalize(&title.name)))
+        .map(|title| title.name.clone())
+        .collect()
 }
 
 /// The entries whose title or an alternative title is the serie's title or one of its alternative titles.
@@ -412,6 +426,14 @@ impl Importer {
         serie: &SerieDto,
         pending: &mut Vec<(i64, SourceSerie)>,
     ) -> Result<Outcome, Failure> {
+        if self.plan.only_missing {
+            match self.lacks_a_field(catalog, serie).await {
+                Ok(true) => {}
+                Ok(false) => return Ok(Outcome::Unchanged),
+                Err(error) => return Ok(Outcome::Failed(error.key())),
+            }
+            self.check()?;
+        }
         let external_id = match self.external_id(catalog, serie).await? {
             Match::Found(id) => id,
             Match::NotFound => return Ok(Outcome::NotFound),
@@ -443,6 +465,47 @@ impl Importer {
         Ok(report.outcome())
     }
 
+    /// Whether a field imported is empty, as [`Overwrite::FillEmpty`] tells it: a status is where `Ongoing`.
+    async fn lacks_a_field(&self, catalog: &Catalog, serie: &SerieDto) -> Result<bool, ApiError> {
+        let fields = self.plan.fields;
+        if (fields.description && serie.description.trim().is_empty())
+            || (fields.status && serie.status == Status::Ongoing)
+            || (fields.alternative_titles && serie.alternative_titles.is_empty())
+            || (fields.tags && serie.tag_ids.is_empty())
+            || (fields.persons && serie.persons.is_empty())
+            || (fields.relations && serie.relations.is_empty())
+            || (fields.similar && serie.similar_serie_ids.is_empty())
+        {
+            return Ok(true);
+        }
+        let (description, poster) = self.plan.engine.person_details();
+        let credited = |person: &&PersonDto| serie.persons.iter().any(|credit| credit.person_id == person.id);
+        if fields.person_details
+            && description
+            && catalog
+                .persons
+                .iter()
+                .filter(credited)
+                .any(|person| person.description.trim().is_empty())
+        {
+            return Ok(true);
+        }
+        // The images last: each is a request.
+        if (fields.poster && self.api.serie_poster(serie.id).await?.is_none())
+            || (fields.banner && self.api.serie_banner(serie.id).await?.is_none())
+        {
+            return Ok(true);
+        }
+        if fields.person_details && poster {
+            for person in catalog.persons.iter().filter(credited) {
+                if self.api.person_poster(person.id).await?.is_none() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// The entry of the serie, saved for the next imports when found now.
     async fn external_id(&self, catalog: &mut Catalog, serie: &SerieDto) -> Result<Match, Failure> {
         if self.plan.reuse_links
@@ -454,6 +517,19 @@ impl Importer {
         let mut query = serie.title.clone();
         let mut found = engine.search(&query).await;
         self.check()?;
+        for name in other_names(serie) {
+            // An error is not "nothing found": it is told rather than searched around.
+            if !found.as_ref().is_ok_and(Vec::is_empty) {
+                break;
+            }
+            found = engine.search(&name).await;
+            self.check()?;
+            query = name;
+        }
+        // Nothing under any name: the question starts from the title.
+        if found.as_ref().is_ok_and(Vec::is_empty) {
+            query.clone_from(&serie.title);
+        }
         if self.plan.matching != Matching::AlwaysAsk
             && let Ok(candidates) = &found
             && let Some(id) = sure_match(serie, candidates)
@@ -476,6 +552,7 @@ impl Importer {
                 Err(error) => (Vec::new(), Some(error.key())),
             };
             let question = Question {
+                serie_id: serie.id,
                 serie_title: serie.title.clone(),
                 query: query.clone(),
                 same_name: same_name(serie, &candidates),
@@ -888,6 +965,13 @@ mod tests {
         assert_eq!(sure_match(&one_piece, &two), None);
         assert_eq!(same_name(&one_piece, &two), HashSet::from(["1".into(), "2".into()]));
         assert_eq!(sure_match(&one_piece, &[candidate("1", "Naruto", &[])]), None);
+    }
+
+    #[test]
+    fn other_names_are_searched_once_each() {
+        let one_piece = serie("One Piece", &["ONE PIECE!", "ワンピース", "", "Wan Pisu", "wan-pisu"]);
+        assert_eq!(other_names(&one_piece), ["ワンピース", "Wan Pisu"]);
+        assert!(other_names(&serie("One Piece", &[])).is_empty());
     }
 
     #[test]

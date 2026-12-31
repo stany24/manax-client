@@ -3460,6 +3460,7 @@ dependencies = [
  "criterion",
  "fast_image_resize",
  "heifer",
+ "html5ever",
  "i-slint-backend-testing",
  "icu_collator",
  "image",

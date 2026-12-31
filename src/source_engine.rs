@@ -8,6 +8,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use html5ever::driver::{self, ParseOpts};
+use html5ever::tendril::TendrilSink;
+use html5ever::tree_builder::TreeBuilderOpts;
 use manax_library::dto::serie::{SerieRelationType, Status};
 use manax_library::dto::source::{
     Nodes, RequestMethod, RequestSpec, ResponseFormat, Selector, SourceDefinition, https_host, relation_named,
@@ -17,7 +20,7 @@ use manax_library::json_path::{JsonPath, Node};
 use regex::Regex;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, StatusCode, redirect};
-use scraper::{ElementRef, Html};
+use scraper::{ElementRef, Html, HtmlTreeSink};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -324,6 +327,15 @@ impl Engine {
         serie
     }
 
+    /// Whether the plugin reads the description and the poster of a person.
+    pub fn person_details(&self) -> (bool, bool) {
+        let person = self.definition.person.as_ref();
+        (
+            person.is_some_and(|person| person.description.is_some()),
+            person.is_some_and(|person| person.poster.is_some()),
+        )
+    }
+
     /// The person `id` of the source, None when the plugin reads no persons.
     pub async fn person(&self, id: &str) -> Result<Option<SourcePerson>, Error> {
         let Some(spec) = &self.definition.person else {
@@ -376,7 +388,7 @@ impl Engine {
             ResponseFormat::Json => serde_json::from_slice(&bytes)
                 .map(Document::Json)
                 .map_err(|_| Error::Unreadable),
-            ResponseFormat::Html => Ok(Document::Html(Html::parse_document(&String::from_utf8_lossy(&bytes)))),
+            ResponseFormat::Html => Ok(Document::Html(parse_page(&String::from_utf8_lossy(&bytes)))),
         }
     }
 
@@ -650,6 +662,19 @@ pub fn html_text(fragment: &str) -> String {
     lines.join("\n")
 }
 
+/// A page as a browser without scripts reads it: what `<noscript>` holds is part of it. Pages that load their images
+/// with a script often keep the real one there.
+fn parse_page(page: &str) -> Html {
+    let options = ParseOpts {
+        tree_builder: TreeBuilderOpts {
+            scripting_enabled: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    driver::parse_document(HtmlTreeSink::new(Html::new_document()), options).one(page)
+}
+
 async fn read_limited(mut response: reqwest::Response) -> Result<Vec<u8>, Error> {
     if response
         .content_length()
@@ -765,7 +790,8 @@ mod tests {
                 "results": {"css": "li.result"},
                 "id": {"css": "a", "attribute": "href", "pattern": "/series/(\\d+)"},
                 "title": {"css": "a"},
-                "year": {"css": ".year"}
+                "year": {"css": ".year"},
+                "poster": {"css": "img", "attribute": "src", "pattern": "^https://.+"}
             },
             "serie": {
                 "request": {"url": "https://example.org/series/${id}", "format": "html"},
@@ -774,8 +800,9 @@ mod tests {
             }
         });
         let engine = engine(&plugin.to_string());
-        let page = Html::parse_document(
-            r#"<ul><li class="result"><a href="/series/12">One   <b>Piece</b></a><span class="year">1997</span></li>
+        let page = parse_page(
+            r#"<ul><li class="result"><a href="/series/12">One   <b>Piece</b></a><span class="year">1997</span>
+                   <noscript><img src="https://example.org/12.webp"/></noscript><img src="data:image/svg+xml,x"/></li>
                <li class="result"><a href="/other">Nothing</a></li></ul>"#,
         );
         assert_eq!(
@@ -785,10 +812,10 @@ mod tests {
                 title: "One Piece".into(),
                 alternative_titles: Vec::new(),
                 year: "1997".into(),
-                poster: None,
+                poster: Some("https://example.org/12.webp".into()),
             }]
         );
-        let page = Html::parse_document(r#"<p id="summary">Pirates.</p><p class="genres">Action, Drama</p>"#);
+        let page = parse_page(r#"<p id="summary">Pirates.</p><p class="genres">Action, Drama</p>"#);
         let serie = engine.read_serie(&Document::Html(page), "12");
         assert_eq!(serie.description.as_deref(), Some("Pirates."));
         assert_eq!(serie.tags, ["Action", "Drama"]);
