@@ -605,6 +605,7 @@ fn start(app: &Rc<App>) {
             _ => Matching::AskWhenUnsure,
         },
         reuse_links: data.get_reuse_links(),
+        only_missing: data.get_only_missing(),
         overwrite: match data.get_overwrite() {
             1 => Overwrite::Merge,
             2 => Overwrite::Replace,

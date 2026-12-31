@@ -2162,6 +2162,9 @@ msgstr "Menjangkau {}"
 msgid "Replace the plugin {}?"
 msgstr "Ganti plugin {}?"
 
+msgid "Only series missing one of these fields"
+msgstr "Hanya seri yang salah satu bidang ini kosong"
+
 msgid "Reuse the matches of earlier imports"
 msgstr "Pakai ulang kecocokan dari impor sebelumnya"
 

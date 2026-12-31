@@ -327,6 +327,15 @@ impl Engine {
         serie
     }
 
+    /// Whether the plugin reads the description and the poster of a person.
+    pub fn person_details(&self) -> (bool, bool) {
+        let person = self.definition.person.as_ref();
+        (
+            person.is_some_and(|person| person.description.is_some()),
+            person.is_some_and(|person| person.poster.is_some()),
+        )
+    }
+
     /// The person `id` of the source, None when the plugin reads no persons.
     pub async fn person(&self, id: &str) -> Result<Option<SourcePerson>, Error> {
         let Some(spec) = &self.definition.person else {

@@ -51,6 +51,8 @@ export global SourcesData {
     in-out property <bool> relations: true;
     in-out property <bool> similar: true;
     in-out property <bool> person-details: true;
+    // Leaves the series that have a value in every field ticked.
+    in-out property <bool> only-missing;
     // 0 ask when unsure, 1 always ask, 2 automatic only.
     in-out property <int> matching;
     in-out property <bool> reuse-links: true;
@@ -419,6 +421,12 @@ export component SourcesTab inherits VerticalLayout {
             running: SourcesData.running;
             supported: SourcesData.supported.similar;
             checked <=> SourcesData.similar;
+        }
+
+        InkCheckBox {
+            text: @tr("Only series missing one of these fields");
+            checked <=> SourcesData.only-missing;
+            enabled: root.idle;
         }
 
         InkText {
