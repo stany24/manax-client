@@ -629,6 +629,10 @@ fn save(app: &Rc<App>, page: &Rc<UploadPage>, all: bool, leaving: bool) {
                 .collect::<Vec<_>>()
         })
         .await;
+        // Counted even when the editor was left meanwhile.
+        for (path, _) in written.iter().filter(|(_, outcome)| outcome.is_ok()) {
+            page.stats.edited(path);
+        }
         let mut stay = false;
         with(&app, &page, |editor| {
             editor.saving = false;

@@ -130,6 +130,11 @@ impl ManualState {
             loaded: Cell::new(false),
         }
     }
+
+    /// Locked during a merge: not to be locked on the UI thread then.
+    pub fn edits(&self) -> Arc<Mutex<chapters::Edits>> {
+        self.edits.clone()
+    }
 }
 
 fn current(app: &Rc<App>) -> Option<Rc<UploadPage>> {

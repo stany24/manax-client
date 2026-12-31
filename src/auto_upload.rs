@@ -26,7 +26,7 @@ use crate::session::Session;
 use crate::ui_int::to_ui;
 use crate::upload::{self, UploadPage};
 use crate::upload_trash::UploadTrash;
-use crate::{AutoSerie, ConflictChoice, UploadError, archives, cleanup, fetch, prepare, special, split};
+use crate::{AutoSerie, ConflictChoice, UploadError, archives, cleanup, cleanup_stats, fetch, prepare, special, split};
 
 /// One run at a time, whatever the page: two would upload the same chapters.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -179,6 +179,8 @@ pub fn start(app: &Rc<App>, page: &Rc<UploadPage>) {
         return;
     }
     page.busy.set(true);
+    page.stats.close();
+    cleanup_stats::show(app, page);
     upload::show(app, page);
     let (app, page) = (app.clone(), page.clone());
     App::spawn(async move {

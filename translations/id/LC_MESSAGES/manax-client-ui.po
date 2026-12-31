@@ -2677,3 +2677,45 @@ msgstr "Tanpa batas"
 
 msgid "Series rated above it are left out of the home page on this device."
 msgstr "Seri dengan batas usia di atasnya tidak ditampilkan di beranda pada perangkat ini."
+
+msgid "Cleanup summary"
+msgstr "Ringkasan pembersihan"
+
+msgid "Before cleanup"
+msgstr "Sebelum pembersihan"
+
+msgid "After splitting"
+msgstr "Setelah pemisahan"
+
+msgid "After auto cleanup"
+msgstr "Setelah pembersihan otomatis"
+
+msgid "After manual cleanup"
+msgstr "Setelah pembersihan manual"
+
+msgid "Weight"
+msgstr "Ukuran"
+
+msgid "Weight added"
+msgstr "Ukuran bertambah"
+
+msgid "Weight saved"
+msgstr "Ukuran dihemat"
+
+msgid "Images deleted by hand"
+msgstr "Gambar dihapus manual"
+
+msgid "Merges by hand"
+msgstr "Penggabungan manual"
+
+msgid "Images edited"
+msgstr "Gambar disunting"
+
+msgid "Auto cleanup duration"
+msgstr "Durasi pembersihan otomatis"
+
+msgid "{} s"
+msgstr "{} dtk"
+
+msgid "{} min {} s"
+msgstr "{} mnt {} dtk"

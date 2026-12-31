@@ -1,6 +1,15 @@
 // The texts the client shows for a key set from Rust: an error (`ApiError::key`, an `ErrorCode` name) or a state.
 // Bound in the views, so they follow the language. One key per line: the tests read this file.
 export global Texts {
+    /// Of a size in bytes (0) to terabytes (4).
+    public pure function size-unit(unit: int) -> string {
+        if unit == 0 { return @tr("size unit" => "B"); }
+        if unit == 1 { return @tr("size unit" => "KB"); }
+        if unit == 2 { return @tr("size unit" => "MB"); }
+        if unit == 3 { return @tr("size unit" => "GB"); }
+        return @tr("size unit" => "TB");
+    }
+
     public pure function text(key: string) -> string {
         if key == "Loading" { return @tr("Loading…"); }
         if key == "NoSeries" { return @tr("No series yet."); }

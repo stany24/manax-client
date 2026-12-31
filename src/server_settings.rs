@@ -407,7 +407,7 @@ fn create_save_point(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
 }
 
 /// The size in the largest unit it fills, to one decimal, and that unit (0 bytes to 4 terabytes).
-fn human_size(bytes: i64) -> (f32, i32) {
+pub(crate) fn human_size(bytes: i64) -> (f32, i32) {
     let mut size = bytes as f64;
     let mut unit = 0;
     while size >= 1024.0 && unit < 4 {

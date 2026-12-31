@@ -13,6 +13,7 @@ mod bulk;
 mod categories;
 mod chapters;
 mod cleanup;
+mod cleanup_stats;
 mod collate;
 mod conflict;
 mod creation;

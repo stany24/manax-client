@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use fast_image_resize as fir;
 use image::{DynamicImage, GenericImage, GrayImage, RgbImage, RgbaImage};
@@ -41,10 +41,36 @@ pub struct CleanupError {
     pub detail: String,
 }
 
+/// How many images there are, and their size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Weight {
+    pub images: usize,
+    pub bytes: u64,
+}
+
+impl Weight {
+    fn add(&mut self, bytes: u64) {
+        self.images += 1;
+        self.bytes += bytes;
+    }
+}
+
+/// When the images are weighed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The archives are extracted, nothing is converted.
+    Extracted,
+    /// The images are converted, the tall ones split.
+    Split,
+    /// The short images are merged and what is not wanted removed.
+    Merged,
+}
+
 #[derive(Debug)]
 pub enum Event {
     Archives { done: usize, total: usize },
     Images { done: usize, total: usize },
+    Weighed(Step, Weight),
     Error(CleanupError),
 }
 
@@ -57,7 +83,9 @@ pub fn clean(options: &Options, report: impl Fn(Event) + Sync) {
         settle_partials(&options.processing)?;
         convert_images(options, &report)?;
         merge_small_images(options, &report)?;
-        remove_unwanted(options)
+        let merged = remove_unwanted(options)?;
+        report(Event::Weighed(Step::Merged, merged));
+        Ok(())
     };
     if let Err(error) = run() {
         tracing::error!(%error, "the automatic cleanup failed");
@@ -144,12 +172,21 @@ fn convert_images(options: &Options, report: &(impl Fn(Event) + Sync)) -> io::Re
     let total = images.len();
     report(Event::Images { done: 0, total });
     let done = AtomicUsize::new(0);
+    // Weighed along the way, to read no folder again.
+    let extracted_bytes = AtomicU64::new(0);
+    let (split_images, split_bytes) = (AtomicUsize::new(0), AtomicU64::new(0));
     in_parallel(&images, |file| {
+        let bytes = fs::metadata(file).map_or(0, |file| file.len());
+        extracted_bytes.fetch_add(bytes, Relaxed);
+        let mut weight = Weight { images: 1, bytes };
         let failure = if names[&file.with_extension("")] > 1 {
             Some(("SameName", String::new()))
         } else {
             match catch_unwind(AssertUnwindSafe(|| convert(file, &options.settings))) {
-                Ok(Ok(())) => None,
+                Ok(Ok(written)) => {
+                    weight = written.unwrap_or(weight);
+                    None
+                }
                 Ok(Err(error)) => Some(("ConvertImage", error.to_string())),
                 Err(_) => Some(("ConvertImage", "the image could not be read".into())),
             }
@@ -157,11 +194,23 @@ fn convert_images(options: &Options, report: &(impl Fn(Event) + Sync)) -> io::Re
         if let Some((key, detail)) = failure {
             report(error(options, key, file, detail));
         }
+        split_images.fetch_add(weight.images, Relaxed);
+        split_bytes.fetch_add(weight.bytes, Relaxed);
         report(Event::Images {
             done: done.fetch_add(1, Relaxed) + 1,
             total,
         });
     });
+    let extracted = Weight {
+        images: total,
+        bytes: extracted_bytes.into_inner(),
+    };
+    report(Event::Weighed(Step::Extracted, extracted));
+    let split = Weight {
+        images: split_images.into_inner(),
+        bytes: split_bytes.into_inner(),
+    };
+    report(Event::Weighed(Step::Split, split));
     Ok(())
 }
 
@@ -173,8 +222,8 @@ fn part_count(width: u32, height: u32) -> u32 {
 }
 
 /// Writes an image in the server's format and width, split when too tall. Left as it is when it already fits. At the
-/// server's quality, or the image's own if known and lower.
-fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> {
+/// server's quality, or the image's own if known and lower. Tells what was written, `None` when left as it is.
+fn convert(file: &Path, settings: &SettingsDataDto) -> Result<Option<Weight>, PictureError> {
     let source = pictures::source_quality(file)?;
     let quality = source.map_or(settings.image_quality, |source| source.min(settings.image_quality));
     let extension = settings.image_format.extension();
@@ -184,7 +233,7 @@ fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> 
     {
         let (width, height) = pictures::dimensions(file)?;
         if part_count(width, height) == 1 && width <= settings.max_chapter_width {
-            return Ok(());
+            return Ok(None);
         }
     }
 
@@ -198,6 +247,7 @@ fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> 
     }
     let part_height = image.height() / parts;
     let mut encoded = Vec::new();
+    let mut weight = Weight::default();
     for part in 0..parts {
         let offset = part * part_height;
         let bytes = if parts == 1 {
@@ -218,9 +268,11 @@ fn convert(file: &Path, settings: &SettingsDataDto) -> Result<(), PictureError> 
             name.push(format!("_{:03}.{extension}", part + 1));
             file.with_file_name(name)
         };
+        weight.add(bytes.len() as u64);
         encoded.push((name, bytes));
     }
-    replace(file, &encoded)
+    replace(file, &encoded)?;
+    Ok(Some(weight))
 }
 
 /// To a smaller width, keeping the ratio. Transparent images are filtered with Mitchell, as ImageMagick does.
@@ -396,8 +448,10 @@ fn merge(images: &[PathBuf], server_quality: u32) -> Result<(), PictureError> {
     Ok(())
 }
 
-fn remove_unwanted(options: &Options) -> io::Result<()> {
+/// Tells the weight of the images left.
+fn remove_unwanted(options: &Options) -> io::Result<Weight> {
     settle_partials(&options.processing)?;
+    let mut left = Weight::default();
     for file in files_under(&options.processing)? {
         let unwanted = options
             .formats_to_delete
@@ -405,9 +459,42 @@ fn remove_unwanted(options: &Options) -> io::Result<()> {
             .any(|format| has_extension(&file, &[format]));
         if unwanted {
             fs::remove_file(file)?;
+        } else if has_extension(&file, &IMAGE_EXTENSIONS) {
+            left.add(fs::metadata(&file)?.len());
         }
     }
-    remove_empty_folders(&options.processing)
+    remove_empty_folders(&options.processing)?;
+    Ok(left)
+}
+
+/// The weight of the images under a folder. The kind and size of a file come with its folder's listing where the
+/// system gives them, so thousands of pages stay quick.
+pub fn weigh(folder: &Path) -> io::Result<Weight> {
+    let mut weight = Weight::default();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let path = entry.path();
+            if kind.is_dir() {
+                folders.push(path);
+            } else if has_extension(&path, &IMAGE_EXTENSIONS) {
+                let file = if kind.is_symlink() {
+                    fs::metadata(&path)
+                } else {
+                    entry.metadata()
+                };
+                // A link to nothing is no image.
+                if let Ok(file) = file
+                    && file.is_file()
+                {
+                    weight.add(file.len());
+                }
+            }
+        }
+    }
+    Ok(weight)
 }
 
 fn remove_empty_folders(folder: &Path) -> io::Result<()> {
@@ -517,7 +604,7 @@ mod tests {
     use image::{DynamicImage, RgbImage};
     use manax_library::dto::setting::{ImageFormat, SettingsDataDto};
 
-    use super::{CleanupError, Event, Options, clean, natural_compare, part_count, temporary};
+    use super::{CleanupError, Event, Options, Step, Weight, clean, natural_compare, part_count, temporary, weigh};
     use crate::pictures::{dimensions, encode};
     use crate::storage::TestFolder;
 
@@ -574,6 +661,50 @@ mod tests {
         assert_eq!(dimensions(&chapter.join("1.webp")).unwrap(), (800, 489));
         assert_eq!(dimensions(&chapter.join("3_002.webp")).unwrap(), (100, 2600));
         assert!(!folder.path().join("Source (EN)").exists());
+    }
+
+    #[test]
+    fn the_images_are_weighed_at_each_step() {
+        let folder = TestFolder::new();
+        let chapter = folder.path().join("Serie/Chapter");
+        fs::create_dir_all(&chapter).unwrap();
+        let pages = [
+            ("1.png", page(900, 450, ImageFormat::Png)),
+            ("2.png", page(900, 100, ImageFormat::Png)),
+            ("3.jpg", page(100, 5200, ImageFormat::Jpeg)),
+            ("broken.png", b"not an image".to_vec()),
+        ];
+        for (name, bytes) in &pages {
+            fs::write(chapter.join(name), bytes).unwrap();
+        }
+        fs::write(chapter.join("info.xml"), "<info/>").unwrap();
+        let options = Options {
+            processing: folder.path().to_path_buf(),
+            settings: SettingsDataDto::default(),
+            // No page is short enough to be merged.
+            small_image_height: 0,
+            formats_to_delete: vec!["xml".into(), "png".into()],
+        };
+        let weights = Mutex::new(Vec::new());
+        clean(&options, |event| {
+            if let Event::Weighed(step, weight) = event {
+                weights.lock().unwrap().push((step, weight));
+            }
+        });
+
+        let weights = weights.into_inner().unwrap();
+        let extracted = Weight {
+            images: 4,
+            bytes: pages.iter().map(|(_, bytes)| bytes.len() as u64).sum(),
+        };
+        assert_eq!(weights[0], (Step::Extracted, extracted));
+        // The tall page became two, the broken one is still there.
+        assert_eq!((weights[1].0, weights[1].1.images), (Step::Split, 5));
+        let left = weigh(folder.path()).unwrap();
+        assert_eq!(weights[2], (Step::Merged, left));
+        assert_eq!(left.images, 4);
+        // Only the broken page went between the two.
+        assert_eq!(weights[1].1.bytes - left.bytes, 12);
     }
 
     #[test]
