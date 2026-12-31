@@ -213,6 +213,17 @@ fn normalize(title: &str) -> String {
         .join(" ")
 }
 
+/// The alternative titles to search when the title finds nothing: those that are another search.
+fn other_names(serie: &SerieDto) -> Vec<String> {
+    let mut seen = HashSet::from([String::new(), normalize(&serie.title)]);
+    serie
+        .alternative_titles
+        .iter()
+        .filter(|title| seen.insert(normalize(&title.name)))
+        .map(|title| title.name.clone())
+        .collect()
+}
+
 /// The entries whose title or an alternative title is the serie's title or one of its alternative titles.
 fn same_name(serie: &SerieDto, candidates: &[Candidate]) -> HashSet<String> {
     let names: HashSet<String> = std::iter::once(&serie.title)
@@ -454,6 +465,19 @@ impl Importer {
         let mut query = serie.title.clone();
         let mut found = engine.search(&query).await;
         self.check()?;
+        for name in other_names(serie) {
+            // An error is not "nothing found": it is told rather than searched around.
+            if !found.as_ref().is_ok_and(Vec::is_empty) {
+                break;
+            }
+            found = engine.search(&name).await;
+            self.check()?;
+            query = name;
+        }
+        // Nothing under any name: the question starts from the title.
+        if found.as_ref().is_ok_and(Vec::is_empty) {
+            query.clone_from(&serie.title);
+        }
         if self.plan.matching != Matching::AlwaysAsk
             && let Ok(candidates) = &found
             && let Some(id) = sure_match(serie, candidates)
@@ -888,6 +912,13 @@ mod tests {
         assert_eq!(sure_match(&one_piece, &two), None);
         assert_eq!(same_name(&one_piece, &two), HashSet::from(["1".into(), "2".into()]));
         assert_eq!(sure_match(&one_piece, &[candidate("1", "Naruto", &[])]), None);
+    }
+
+    #[test]
+    fn other_names_are_searched_once_each() {
+        let one_piece = serie("One Piece", &["ONE PIECE!", "ワンピース", "", "Wan Pisu", "wan-pisu"]);
+        assert_eq!(other_names(&one_piece), ["ワンピース", "Wan Pisu"]);
+        assert!(other_names(&serie("One Piece", &[])).is_empty());
     }
 
     #[test]
