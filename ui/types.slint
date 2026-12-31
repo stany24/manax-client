@@ -63,17 +63,32 @@ export struct PersonChip {
     role: string,
 }
 
-/// An issue of the issues page. The subject is a chapter's number or a serie's title, empty `subject-kind` while it is
-/// not known: 0 unknown, 1 chapter, 2 serie.
+/// A line of the issues page: the header of a serie (`group`), or one of its issues under it.
 export struct IssueRow {
     key: string,
+    group: bool,
+    // Of a header: the serie, -1 when it is not known.
+    serie: int,
+    title: string,
+    poster: image,
+    // The issues of the serie shown, folded or not.
+    count: int,
+    folded: bool,
+    // Of an issue, from here.
     automatic: bool,
     closable: bool,
     // A key of `Texts` for the problem of an automatic issue, else `problem` is the name the server gave.
     problem-key: string,
     problem: string,
-    subject-kind: int,
-    subject: string,
+    // The ranges of the chapters missing, for a missing chapter.
+    missing: string,
+    // About a chapter that is known: its number (-1 for a special one) and its title.
+    chapter: bool,
+    number: int,
+    chapter-title: string,
+    // The file of the chapter can be replaced.
+    replaceable: bool,
+    // Empty while not known, or for an automatic issue.
     reporter: string,
     reporter-deleted: bool,
     date: string,

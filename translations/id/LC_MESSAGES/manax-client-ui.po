@@ -1534,17 +1534,23 @@ msgstr "Laporkan"
 msgid "Close issue"
 msgstr "Tutup masalah"
 
-msgid "Chapter: {} • {}"
-msgstr "Bab: {} • {}"
+msgid "User: {}"
+msgstr "Pengguna: {}"
 
-msgid "Chapter: {} • User: {} • {}"
-msgstr "Bab: {} • Pengguna: {} • {}"
+msgid "Missing: {}"
+msgstr "Hilang: {}"
 
-msgid "Series: {} • {}"
-msgstr "Seri: {} • {}"
+msgid "Chapter {} • {}"
+msgstr "Bab {} • {}"
 
-msgid "Series: {} • User: {} • {}"
-msgstr "Seri: {} • Pengguna: {} • {}"
+msgid "Date"
+msgstr "Tanggal"
+
+msgid "Issue count"
+msgstr "Jumlah masalah"
+
+msgid "Unknown series"
+msgstr "Seri tidak dikenal"
 
 msgid "Report an issue with this chapter"
 msgstr "Laporkan masalah pada bab ini"

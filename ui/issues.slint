@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { IssueRow, NamedRow, Section, Sections, TypeChip } from "types.slint";
 import { Texts } from "texts.slint";
-import { InkCheckBox, InkChoice, InkMuted, InkRow, InkRowButton, InkText, PageHeader, Pill } from "ink.slint";
+import { InkButton, InkCheckBox, InkChoice, InkField, InkMuted, InkRow, InkRowButton, InkText, PageHeader, Pill } from "ink.slint";
 import { Theme } from "theme.slint";
 
 /// What the issues page shows, and the filters it was given.
@@ -16,7 +16,13 @@ export global IssuesData {
     in-out property <bool> show-reported;
     in-out property <bool> show-chapters;
     in-out property <bool> show-series;
-    in-out property <bool> newest-first: true;
+    in-out property <string> search;
+    // How the series are sorted: by date, title or number of issues.
+    in property <int> sort;
+    in property <bool> descending: true;
+    // The heights of the lines: the posters loaded are those around the screen.
+    out property <length> group-height: 76px;
+    out property <length> issue-height: 66px;
     in-out property <bool> match-all: true;
     in property <[NamedRow]> libraries;
     // The id of the library kept, -1 for every one.
@@ -25,8 +31,17 @@ export global IssuesData {
     // The filters changed.
     callback filtered();
     callback cycle-type(string);
+    // Picks the order, or turns it round when it is the one in use.
+    callback sort-by(int);
+    // With the serie of a header.
+    callback toggle(int);
+    callback open-serie(int);
+    // With the key of an issue.
     callback open(string);
+    callback replace(string);
     callback close(string);
+    // The list shows another part of it, from there.
+    callback viewport-changed(length);
 }
 
 component Group inherits VerticalLayout {
@@ -40,16 +55,61 @@ component Group inherits VerticalLayout {
     }
 }
 
+/// The serie the issues under it are about.
+component GroupHeader inherits InkRow {
+    in property <IssueRow> item;
+
+    property <string> title: root.item.serie < 0 ? @tr("Unknown series") : root.item.title;
+
+    height: IssuesData.group-height;
+    clickable: root.item.serie >= 0;
+    label: root.title;
+    clicked => {
+        IssuesData.open-serie(root.item.serie);
+    }
+
+    InkButton {
+        icon: root.item.folded ? @image-url("icons/chevron-right.svg") : @image-url("icons/chevron-down.svg");
+        label: root.item.folded ? @tr("Expand {}", root.title) : @tr("Collapse {}", root.title);
+        clicked => {
+            IssuesData.toggle(root.item.serie);
+        }
+    }
+
+    Image {
+        width: 40px;
+        height: 60px;
+        source: root.item.poster;
+        image-fit: cover;
+    }
+
+    InkText {
+        text: root.title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    InkMuted {
+        text: root.item.count;
+        vertical-alignment: center;
+    }
+}
+
 component IssueCard inherits InkRow {
     in property <IssueRow> item;
 
     // Automatic issues are a warning, reported ones a danger.
     property <color> badge: root.item.automatic ? Theme.colors.warning : Theme.colors.danger;
-    property <string> problem: root.item.problem-key != "" ? Texts.text(root.item.problem-key) : root.item.problem;
+    property <string> problem: root.item.missing != "" ? @tr("Missing: {}", root.item.missing) : root.item.problem-key != "" ? Texts.text(root.item.problem-key) : root.item.problem;
 
-    height: 66px;
+    property <string> chapter: !root.item.chapter ? "" : root.item.number < 0 ? root.item.chapter-title : root.item.chapter-title == "" ? @tr("Chapter {}", root.item.number) : @tr("Chapter {} • {}", root.item.number, root.item.chapter-title);
+    property <string> reporter: root.item.reporter-deleted ? @tr("Deleted user") : root.item.reporter;
+
+    height: IssuesData.issue-height;
     clickable: true;
-    label: (root.item.automatic ? @tr("Automatic") : @tr("Reported")) + ", " + root.problem + ", " + root.item.subject;
+    label: (root.item.automatic ? @tr("Automatic") : @tr("Reported")) + ", " + root.problem + (root.chapter != "" ? ", " + root.chapter : "");
     clicked => {
         IssuesData.open(root.item.key);
     }
@@ -90,12 +150,24 @@ component IssueCard inherits InkRow {
                 overflow: elide;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+
+                // The line may be cut.
+                if root.item.missing != "": Tooltip {
+                    text: @markdown("\{root.problem}");
+                }
             }
         }
 
         InkMuted {
-            text: root.item.subject-kind == 0 ? "" : root.item.subject-kind == 1 ? (root.item.automatic ? @tr("Chapter: {} • {}", root.item.subject, root.item.date) : @tr("Chapter: {} • User: {} • {}", root.item.subject, root.item.reporter-deleted ? @tr("Deleted user") : root.item.reporter, root.item.date)) : (root.item.automatic ? @tr("Series: {} • {}", root.item.subject, root.item.date) : @tr("Series: {} • User: {} • {}", root.item.subject, root.item.reporter-deleted ? @tr("Deleted user") : root.item.reporter, root.item.date));
+            text: (root.chapter != "" ? root.chapter + " • " : "") + (root.reporter != "" ? @tr("User: {}", root.reporter) + " • " : "") + root.item.date;
             overflow: elide;
+        }
+    }
+
+    if root.item.replaceable: InkRowButton {
+        text: @tr("Replace file…");
+        clicked => {
+            IssuesData.replace(root.item.key);
         }
     }
 
@@ -116,6 +188,17 @@ export component IssuesView inherits Rectangle {
         height: root.height;
         PageHeader {
             title: Sections.label(Section.issues);
+            InkField {
+                min-width: 120px;
+                preferred-width: 240px;
+                max-width: 240px;
+                icon: @image-url("icons/search.svg");
+                placeholder: @tr("Search a title");
+                text <=> IssuesData.search;
+                edited => {
+                    IssuesData.filtered();
+                }
+            }
         }
 
         // In a low window it scrolls, to leave the issues some room.
@@ -138,21 +221,11 @@ export component IssuesView inherits Rectangle {
                         label: @tr("Sort by");
                         HorizontalLayout {
                             spacing: 6px;
-                            InkChoice {
-                                text: @tr("Newest first");
-                                selected: IssuesData.newest-first;
+                            for name[index] in [@tr("Date"), @tr("Title"), @tr("Issue count")]: InkChoice {
+                                text: name + (IssuesData.sort != index ? "" : IssuesData.descending ? "  ↓" : "  ↑");
+                                selected: IssuesData.sort == index;
                                 clicked => {
-                                    IssuesData.newest-first = true;
-                                    IssuesData.filtered();
-                                }
-                            }
-
-                            InkChoice {
-                                text: @tr("Oldest first");
-                                selected: !IssuesData.newest-first;
-                                clicked => {
-                                    IssuesData.newest-first = false;
-                                    IssuesData.filtered();
+                                    IssuesData.sort-by(index);
                                 }
                             }
                         }
@@ -277,11 +350,20 @@ export component IssuesView inherits Rectangle {
 
         ListView {
             content-y <=> IssuesData.content-y;
-            for issue in IssuesData.rows: HorizontalLayout {
-                padding-left: Theme.page-padding;
+            changed content-y => {
+                IssuesData.viewport-changed(-self.content-y);
+            }
+            changed visible-height => {
+                IssuesData.viewport-changed(-self.content-y);
+            }
+            for row in IssuesData.rows: HorizontalLayout {
+                padding-left: Theme.page-padding + (row.group ? 0px : 40px);
                 padding-right: Theme.page-padding;
-                IssueCard {
-                    item: issue;
+                if row.group: GroupHeader {
+                    item: row;
+                }
+                if !row.group: IssueCard {
+                    item: row;
                 }
             }
         }
