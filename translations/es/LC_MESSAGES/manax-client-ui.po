@@ -1536,17 +1536,23 @@ msgstr "Notificar"
 msgid "Close issue"
 msgstr "Cerrar incidencia"
 
-msgid "Chapter: {} • {}"
-msgstr "Capítulo: {} • {}"
+msgid "User: {}"
+msgstr "Usuario: {}"
 
-msgid "Chapter: {} • User: {} • {}"
-msgstr "Capítulo: {} • Usuario: {} • {}"
+msgid "Missing: {}"
+msgstr "Faltan: {}"
 
-msgid "Series: {} • {}"
-msgstr "Serie: {} • {}"
+msgid "Chapter {} • {}"
+msgstr "Capítulo {} • {}"
 
-msgid "Series: {} • User: {} • {}"
-msgstr "Serie: {} • Usuario: {} • {}"
+msgid "Date"
+msgstr "Fecha"
+
+msgid "Issue count"
+msgstr "Número de incidencias"
+
+msgid "Unknown series"
+msgstr "Serie desconocida"
 
 msgid "Report an issue with this chapter"
 msgstr "Notificar un problema con este capítulo"

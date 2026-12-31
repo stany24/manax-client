@@ -106,6 +106,59 @@ fn a_session_is_remembered_until_the_user_signs_out_and_leaves_nothing_to_the_ne
 }
 
 #[test]
+fn issues_are_listed_under_the_serie_they_are_about() {
+    journey(|| async {
+        let created = "2026-01-02T03:04:05Z";
+        let server = FakeServer::start(World {
+            features: FeatureType::ALL.to_vec(),
+            answers: [
+                (
+                    "GET /api/issues/chapters/automatic",
+                    ok(json!([{"createdAt": created, "chapterId": 12, "problem": 0}])),
+                ),
+                (
+                    "GET /api/issues/series/automatic",
+                    ok(json!([
+                        {"createdAt": created, "serieId": 1, "problem": 3,
+                            "missingChapters": [{"first": 4, "last": 4}, {"first": 7, "last": 9}]},
+                        {"createdAt": created, "serieId": 2, "problem": 1},
+                    ])),
+                ),
+            ]
+            .into(),
+            ..library()
+        });
+        let client = Client::start();
+        client.reach(&server.address).await;
+        client.sign_in("ann", PASSWORD).await;
+        client.open("Issues").await;
+
+        let chapter = "Automatic, Image too small, Chapter 2 • A cold kitchen";
+        client.see(chapter).await;
+        client.see("Automatic, Missing: 4, 7–9").await;
+        client.see("Automatic, Poster missing").await;
+        client.see_button("Replace file…").await;
+
+        client.press("Collapse Dungeon Meals").await;
+        client.no_longer_see(chapter).await;
+        client.see("Automatic, Poster missing").await;
+        client.press("Expand Dungeon Meals").await;
+        client.see(chapter).await;
+
+        client.fill("Search a title", "harbor").await;
+        client.no_longer_see("Dungeon Meals").await;
+        client.see("Glass Harbor").await;
+        client.fill("Search a title", "dungeon").await;
+        client.press(chapter).await;
+        client
+            .wait("the page of the serie", || {
+                (client.window.get_screen() == Screen::Serie).then_some(())
+            })
+            .await;
+    });
+}
+
+#[test]
 fn every_page_an_admin_is_offered_opens_from_the_sidebar() {
     journey(|| async {
         let server = FakeServer::start(World {
