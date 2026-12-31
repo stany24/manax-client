@@ -130,7 +130,7 @@ cloned beside this repository at the same release tag. On Linux, install fontcon
 (`libfontconfig-dev` on Debian and Ubuntu, `fontconfig` on Arch).
 
 ```sh
-VERSION=v0.5.0
+VERSION=v0.5.1
 git clone --branch $VERSION https://git.stan-gouvernon.ch/Stany24/manax-library.git
 git clone --branch $VERSION https://git.stan-gouvernon.ch/Stany24/manax-client.git
 cd manax-client
