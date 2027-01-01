@@ -101,8 +101,14 @@ impl Stats {
     }
 
     fn to_ui(&self) -> CleanupStats {
-        let weights: Vec<CleanupWeight> = self
-            .weights()
+        let weights = self.weights();
+        let most_bytes = weights.iter().map(|(_, weight)| weight.bytes).max().unwrap_or_default();
+        let most_images = weights
+            .iter()
+            .map(|(_, weight)| weight.images)
+            .max()
+            .unwrap_or_default();
+        let weights: Vec<CleanupWeight> = weights
             .into_iter()
             .map(|(step, weight)| {
                 let (size, unit) = human_size(i64::try_from(weight.bytes).unwrap_or(i64::MAX));
@@ -111,6 +117,8 @@ impl Stats {
                     images: to_ui(weight.images),
                     size,
                     unit,
+                    size_fraction: weight.bytes as f32 / most_bytes.max(1) as f32,
+                    images_fraction: weight.images as f32 / most_images.max(1) as f32,
                 }
             })
             .collect();
@@ -182,6 +190,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    use slint::Model;
+
     use super::Stats;
     use crate::cleanup::{Step, Weight};
 
@@ -214,6 +224,22 @@ mod tests {
         );
         assert_eq!(stats.saved(), Some(75));
         assert_eq!(stats.to_ui().seconds, 4);
+    }
+
+    #[test]
+    fn the_largest_step_fills_its_bar() {
+        let stats = Stats::default();
+        stats.weighed(Step::Extracted, weight(10, 1000));
+        stats.weighed(Step::Split, weight(20, 500));
+        stats.cleaned.set(Some(weight(5, 250)));
+
+        let fractions: Vec<_> = stats
+            .to_ui()
+            .weights
+            .iter()
+            .map(|step| (step.size_fraction, step.images_fraction))
+            .collect();
+        assert_eq!(fractions, [(1.0, 0.5), (0.5, 1.0), (0.25, 0.25)]);
     }
 
     #[test]

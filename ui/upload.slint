@@ -3,7 +3,7 @@ import { Texts } from "texts.slint";
 import { ManualCleanupTab } from "manual-cleanup.slint";
 import { ConflictData, ConflictView } from "conflict.slint";
 import { ImageEditorTab } from "image-editor.slint";
-import { InkButton, InkCard, InkCheckBox, InkComboBox, InkError, InkField, InkMuted, InkProgress, InkRow, InkRowButton, InkSpinBox, InkText, PageHeader } from "ink.slint";
+import { InkBar, InkButton, InkCard, InkCheckBox, InkComboBox, InkError, InkField, InkHeading, InkMuted, InkProgress, InkRow, InkRowButton, InkSpinBox, InkText, PageHeader } from "ink.slint";
 import { Theme } from "theme.slint";
 
 export enum UploadTab { fetch, auto-cleanup, manual-cleanup, image-editor, auto-upload }
@@ -38,6 +38,9 @@ export struct CleanupWeight {
     // In the unit of `Texts.size-unit`.
     size: float,
     unit: int,
+    // Of the largest step.
+    size-fraction: float,
+    images-fraction: float,
 }
 
 /// What the cleanup did.
@@ -280,26 +283,45 @@ component AutoCleanupTab inherits VerticalLayout {
     }
 }
 
-component StatsRow inherits HorizontalLayout {
+/// A count of the cleanup summary: an icon, a large number and what it counts.
+component StatsTile inherits InkCard {
+    in property <image> icon;
     in property <string> label;
     in property <string> value;
 
-    spacing: Theme.spacing;
-    InkText {
-        text: root.label;
-        horizontal-stretch: 1;
-        wrap: word-wrap;
+    horizontal-stretch: 1;
+    min-width: 110px;
+    preferred-width: 110px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                colorize: Theme.colors.muted;
+                width: 18px;
+                height: 18px;
+            }
+        }
+
+        InkText {
+            text: root.value;
+            font-size: Theme.font-size-section;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
     }
 
-    InkText {
-        text: root.value;
-        font-weight: 600;
-        horizontal-alignment: right;
+    InkMuted {
+        text: root.label;
+        wrap: word-wrap;
     }
 }
 
 /// What the cleanup did, before the upload.
-component CleanupSummary inherits InkCard {
+component CleanupSummary inherits VerticalLayout {
     pure function step(step: string) -> string {
         if step == "Extracted" { return @tr("Before cleanup"); }
         if step == "Split" { return @tr("After splitting"); }
@@ -309,73 +331,81 @@ component CleanupSummary inherits InkCard {
 
     property <CleanupStats> stats: UploadData.stats;
 
-    title: @tr("Cleanup summary");
+    spacing: Theme.spacing-large;
+
+    InkHeading {
+        text: @tr("Cleanup summary");
+    }
+
+    InkCard {
+        title: @tr("Weight");
+        if root.stats.has-saved: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                InkText {
+                    text: abs(root.stats.saved) + "%";
+                    color: root.stats.saved < 0 ? Theme.colors.warning : Theme.colors.success;
+                    font-size: Theme.font-size-title;
+                    font-weight: 700;
+                }
+
+                InkMuted {
+                    text: root.stats.saved < 0 ? @tr("Weight added") : @tr("Weight saved");
+                    vertical-alignment: center;
+                }
+            }
+
+            // The part saved of the weight at the start; the track is what is kept.
+            if root.stats.saved >= 0: InkProgress {
+                thickness: 10px;
+                fill: Theme.colors.success;
+                progress: root.stats.saved / 100;
+            }
+        }
+        for weight[index] in root.stats.weights: InkBar {
+            label: root.step(weight.step);
+            value: weight.size + " " + Texts.size-unit(weight.unit);
+            value-width: 90px;
+            fraction: weight.size-fraction;
+            fill: index == root.stats.weights.length - 1 ? Theme.colors.accent : Theme.colors.muted;
+        }
+    }
+
+    InkCard {
+        title: @tr("Images");
+        for weight[index] in root.stats.weights: InkBar {
+            label: root.step(weight.step);
+            value: weight.images;
+            value-width: 90px;
+            fraction: weight.images-fraction;
+            fill: index == root.stats.weights.length - 1 ? Theme.colors.accent : Theme.colors.muted;
+        }
+    }
 
     HorizontalLayout {
         spacing: Theme.spacing;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 6px;
-            InkMuted { text: ""; }
-            for weight in root.stats.weights: InkText {
-                text: root.step(weight.step);
-                overflow: elide;
-            }
-        }
-
-        VerticalLayout {
-            min-width: 80px;
-            spacing: 6px;
-            InkMuted {
-                text: @tr("Images");
-                horizontal-alignment: right;
-            }
-            for weight in root.stats.weights: InkText {
-                text: weight.images;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-        }
-
-        VerticalLayout {
-            min-width: 100px;
-            spacing: 6px;
-            InkMuted {
-                text: @tr("Weight");
-                horizontal-alignment: right;
-            }
-            for weight in root.stats.weights: InkText {
-                text: weight.size + " " + Texts.size-unit(weight.unit);
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-        }
-    }
-
-    Rectangle {
-        height: 1px;
-        background: Theme.colors.border;
-    }
-
-    VerticalLayout {
-        spacing: 6px;
-        if root.stats.has-saved: StatsRow {
-            label: root.stats.saved < 0 ? @tr("Weight added") : @tr("Weight saved");
-            value: abs(root.stats.saved) + "%";
-        }
-        StatsRow {
+        StatsTile {
+            icon: @image-url("icons/trash.svg");
             label: @tr("Images deleted by hand");
             value: root.stats.deleted;
         }
-        StatsRow {
+
+        StatsTile {
+            icon: @image-url("icons/merge.svg");
             label: @tr("Merges by hand");
             value: root.stats.merged;
         }
-        StatsRow {
+
+        StatsTile {
+            icon: @image-url("icons/edit.svg");
             label: @tr("Images edited");
             value: root.stats.edited;
         }
-        if root.stats.seconds > 0: StatsRow {
+
+        if root.stats.seconds > 0: StatsTile {
+            icon: @image-url("icons/history.svg");
             label: @tr("Auto cleanup duration");
             value: root.stats.seconds < 60 ? @tr("{} s", root.stats.seconds) : @tr("{} min {} s", floor(root.stats.seconds / 60), mod(root.stats.seconds, 60));
         }
