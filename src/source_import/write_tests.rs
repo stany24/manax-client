@@ -214,7 +214,7 @@ fn an_image_already_there_is_kept_and_one_off_the_hosts_is_refused() {
     let write = |kind| {
         let mut report = Report::default();
         run.runtime
-            .block_on(run.importer.write_image(1, url, kind, &mut report));
+            .block_on(run.importer.write_image(1, url, None, kind, &mut report));
         report.outcome()
     };
 

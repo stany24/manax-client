@@ -216,7 +216,7 @@ fn stored_images_are_not_asked_of_the_source_again() {
         let write = async |kind| {
             let mut report = Report::default();
             let url = Some("http://127.0.0.1/image.jpg");
-            importer.write_image(id, url, kind, &mut report).await;
+            importer.write_image(id, url, None, kind, &mut report).await;
             report.outcome()
         };
         for kind in [Kind::Poster, Kind::Banner] {
