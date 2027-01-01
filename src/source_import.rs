@@ -598,10 +598,16 @@ impl Importer {
         self.check()?;
         let mut report = Report::default();
         let credited = self.write_serie(catalog, serie, &source, &mut report).await;
-        self.write_image(serie.id, source.poster.as_deref(), Kind::Poster, &mut report)
+        self.write_image(serie.id, source.poster.as_deref(), None, Kind::Poster, &mut report)
             .await;
-        self.write_image(serie.id, source.banner.as_deref(), Kind::Banner, &mut report)
-            .await;
+        self.write_image(
+            serie.id,
+            source.banner.as_deref(),
+            source.banner_overlay.as_deref(),
+            Kind::Banner,
+            &mut report,
+        )
+        .await;
         if self.plan.fields.person_details {
             for (person_id, source_id) in credited {
                 self.check()?;
@@ -928,8 +934,16 @@ impl Importer {
         Ok(id)
     }
 
-    /// A poster or banner of the serie from `url`, unless it has one and the import does not replace.
-    async fn write_image(&self, serie_id: i64, url: Option<&str>, kind: Kind, report: &mut Report) {
+    /// A poster or banner of the serie from `url`, `overlay` laid over it, unless it has one and the import does not
+    /// replace.
+    async fn write_image(
+        &self,
+        serie_id: i64,
+        url: Option<&str>,
+        overlay: Option<&str>,
+        kind: Kind,
+        report: &mut Report,
+    ) {
         let fields = self.plan.fields;
         let wanted = match kind {
             Kind::Poster => fields.poster,
@@ -952,6 +966,20 @@ impl Importer {
         let bytes = match self.plan.engine.image(url).await {
             Ok(bytes) => bytes,
             Err(error) => return report.fail(error.key()),
+        };
+        // Without its overlay the banner is not sent: once there, a later import would not complete it.
+        let bytes = match overlay {
+            Some(overlay) => {
+                let overlay = match self.plan.engine.image(overlay).await {
+                    Ok(overlay) => overlay,
+                    Err(error) => return report.fail(error.key()),
+                };
+                match prepare::overlaid(bytes, overlay).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => return report.fail(error.key()),
+                }
+            }
+            None => bytes,
         };
         let bytes = match prepare::image(&self.api, bytes, kind).await {
             Ok(bytes) => bytes,

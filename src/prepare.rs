@@ -69,6 +69,12 @@ pub async fn image(api: &ManaxApi, bytes: Vec<u8>, kind: Kind) -> Result<Vec<u8>
     .await
 }
 
+/// The banner with `overlay` on it as the sources that keep them apart show them: centred at the top, the banner cut to
+/// the height of the overlay. Without loss, for `image` to convert.
+pub async fn overlaid(banner: Vec<u8>, overlay: Vec<u8>) -> Result<Vec<u8>, ApiError> {
+    blocking(ErrorCode::InvalidBannerData, move || lay_over(&banner, &overlay)).await
+}
+
 /// None from a server which does not let this user read them: what is sent is then left as it is.
 async fn settings(api: &ManaxApi) -> Result<Option<SettingsDataDto>, ApiError> {
     match api.server_settings().await {
@@ -110,6 +116,18 @@ fn fit(bytes: &[u8], format: ImageFormat, quality: u32, max_width: Option<u32>) 
         image = on_white(&image);
     }
     Ok(Some(pictures::encode(&image, format, quality)?))
+}
+
+fn lay_over(banner: &[u8], overlay: &[u8]) -> Result<Vec<u8>, Failure> {
+    let banner = pictures::decode_bytes(banner)?;
+    let overlay = pictures::decode_bytes(overlay)?.to_rgba8();
+    let height = banner.height().min(overlay.height());
+    let mut merged = banner.crop_imm(0, 0, banner.width(), height).to_rgba8();
+    let left = (i64::from(merged.width()) - i64::from(overlay.width())) / 2;
+    image::imageops::overlay(&mut merged, &overlay, left, 0);
+    let mut bytes = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(merged).write_to(&mut bytes, image::ImageFormat::Png)?;
+    Ok(bytes.into_inner())
 }
 
 /// JPEG has no transparency: what shows through is white, as the page behind.
@@ -184,16 +202,48 @@ pub(crate) fn fit_chapter(archive: &[u8], settings: &SettingsDataDto) -> Result<
 mod tests {
     use std::io::{Cursor, Read, Write};
 
-    use image::{DynamicImage, RgbImage};
+    use image::{DynamicImage, RgbImage, Rgba, RgbaImage};
     use manax_library::dto::setting::{ImageFormat, SettingsDataDto};
     use zip::write::SimpleFileOptions;
     use zip::{ZipArchive, ZipWriter};
 
-    use super::{cbz, fit, fit_chapter, join, pages_of};
+    use super::{cbz, fit, fit_chapter, join, lay_over, pages_of};
     use crate::pictures::{decode_bytes, encode};
 
     fn picture(width: u32, height: u32, format: ImageFormat) -> Vec<u8> {
         encode(&DynamicImage::ImageRgb8(RgbImage::new(width, height)), format, 90).unwrap()
+    }
+
+    fn png(image: DynamicImage) -> Vec<u8> {
+        let mut bytes = Cursor::new(Vec::new());
+        image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn an_overlay_is_centred_on_the_banner_cut_to_its_height() {
+        let banner = png(DynamicImage::ImageRgb8(RgbImage::from_pixel(
+            8,
+            6,
+            image::Rgb([0, 0, 255]),
+        )));
+        let mut characters = RgbaImage::new(4, 3);
+        characters.put_pixel(0, 0, Rgba([255, 0, 0, 255]));
+
+        let merged = decode_bytes(&lay_over(&banner, &png(characters.into())).unwrap())
+            .unwrap()
+            .to_rgba8();
+        assert_eq!(merged.dimensions(), (8, 3));
+        assert_eq!(merged.get_pixel(2, 0).0, [255, 0, 0, 255]);
+        // Transparent there: the banner shows.
+        assert_eq!(merged.get_pixel(3, 0).0, [0, 0, 255, 255]);
+        assert_eq!(merged.get_pixel(0, 2).0, [0, 0, 255, 255]);
+
+        // Wider and higher than the banner: cut to it.
+        let large = png(RgbaImage::from_pixel(20, 20, Rgba([255, 0, 0, 255])).into());
+        let merged = decode_bytes(&lay_over(&banner, &large).unwrap()).unwrap();
+        assert_eq!((merged.width(), merged.height()), (8, 6));
+        assert!(lay_over(&banner, b"not an image").is_err());
     }
 
     #[test]

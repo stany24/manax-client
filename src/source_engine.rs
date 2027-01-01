@@ -100,6 +100,8 @@ pub struct SourceSerie {
     pub persons: Vec<Credit>,
     pub poster: Option<String>,
     pub banner: Option<String>,
+    /// An image to lay over the banner, see `prepare::overlaid`.
+    pub banner_overlay: Option<String>,
     pub relations: Vec<(String, SerieRelationType)>,
     pub similar: Vec<String>,
 }
@@ -258,6 +260,7 @@ impl Engine {
             }),
             poster: first(&spec.poster),
             banner: first(&spec.banner),
+            banner_overlay: first(&spec.banner_overlay),
             ..SourceSerie::default()
         };
         for title in &spec.alternative_titles {
@@ -538,9 +541,15 @@ fn parts(definition: &SourceDefinition) -> (Vec<&Nodes>, Vec<&Selector>) {
     selectors.extend(&search.year);
     selectors.extend(&search.poster);
     selectors.extend(
-        [&serie.description, &serie.status, &serie.poster, &serie.banner]
-            .into_iter()
-            .flatten(),
+        [
+            &serie.description,
+            &serie.status,
+            &serie.poster,
+            &serie.banner,
+            &serie.banner_overlay,
+        ]
+        .into_iter()
+        .flatten(),
     );
     for title in &serie.alternative_titles {
         nodes.push(&title.items);
@@ -747,6 +756,7 @@ mod tests {
             ],
             "images": [{"type": "back", "file": "b.jpg"}, {"type": "cover", "file": "f.jpg"}],
             "banner": null,
+            "characters": "https://img.example.org/characters.png",
             "relations": [
                 {"relation": "SEQUEL", "entry": {"id": 5, "type": "MANGA"}},
                 {"relation": "ADAPTATION", "entry": {"id": 6, "type": "MANGA"}},
@@ -780,6 +790,7 @@ mod tests {
                 ],
                 poster: Some("https://img.example.org/covers/30013/f.jpg".into()),
                 banner: None,
+                banner_overlay: Some("https://img.example.org/characters.png".into()),
                 relations: vec![("5".into(), SerieRelationType::Sequel)],
                 similar: vec!["8".into()],
             }
@@ -883,8 +894,14 @@ mod tests {
         for file in files {
             let engine = engine(&std::fs::read_to_string(file).unwrap());
             let key = &engine.definition.key;
+            // Some sources lack the first one.
+            let query = match key.as_str() {
+                "comikey" => "8% Opacity",
+                "webtoons" => "Tower of God",
+                _ => "One Piece",
+            };
             let found = engine
-                .search("One Piece")
+                .search(query)
                 .await
                 .unwrap_or_else(|error| panic!("{key}: {error}"));
             let first = found.first().unwrap_or_else(|| panic!("{key}: nothing found"));
@@ -898,10 +915,27 @@ mod tests {
                 .await
                 .unwrap_or_else(|error| panic!("{key}: {error}"));
             println!("{key}: {first:?}\n{serie:#?}");
-            assert!(serie.description.is_some(), "{key}: no description");
-            assert!(!serie.persons.is_empty(), "{key}: no persons");
-            let poster = serie.poster.as_deref().unwrap_or_else(|| panic!("{key}: no poster"));
-            assert!(!engine.image(poster).await.unwrap().is_empty());
+            // A plugin may read some fields only.
+            let spec = &engine.definition.serie;
+            assert!(
+                spec.description.is_none() || serie.description.is_some(),
+                "{key}: no description"
+            );
+            assert!(
+                spec.persons.is_empty() || !serie.persons.is_empty(),
+                "{key}: no persons"
+            );
+            assert!(spec.poster.is_none() || serie.poster.is_some(), "{key}: no poster");
+            assert!(
+                spec.banner_overlay.is_none() || serie.banner_overlay.is_some(),
+                "{key}: no banner overlay"
+            );
+            for url in [&serie.poster, &serie.banner, &serie.banner_overlay]
+                .into_iter()
+                .flatten()
+            {
+                assert!(!engine.image(url).await.unwrap().is_empty(), "{key}: {url}");
+            }
             if let Some(credit) = serie.persons.iter().find(|credit| credit.id.is_some()) {
                 let person = engine.person(credit.id.as_deref().unwrap()).await;
                 println!("{key}: {person:?}");

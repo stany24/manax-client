@@ -53,6 +53,7 @@
       "template": "https://img.example.org/covers/${id}/${value}"
     },
     "banner": { "path": "data.banner" },
+    "bannerOverlay": { "path": "data.characters" },
     "relations": [
       {
         "items": { "path": "data.relations[?entry.type=MANGA]" },
