@@ -1219,6 +1219,45 @@ export component Columns inherits Rectangle {
     @children
 }
 
+/// A line of a bar chart: a label, a bar filled to `fraction` and the value.
+export component InkBar inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <float> fraction;
+    in property <color> fill: Theme.colors.accent;
+    in property <length> value-width: 56px;
+    spacing: 12px;
+    InkText {
+        width: 180px;
+        text: root.label;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle {
+            height: 10px;
+            background: Theme.colors.track;
+            border-radius: 5px;
+            Rectangle {
+                x: 0;
+                width: parent.width * max(0, min(1, root.fraction));
+                background: root.fill;
+                border-radius: 5px;
+            }
+        }
+    }
+
+    InkText {
+        width: root.value-width;
+        text: root.value;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
 /// A panel of the page, with its `title` and `description`.
 export component InkCard inherits Rectangle {
     in property <string> title;
