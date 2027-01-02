@@ -77,7 +77,7 @@ impl<T: Send + 'static> LoadedForm<T> {
             render(&app, form.load.borrow().stage());
             // After the render: a lost session forgets the form.
             if let Outcome::Failed(error) = outcome {
-                session.failed(&error);
+                session.failed_quietly(&error);
             }
         });
     }

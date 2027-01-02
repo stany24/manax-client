@@ -236,7 +236,7 @@ pub fn open(app: &Rc<App>, serie_id: i64) {
         app.serie_edit.opening.set(false);
         let Some(volumes) = volumes else { return };
         // What could not be loaded is left out of the form, and kept as it is.
-        let volumes = volumes.and_then(|result| result.map_err(|error| session.failed(&error)).ok());
+        let volumes = volumes.and_then(|result| result.map_err(|error| session.failed_quietly(&error)).ok());
         // Left meanwhile.
         if app.current_serie().is_some_and(|page| page.serie_id() == serie_id) {
             show(&app, serie_id, volumes);

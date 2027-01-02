@@ -121,18 +121,11 @@ fn apply(app: &Rc<App>) {
     show_form(&data, &limits);
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session
-            .ask(|api| async move { api.set_server_limits(&limits).await })
-            .await
-        else {
-            return;
-        };
-        match result {
-            Ok(()) => notices::show(&app, "SettingsUpdated"),
-            Err(error) => {
-                let key = session.failed(&error);
-                notices::show(&app, &key);
-            }
+        let saved = session
+            .send(|api| async move { api.set_server_limits(&limits).await })
+            .await;
+        if saved.is_some() {
+            notices::show(&app, "SettingsUpdated");
         }
     });
 }

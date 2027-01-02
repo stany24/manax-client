@@ -113,7 +113,7 @@ pub fn fetch(
             None => Fetched::Canceled,
             Some(Ok(fetched)) => fetched.map(Pixels::into_image),
             Some(Err(error)) => {
-                session.failed(&error);
+                session.failed_quietly(&error);
                 Fetched::Failed
             }
         });

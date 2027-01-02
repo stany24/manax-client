@@ -69,14 +69,11 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         };
         let Some(session) = app.session() else { return };
         App::spawn(async move {
-            let Some(result) = session.ask(|api| async move { api.order_categories(&ids).await }).await else {
-                return;
-            };
-            match result {
-                Ok(()) => reload(&app),
-                Err(error) => {
-                    session.failed(&error);
-                }
+            let ordered = session
+                .send(|api| async move { api.order_categories(&ids).await })
+                .await;
+            if ordered.is_some() {
+                reload(&app);
             }
         });
     }));

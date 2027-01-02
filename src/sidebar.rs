@@ -72,7 +72,7 @@ pub fn load_permissions(app: &Rc<App>) {
             match result {
                 Ok(permissions) => return permissions_changed(&app, &permissions),
                 Err(error) => {
-                    session.failed(&error);
+                    session.failed_quietly(&error);
                 }
             }
             // Nothing more once the session is over.
@@ -98,7 +98,7 @@ pub fn reload_permissions(app: &Rc<App>) {
                 permissions_changed(&app, &permissions);
             }
             Some(Err(error)) => {
-                session.failed(&error);
+                session.failed_quietly(&error);
             }
             _ => {}
         }

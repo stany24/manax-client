@@ -25,7 +25,6 @@ use super::changes::{Change, Domain};
 use super::ordered::{Entry, Ordered};
 use super::resource::Stage;
 use crate::app::App;
-use crate::notices;
 
 /// Entries of a catalog fetched at once, when the server only gives them one by one.
 const FETCHES: usize = 8;
@@ -211,11 +210,10 @@ impl Store {
                     None => api.remove_my_rank(serie_id).await,
                 }
             };
-            let Some(Err(error)) = session.ask(call).await else {
+            if session.send(call).await.is_some() {
                 return;
-            };
-            let key = session.failed(&error);
-            notices::show(&app, &key);
+            }
+            // Of a session that ended, the generation is over too.
             let store = app.store();
             let restored = {
                 let mut caches = store.caches.borrow_mut();

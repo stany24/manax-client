@@ -9,6 +9,7 @@ use std::sync::Arc;
 use manax_library::api::{ApiError, ManaxApi};
 
 use crate::app::{App, error_key};
+use crate::notices;
 use crate::runtime::background;
 
 /// The session signed in, if any. Signing in again makes another one, even to the same server as the same user.
@@ -73,13 +74,39 @@ impl Session {
         self.is_current().then_some(answer)
     }
 
+    /// Makes a change the user asked for: what the call answers, `None` when it failed or the session ended. A notice
+    /// tells the failure; a page that shows it itself uses [`Session::ask`] and [`Session::failed`].
+    pub async fn send<T, F>(&self, call: impl FnOnce(Arc<ManaxApi>) -> F) -> Option<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ApiError>> + Send + 'static,
+    {
+        match self.ask(call).await? {
+            Ok(answer) => Some(answer),
+            Err(error) => {
+                let key = self.failed(&error);
+                // Refused with the session, the sign-in screen tells it.
+                if self.is_current() {
+                    notices::show(&self.app, &key);
+                }
+                None
+            }
+        }
+    }
+
     /// Handles a failed call of this session (`ManaxApi` has logged it): when the server refused the session, and it is
     /// still the one signed in, goes back to the sign-in screen. Returns the key of the text to show (see `error_key`).
+    #[must_use = "the user is told of it, else `failed_quietly`"]
     pub fn failed(&self, error: &ApiError) -> String {
+        self.failed_quietly(error);
+        error_key(error)
+    }
+
+    /// [`Session::failed`], for work the user did not ask for or whose failure the page shows otherwise.
+    pub fn failed_quietly(&self, error: &ApiError) {
         if self.app.current.is_ended_by(&self.api, error) {
             self.app.session_refused();
         }
-        error_key(error)
     }
 }
 

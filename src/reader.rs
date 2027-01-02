@@ -544,7 +544,7 @@ fn save_progress(app: &Rc<App>, page: &Rc<ReaderPage>, leaving: bool) {
         match result {
             Ok(()) => app.store().history_reported(&app),
             Err(error) => {
-                session.failed(&error);
+                session.failed_quietly(&error);
             }
         }
     });
@@ -675,7 +675,7 @@ fn page_loaded(
             PageResult::Failed(error) => {
                 state.failed.insert(index);
                 drop(state);
-                session.failed(&error);
+                session.failed_quietly(&error);
                 return;
             }
         }

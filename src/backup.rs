@@ -78,9 +78,7 @@ fn check(app: &Rc<App>) {
                 tell(&app, &status);
                 show_status(&app.window().global::<BackupData>(), &status);
             }
-            Err(error) => {
-                session.failed(&error);
-            }
+            Err(error) => session.failed_quietly(&error),
         }
     });
 }
@@ -162,26 +160,18 @@ fn apply(app: &Rc<App>) {
     };
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session
-            .ask(|api| async move { api.set_backup_settings(&update).await })
-            .await
-        else {
+        let saved = session
+            .send(|api| async move { api.set_backup_settings(&update).await })
+            .await;
+        if saved.is_none() {
             return;
-        };
-        match result {
-            Ok(()) => {
-                let window = app.window();
-                let data = window.global::<BackupData>();
-                data.set_key(Default::default());
-                data.set_configured(true);
-                notices::show(&app, "SettingsUpdated");
-                check(&app);
-            }
-            Err(error) => {
-                let key = session.failed(&error);
-                notices::show(&app, &key);
-            }
         }
+        let window = app.window();
+        let data = window.global::<BackupData>();
+        data.set_key(Default::default());
+        data.set_configured(true);
+        notices::show(&app, "SettingsUpdated");
+        check(&app);
     });
 }
 

@@ -233,15 +233,11 @@ pub fn attach_links(app: &Rc<App>, data: UploadSettingsData) {
         let Some(session) = app.session() else { return };
         let directory = String::from(directory);
         App::spawn(async move {
-            let Some(result) = session
-                .ask(|api| async move { api.delete_serie_link(&directory).await })
-                .await
-            else {
-                return;
-            };
-            match result {
-                Ok(()) => load_links(&app),
-                Err(error) => notices::show(&app, &session.failed(&error)),
+            let removed = session
+                .send(|api| async move { api.delete_serie_link(&directory).await })
+                .await;
+            if removed.is_some() {
+                load_links(&app);
             }
         });
     }));

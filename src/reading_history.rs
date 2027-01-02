@@ -23,7 +23,7 @@ use crate::popup::{self, Popup};
 use crate::store::{self, Change, Load, Stage};
 use crate::ui_int::{chapter_to_ui, to_ui, ui_index};
 use crate::view::{self, View};
-use crate::{AppWindow, HistoryData, HistoryRow, PopupKind, notices};
+use crate::{AppWindow, HistoryData, HistoryRow, PopupKind};
 
 /// Entries asked at once.
 const PAGE_SIZE: usize = 50;
@@ -241,15 +241,10 @@ fn remove(app: &Rc<App>, page: &Rc<HistoryPage>, serie_id: i64) {
     let app = app.clone();
     let page = Rc::downgrade(page);
     App::spawn(async move {
-        let Some(result) = session
-            .ask(|api| async move { api.remove_from_history(serie_id).await })
-            .await
-        else {
-            return;
-        };
-        if let Err(error) = result {
-            let key = session.failed(&error);
-            notices::show(&app, &key);
+        let removed = session
+            .send(|api| async move { api.remove_from_history(serie_id).await })
+            .await;
+        if removed.is_none() {
             return;
         }
         let Some(page) = page.upgrade() else { return };

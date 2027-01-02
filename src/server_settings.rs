@@ -5,7 +5,7 @@ use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use manax_library::api::{ApiError, ManaxApi};
+use manax_library::api::ManaxApi;
 use manax_library::dto::age_rating::{AgeRatingCreateDto, AgeRatingDto, AgeRatingUpdateDto};
 use manax_library::dto::feature::{Feature, FeatureType};
 use manax_library::dto::library::{LibraryCreateDto, LibraryDto, LibraryUpdateDto};
@@ -19,7 +19,6 @@ use crate::app::{App, bind};
 use crate::form_bounds::{self, Slot};
 use crate::models::patch;
 use crate::popup::{self, Form, LevelForm, NameForm, Popup};
-use crate::session::Session;
 use crate::store::{self, Change, Domain, Load, Stage};
 use crate::ui_int::to_ui;
 use crate::view::{self, View};
@@ -215,8 +214,9 @@ fn apply(app: &Rc<App>, tab: Tab) {
             let stored = api.server_settings().await?;
             api.set_server_settings(&merge(tab, stored, edited)).await
         };
-        let Some(result) = session.ask(call).await else { return };
-        outcome(&app, &session, result, "SettingsUpdated");
+        if session.send(call).await.is_some() {
+            notices::show(&app, "SettingsUpdated");
+        }
     });
 }
 
@@ -247,16 +247,6 @@ fn merge(tab: Tab, stored: SettingsDataDto, edited: SettingsDataDto) -> Settings
     }
 }
 
-fn outcome(app: &Rc<App>, session: &Session, result: Result<(), ApiError>, success: &str) {
-    match result {
-        Ok(()) => notices::show(app, success),
-        Err(error) => {
-            let key = session.failed(&error);
-            notices::show(app, &key);
-        }
-    }
-}
-
 /// Sends only the features switched here, so that the ones switched elsewhere meanwhile are kept.
 fn apply_features(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     let Some(session) = app.session() else { return };
@@ -277,13 +267,12 @@ fn apply_features(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     };
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session
-            .ask(|api| async move { api.set_features(&switched).await })
-            .await
-        else {
-            return;
-        };
-        outcome(&app, &session, result, "FeaturesUpdated");
+        let saved = session
+            .send(|api| async move { api.set_features(&switched).await })
+            .await;
+        if saved.is_some() {
+            notices::show(&app, "FeaturesUpdated");
+        }
     });
 }
 

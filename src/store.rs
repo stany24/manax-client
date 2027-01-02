@@ -297,7 +297,7 @@ pub fn load_own<P, T, F>(
         match outcome {
             Outcome::Done => {}
             Outcome::Failed(error) => {
-                session.failed(&error);
+                session.failed_quietly(&error);
             }
             Outcome::Dropped => return,
         }

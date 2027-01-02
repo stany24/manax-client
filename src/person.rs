@@ -294,11 +294,9 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
             description,
         };
         let call = |api: Arc<ManaxApi>| async move { api.update_person(person_id, &update).await };
-        let Some(result) = session.ask(call).await else { return };
-        if let Err(error) = result {
-            let key = session.failed(&error);
-            notices::show(app, &key);
-            done = false;
+        done = session.send(call).await.is_some();
+        if !session.is_current() {
+            return;
         }
     }
 
@@ -309,16 +307,9 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
                     let image = prepare::image(&api, image, prepare::Kind::PersonPoster).await?;
                     api.set_person_poster(person_id, &image, "poster.jpg").await
                 };
-                let Some(result) = session.ask(upload).await else {
-                    return;
-                };
-                match result {
-                    Ok(()) => reload_poster(app, person_id),
-                    Err(error) => {
-                        let key = session.failed(&error);
-                        notices::show(app, &key);
-                        done = false;
-                    }
+                match session.send(upload).await {
+                    Some(()) => reload_poster(app, person_id),
+                    None => done = false,
                 }
             }
             Err(error) => {

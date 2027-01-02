@@ -258,9 +258,7 @@ where
     let Some(session) = app.session() else { return };
     let change = change(session.api());
     App::spawn(async move {
-        if let Some(Err(error)) = session.ask(|_| change).await {
-            session.failed(&error);
-        }
+        session.send(|_| change).await;
     });
 }
 

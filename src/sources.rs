@@ -475,22 +475,19 @@ fn confirm_import(app: &Rc<App>) {
                 None => api.create_source_plugin(&definition).await.map(drop),
             }
         };
-        let Some(result) = session.ask(call).await else { return };
-        match result {
-            Ok(()) => notices::show(
+        if session.send(call).await.is_some() {
+            notices::show(
                 &app,
                 if replaces.is_some() {
                     "SourcePluginReplaced"
                 } else {
                     "SourcePluginAdded"
                 },
-            ),
-            Err(error) => {
-                let key = session.failed(&error);
-                notices::show(&app, &key);
-            }
+            );
         }
-        load_plugins(&app);
+        if session.is_current() {
+            load_plugins(&app);
+        }
     });
 }
 
@@ -509,20 +506,15 @@ fn delete_plugin(app: &Rc<App>, id: i64) {
     let Some(session) = app.session() else { return };
     let app = app.clone();
     App::spawn(async move {
-        let Some(result) = session
-            .ask(|api| async move { api.delete_source_plugin(id).await })
-            .await
-        else {
-            return;
-        };
-        match result {
-            Ok(()) => notices::show(&app, "SourcePluginDeleted"),
-            Err(error) => {
-                let key = session.failed(&error);
-                notices::show(&app, &key);
-            }
+        let deleted = session
+            .send(|api| async move { api.delete_source_plugin(id).await })
+            .await;
+        if deleted.is_some() {
+            notices::show(&app, "SourcePluginDeleted");
         }
-        load_plugins(&app);
+        if session.is_current() {
+            load_plugins(&app);
+        }
     });
 }
 

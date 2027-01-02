@@ -374,9 +374,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
                 }
             };
             // The row goes with the event the server sends back.
-            if let Some(Err(error)) = session.ask(call).await {
-                session.failed(&error);
-            }
+            session.send(call).await;
         });
     }));
 }

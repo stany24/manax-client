@@ -1,20 +1,21 @@
 //! The journeys. Each reads as what a user does and sees; the server holds three series and one tag.
 
 use i_slint_backend_testing::AccessibleRole;
+use manax_library::ErrorCode;
 use manax_library::dto::feature::{Feature, FeatureType};
 use manax_library::dto::permission::Permission;
 use manax_library::dto::serie::Status;
 use manax_library::dto::user::UserRole;
 use manax_library::notification::Notification;
 use serde_json::json;
-use slint::ComponentHandle;
 use slint::platform::{Key, PointerEventButton};
+use slint::{ComponentHandle, Model};
 
 use super::server::{Account, FOLDER, FakeServer, World, chapter, serie, tag};
 use super::{Client, journey};
 use crate::storage;
-use crate::test_server::ok;
-use crate::{Screen, Section, Theme};
+use crate::test_server::{ok, refused};
+use crate::{NoticesData, Screen, Section, SerieData, Theme};
 
 const PASSWORD: &str = "Correct-horse-1";
 
@@ -322,6 +323,40 @@ fn a_serie_is_found_read_with_the_keyboard_and_shows_the_progress() {
         client.press("Back").await;
         client.see_button("Continue · Ch. 2").await;
         assert!(!client.shows("p. 2 of 3"));
+    });
+}
+
+#[test]
+fn a_change_the_server_refuses_is_told_and_a_lost_session_only_on_the_sign_in_screen() {
+    journey(|| async {
+        let server = FakeServer::start(library());
+        let client = Client::start();
+        client.reach(&server.address).await;
+        client.sign_in("ann", PASSWORD).await;
+        client.click("All series").await;
+        client.click("Dungeon Meals").await;
+        client.see_button("Start · Ch. 1").await;
+        let mark_read = || client.window.global::<SerieData>().invoke_mark_read(11);
+
+        server.change(|world| {
+            let refusal = refused(ErrorCode::ChapterDoesNotExist);
+            world.answers.insert("POST /api/me/reads", refusal);
+        });
+        mark_read();
+        client.see("Chapter does not exist").await;
+        client.see_button("Start · Ch. 1").await;
+
+        server.change(|world| {
+            world.answers.clear();
+            world.sessions.clear();
+        });
+        mark_read();
+        client
+            .wait("the sign-in screen", || {
+                (client.window.get_screen() == Screen::Login).then_some(())
+            })
+            .await;
+        assert_eq!(client.window.global::<NoticesData>().get_notices().row_count(), 0);
     });
 }
 

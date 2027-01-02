@@ -50,7 +50,7 @@ pub fn check(app: &Rc<App>) {
             Ok(ids) if ids.is_empty() => app.window().set_screen(Screen::Onboarding),
             Ok(_) => {}
             Err(error) => {
-                session.failed(&error);
+                session.failed_quietly(&error);
             }
         }
     });
