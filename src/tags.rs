@@ -1,7 +1,7 @@
 //! The tags page: a card per tag, searched and sorted, leading to its series; created, edited and deleted from there.
 
 use std::cell::RefCell;
-use std::cmp::Ordering;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -96,13 +96,15 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_edit(bind!(app, |app, id| {
-        let Some(tag) = tag(&app, i64::from(id)) else { return };
+        let Some(tag) = app.store().tag(i64::from(id)) else {
+            return;
+        };
         edit(&app, &tag);
     }));
 
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
-        let Some(tag) = tag(&app, id) else { return };
+        let Some(tag) = app.store().tag(id) else { return };
         let popup = Popup::confirmation(PopupKind::DeleteTag, &tag.name, move |api| async move {
             api.delete_tag(id).await
         });
@@ -126,10 +128,6 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         data.set_hex(hex(color).into());
         popup::revalidate(&app);
     }));
-}
-
-fn tag(app: &App, id: i64) -> Option<Rc<TagDto>> {
-    app.store().tags()?.into_iter().find(|tag| tag.id == id)
 }
 
 fn edit(app: &Rc<App>, tag: &TagDto) {
@@ -283,14 +281,9 @@ fn render(app: &Rc<App>, page: &Rc<TagsPage>) {
         total = tags.len();
         tags.retain(|tag| collate::contains(&tag.name, &search));
         let count = |id: i64| counts.as_ref().map(|counts| counts.get(&id).copied().unwrap_or(0));
-        tags.sort_by(|a, b| {
-            let most = match state.sort {
-                Sort::Name => Ordering::Equal,
-                Sort::Series => count(b.id).cmp(&count(a.id)),
-            };
-            most.then_with(|| collate::compare(&a.name, &b.name))
-                .then(a.id.cmp(&b.id))
-        });
+        if let Sort::Series = state.sort {
+            tags.sort_by_key(|tag| Reverse(count(tag.id)));
+        }
         let rows = tags
             .iter()
             .map(|tag| TagRow {

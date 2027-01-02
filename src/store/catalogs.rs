@@ -22,6 +22,7 @@ use tokio::task::JoinSet;
 use super::Store;
 use super::caches::{Caches, Catalog};
 use super::changes::{Change, Domain};
+use super::ordered::{Entry, Ordered};
 use super::resource::Stage;
 use crate::app::App;
 use crate::notices;
@@ -30,9 +31,13 @@ use crate::notices;
 const FETCHES: usize = 8;
 
 impl Store {
-    /// The visible libraries, once loaded.
+    /// The visible libraries, once loaded. This list, as the others here, comes in the order of [`super::ordered`].
     pub fn libraries(&self) -> Option<Vec<Rc<LibraryDto>>> {
         self.caches.borrow().libraries.values()
+    }
+
+    pub fn library(&self, id: i64) -> Option<Rc<LibraryDto>> {
+        self.caches.borrow().libraries.get(id)
     }
 
     pub fn library_stage(&self) -> Stage<Vec<Rc<LibraryDto>>> {
@@ -97,20 +102,40 @@ impl Store {
         self.caches.borrow().tags.values()
     }
 
+    pub fn tag(&self, id: i64) -> Option<Rc<TagDto>> {
+        self.caches.borrow().tags.get(id)
+    }
+
     pub fn persons(&self) -> Option<Vec<Rc<PersonDto>>> {
         self.caches.borrow().persons.values()
+    }
+
+    pub fn person(&self, id: i64) -> Option<Rc<PersonDto>> {
+        self.caches.borrow().persons.get(id)
     }
 
     pub fn person_roles(&self) -> Option<Vec<Rc<PersonRoleDto>>> {
         self.caches.borrow().person_roles.values()
     }
 
+    pub fn person_role(&self, id: i64) -> Option<Rc<PersonRoleDto>> {
+        self.caches.borrow().person_roles.get(id)
+    }
+
     pub fn users(&self) -> Option<Vec<Rc<UserDto>>> {
         self.caches.borrow().users.values()
     }
 
+    pub fn user(&self, id: i64) -> Option<Rc<UserDto>> {
+        self.caches.borrow().users.get(id)
+    }
+
     pub fn ranks(&self) -> Option<Vec<Rc<RankDto>>> {
         self.caches.borrow().ranks.values()
+    }
+
+    pub fn rank(&self, id: i64) -> Option<Rc<RankDto>> {
+        self.caches.borrow().ranks.get(id)
     }
 
     /// The rank the user gave the serie, once the ranks they gave are loaded.
@@ -211,7 +236,6 @@ impl Store {
             app,
             Domain::Ranks,
             |c| &mut c.ranks,
-            |rank| rank.id,
             |api| async move { api.ranks().await },
         );
     }
@@ -225,7 +249,6 @@ impl Store {
             app,
             Domain::Users,
             |c| &mut c.users,
-            |user| user.id,
             |api| async move {
                 let ids = api.user_ids().await?;
                 fetch_each(ids, move |id| {
@@ -243,7 +266,6 @@ impl Store {
             app,
             Domain::Libraries,
             |c| &mut c.libraries,
-            |library| library.id,
             |api| async move {
                 let ids = api.library_ids().await?;
                 fetch_each(ids, move |id| {
@@ -266,7 +288,6 @@ impl Store {
             app,
             Domain::Tags,
             |c| &mut c.tags,
-            |tag| tag.id,
             |api| async move {
                 let ids = api.tag_ids().await?;
                 fetch_each(ids, move |id| {
@@ -283,14 +304,12 @@ impl Store {
             app,
             Domain::Persons,
             |c| &mut c.persons,
-            |person| person.id,
             |api| async move { api.persons().await },
         );
         self.ensure_catalog(
             app,
             Domain::PersonRoles,
             |c| &mut c.person_roles,
-            |role| role.id,
             |api| async move { api.person_roles().await },
         );
     }
@@ -300,20 +319,16 @@ impl Store {
         app: &Rc<App>,
         domain: Domain,
         catalog: fn(&mut Caches) -> &mut Catalog<T>,
-        id: fn(&T) -> i64,
         fetch: impl Fn(Arc<ManaxApi>) -> F + 'static,
     ) where
-        T: Send + 'static,
+        T: Entry + Send + 'static,
         F: Future<Output = Result<Vec<T>, ApiError>> + Send + 'static,
     {
         self.load(
             app,
             move |c| catalog(c).start(false),
             fetch,
-            move |c, result| {
-                let by_id = |items: Vec<T>| items.into_iter().map(|item| (id(&item), Rc::new(item))).collect();
-                catalog(c).finish(result.map(by_id))
-            },
+            move |c, result| catalog(c).finish(result.map(Ordered::from_iter)),
             move |app, failure| {
                 let change = match failure {
                     None => Change::Catalog(domain),

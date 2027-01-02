@@ -370,8 +370,7 @@ fn show_supported(app: &Rc<App>) {
 fn show_options(app: &Rc<App>) {
     let window = app.window();
     let data = window.global::<SourcesData>();
-    let mut libraries = app.store().libraries().unwrap_or_default();
-    libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+    let libraries = app.store().libraries().unwrap_or_default();
     let names: Vec<SharedString> = libraries.iter().map(|library| library.name.as_str().into()).collect();
     data.set_library_names(ModelRc::from(Rc::new(VecModel::from(names))));
     let mut state = app.sources.state.borrow_mut();
@@ -399,13 +398,7 @@ fn show_series(app: &Rc<App>) {
     let mut series = app.store().series().unwrap_or_default();
     let state = app.sources.state.borrow();
     series.retain(|serie| filter.is_empty() || serie.title.to_lowercase().contains(filter.trim()));
-    series.sort_by(|a, b| {
-        let picked = |id| !state.picked.contains(id);
-        picked(&a.id)
-            .cmp(&picked(&b.id))
-            .then_with(|| collate::compare(&a.title, &b.title))
-            .then(a.id.cmp(&b.id))
-    });
+    series.sort_by_key(|serie| !state.picked.contains(&serie.id));
     data.set_series_matching(int(series.len()));
     let rows: Vec<SourceSerieRow> = series
         .iter()
@@ -550,7 +543,6 @@ fn chosen_series(app: &Rc<App>, data: &SourcesData) -> Vec<i64> {
         PICKED => series.retain(|serie| state.picked.contains(&serie.id)),
         _ => {}
     }
-    series.sort_by(|a, b| collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));
     series.iter().map(|serie| serie.id).collect()
 }
 

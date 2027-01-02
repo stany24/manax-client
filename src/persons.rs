@@ -6,19 +6,18 @@ use std::rc::Rc;
 
 use manax_library::dto::permission::Permission;
 use manax_library::dto::person::PersonCreateDto;
-use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleDto, PersonRoleUpdateDto};
+use manax_library::dto::person_role::{PersonRoleCreateDto, PersonRoleUpdateDto};
 use slint::{ComponentHandle, Model, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Pictured, Slots};
-use crate::browse::full_name;
 use crate::models::patch;
 use crate::person::PersonForm;
 use crate::popup::{self, NameForm, Popup};
-use crate::store::{Change, Domain, Stage};
+use crate::store::{Change, Domain, Stage, full_name};
 use crate::ui_int::{from_ui, to_ui};
 use crate::view::{self, View};
-use crate::{AppWindow, PersonCard, PersonRow, PersonsData, PopupKind, RoleRow, collate};
+use crate::{AppWindow, PersonCard, PersonRow, PersonsData, PopupKind, RoleRow};
 
 /// In logical pixels.
 const POSTER: (f32, f32) = (150.0, 200.0);
@@ -131,7 +130,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_edit_role(bind!(app, |app, id| {
         let id = i64::from(id);
-        let Some(role) = role(&app, id) else { return };
+        let Some(role) = app.store().person_role(id) else {
+            return;
+        };
         let popup = Popup::checked(
             PopupKind::Role,
             NameForm(role.name.clone()),
@@ -143,7 +144,9 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_delete_role(bind!(app, |app, id| {
         let id = i64::from(id);
-        let Some(role) = role(&app, id) else { return };
+        let Some(role) = app.store().person_role(id) else {
+            return;
+        };
         let popup = Popup::confirmation(PopupKind::DeleteRole, &role.name, move |api| async move {
             api.delete_person_role(id).await
         });
@@ -173,10 +176,6 @@ fn role_of(name: String) -> Option<PersonRoleCreateDto> {
 
 fn role_update_of(name: String) -> Option<PersonRoleUpdateDto> {
     Some(PersonRoleUpdateDto { name }).filter(PersonRoleUpdateDto::is_valid)
-}
-
-fn role(app: &App, id: i64) -> Option<Rc<PersonRoleDto>> {
-    app.store().person_roles()?.into_iter().find(|role| role.id == id)
 }
 
 /// Binds the page to the persons view, loads what is missing and puts the scroll position back.
@@ -229,8 +228,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     data.set_can_write_roles(store.can(Permission::WritePersonRoles));
     data.set_can_delete_roles(store.can(Permission::DeletePersonRoles));
 
-    let mut roles = store.person_roles().unwrap_or_default();
-    roles.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+    let roles = store.person_roles().unwrap_or_default();
     let roles = roles
         .iter()
         .map(|role| RoleRow {
@@ -256,7 +254,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
     } else {
         Default::default()
     });
-    let mut cards: Vec<PersonCard> = persons
+    let cards: Vec<PersonCard> = persons
         .iter()
         .map(|person| PersonCard {
             id: to_ui(person.id),
@@ -268,8 +266,6 @@ fn render(app: &Rc<App>, page: &Rc<PersonsPage>) {
                 .unwrap_or_default(),
         })
         .collect();
-    // By the name shown, not last name then first name.
-    cards.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     state.show(cards);
 
     drop(state);

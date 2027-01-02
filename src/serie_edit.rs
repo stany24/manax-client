@@ -18,14 +18,12 @@ use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Fetched};
-use crate::browse::full_name;
 use crate::popup::{self, Form, OpenPopup, Popup};
 use crate::prepare;
-use crate::store::{Change, Stage};
+use crate::store::{Change, Stage, full_name};
 use crate::ui_int::{to_ui, ui_index};
 use crate::{
     AgeOption, AppWindow, InverseRow, Pick, PickGroup, PopupData, PopupKind, SerieEditData, TitleRow, VolumeEditRow,
-    collate,
 };
 
 /// The fields holding several things, as the view numbers them.
@@ -263,8 +261,7 @@ impl Form for SerieForm {
         data.set_title(self.serie.title.as_str().into());
         data.set_description(self.serie.description.as_str().into());
         data.set_status(self.serie.status as i32);
-        let mut libraries = store.libraries().unwrap_or_default();
-        libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+        let libraries = store.libraries().unwrap_or_default();
         data.set_libraries(options(libraries.iter().map(|library| (library.id, &library.name))));
         data.set_library(self.serie.library_id.map_or(-1, to_ui));
         // Offered once they are loaded.
@@ -330,13 +327,12 @@ impl Form for SerieForm {
 fn show(app: &Rc<App>, serie_id: i64, volumes: Option<Vec<VolumeDto>>) {
     let store = app.store();
     let Some(serie) = store.serie(serie_id) else { return };
-    let mut roles: Vec<(i64, String)> = store
+    let roles: Vec<(i64, String)> = store
         .person_roles()
         .unwrap_or_default()
         .iter()
         .map(|role| (role.id, role.name.clone()))
         .collect();
-    roles.sort_by(|a, b| collate::compare(&a.1, &b.1).then(a.0.cmp(&b.0)));
 
     let edit = Rc::new(Edit {
         serie_id,
@@ -435,7 +431,7 @@ impl Edit {
 fn candidates(app: &Rc<App>, edit: &Edit, field: i32) -> Vec<(i64, String, Color)> {
     let store = app.store();
     let none = Color::default();
-    let mut all: Vec<(i64, String, Color)> = match field {
+    match field {
         TAGS => store
             .tags()
             .unwrap_or_default()
@@ -458,9 +454,7 @@ fn candidates(app: &Rc<App>, edit: &Edit, field: i32) -> Vec<(i64, String, Color
             .filter(|serie| serie.id != edit.serie_id)
             .map(|serie| (serie.id, serie.title.clone(), none))
             .collect(),
-    };
-    all.sort_by(|a, b| collate::compare(&a.1, &b.1).then(a.0.cmp(&b.0)));
-    all
+    }
 }
 
 /// The names holding what was searched, those chosen aside.

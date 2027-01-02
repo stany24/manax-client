@@ -12,7 +12,6 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Pictured, Slots};
-use crate::browse::full_name;
 use crate::manga_updates::{self, Author, Candidate};
 use crate::models::patch;
 use crate::navigation::Page;
@@ -20,7 +19,7 @@ use crate::notices;
 use crate::popup::{self, Form, Popup};
 use crate::prepare;
 use crate::runtime::background;
-use crate::store::{Change, Domain};
+use crate::store::{Change, Domain, full_name};
 use crate::ui_int::{to_ui, ui_index};
 use crate::view::{self, View};
 use crate::{AppWindow, LinkedCard, PersonData, PopupData, PopupKind, RoleRow};
@@ -78,7 +77,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_edit(bind!(app, |app| {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
-        let Some(person) = person(&app, id) else { return };
+        let Some(person) = app.store().person(id) else { return };
         let form = PersonForm {
             first_name: person.first_name.clone(),
             last_name: person.last_name.clone(),
@@ -99,7 +98,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_delete(bind!(app, |app| {
         let Some(page) = app.current_person() else { return };
         let id = page.person_id;
-        let Some(person) = person(&app, id) else { return };
+        let Some(person) = app.store().person(id) else { return };
         let popup = Popup::confirmation(PopupKind::DeletePerson, full_name(&person), move |api| async move {
             api.delete_person(id).await
         })
@@ -184,10 +183,6 @@ fn update_of(form: PersonForm) -> Option<PersonUpdateDto> {
     Some(person).filter(PersonUpdateDto::is_valid)
 }
 
-fn person(app: &App, id: i64) -> Option<Rc<PersonDto>> {
-    app.store().persons()?.into_iter().find(|person| person.id == id)
-}
-
 /// The name MangaUpdates is asked about: the real one, else the pseudonym.
 fn search_name(person: &PersonDto) -> String {
     let real = format!("{} {}", person.first_name, person.last_name);
@@ -217,7 +212,7 @@ fn enrich(app: &Rc<App>, page: &Rc<PersonPage>) {
     if page.state.borrow().enriching {
         return;
     }
-    let Some(person) = person(app, page.person_id) else {
+    let Some(person) = app.store().person(page.person_id) else {
         return;
     };
     set_enriching(app, page, true);
@@ -286,7 +281,7 @@ async fn apply(app: &Rc<App>, person_id: i64, author_id: i64) {
         return;
     }
     // Signed out or deleted meanwhile.
-    let (Some(session), Some(person)) = (app.session(), person(app, person_id)) else {
+    let (Some(session), Some(person)) = (app.session(), app.store().person(person_id)) else {
         return;
     };
     let mut done = true;
@@ -405,7 +400,7 @@ fn render(app: &Rc<App>, page: &Rc<PersonPage>) {
     data.set_can_write(store.can(Permission::WritePersons));
     data.set_can_delete(store.can(Permission::DeletePersons));
 
-    let person = person(app, page.person_id);
+    let person = app.store().person(page.person_id);
     data.set_known(person.is_some());
     let mut state = page.state.borrow_mut();
     let Some(person) = person else {

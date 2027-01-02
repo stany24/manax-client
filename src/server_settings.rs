@@ -25,7 +25,7 @@ use crate::ui_int::to_ui;
 use crate::view::{self, View};
 use crate::{
     AgeRatingRow, AppWindow, FeatureRow, NamedRow, PopupData, PopupKind, SavePointDeletionData, ServerSettingsData,
-    ServerSettingsTab, collate, notices,
+    ServerSettingsTab, notices,
 };
 use crate::{backup, limits, migration, sources};
 
@@ -185,7 +185,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     data.on_apply_issues(on(|app, _| apply(app, Tab::Issues)));
     data.on_create_library(on(|app, _| edit_library(app, None)));
     data.on_edit_library(on_id(|app, _, id| {
-        if let Some(library) = library(app, id) {
+        if let Some(library) = app.store().library(id) {
             edit_library(app, Some(library));
         }
     }));
@@ -287,10 +287,6 @@ fn apply_features(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     });
 }
 
-fn library(app: &App, id: i64) -> Option<Rc<LibraryDto>> {
-    app.store().libraries()?.into_iter().find(|library| library.id == id)
-}
-
 /// The fields of a library.
 struct LibraryForm {
     name: String,
@@ -335,7 +331,7 @@ fn edit_library(app: &Rc<App>, library: Option<Rc<LibraryDto>>) {
 }
 
 fn delete_library(app: &Rc<App>, id: i64) {
-    let Some(library) = library(app, id) else { return };
+    let Some(library) = app.store().library(id) else { return };
     let popup = Popup::confirmation(PopupKind::DeleteLibrary, &library.name, move |api| async move {
         api.delete_library(id).await
     });
@@ -619,7 +615,7 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
     data.set_status(state.settings.stage().status(|_| "").into());
 
     let libraries = store.library_stage();
-    let mut libraries = match libraries {
+    let libraries = match libraries {
         Stage::Ready(libraries) => {
             let empty = if libraries.is_empty() { "NoLibraries" } else { "" };
             data.set_libraries_status(empty.into());
@@ -630,7 +626,6 @@ fn render(app: &Rc<App>, page: &Rc<ServerSettingsPage>) {
             Vec::new()
         }
     };
-    libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     let rows = libraries
         .iter()
         .map(|library| NamedRow {

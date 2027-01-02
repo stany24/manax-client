@@ -21,17 +21,16 @@ use slint::{Color, ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Pictured, Slots};
-use crate::browse::full_name;
 use crate::models::patch;
 use crate::navigation::Page;
 use crate::popup::{self, Form, Popup};
 use crate::reader::ReaderPage;
-use crate::store::{Change, Stage, Store};
+use crate::store::{Change, Stage, Store, full_name};
 use crate::ui_int::{chapter_to_ui, to_ui};
 use crate::view::{self, View};
 use crate::{
     AppWindow, ChapterOrder, LinkedCard, OtherTitle, PersonChip, PopupData, PopupKind, SerieData, SeriePageRow,
-    SerieRowKind, TagChip, categories, collate, ranks, replace, report, serie_edit, special,
+    SerieRowKind, TagChip, categories, ranks, replace, report, serie_edit, special,
 };
 
 /// The sizes of the images, in logical pixels.
@@ -523,7 +522,7 @@ fn render(app: &Rc<App>, page: &Rc<SeriePage>) {
     data.set_rank(
         store
             .my_rank(page.serie_id)
-            .and_then(|id| store.ranks()?.into_iter().find(|rank| rank.id == id))
+            .and_then(|id| store.rank(id))
             .map_or_else(Default::default, |rank| rank.name.as_str().into()),
     );
     data.set_tab(state.tab);
@@ -669,7 +668,6 @@ fn person_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<PersonChip> {
 pub fn tag_chips(app: &Rc<App>, serie: &SerieDto) -> Vec<TagChip> {
     let mut tags = app.store().tags().unwrap_or_default();
     tags.retain(|tag| serie.tag_ids.contains(&tag.id));
-    tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
     tags.iter()
         .map(|tag| TagChip {
             name: tag.name.as_str().into(),

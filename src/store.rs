@@ -36,6 +36,7 @@ mod changes;
 mod fetch;
 mod issues;
 mod loaded_form;
+mod ordered;
 #[cfg(test)]
 mod real_server_tests;
 mod resource;
@@ -46,6 +47,7 @@ pub use changes::{Change, Domain, Uploads};
 use changes::{Effect, IssueKind, Notice};
 use fetch::{Outcome, drive};
 pub use loaded_form::LoadedForm;
+pub use ordered::full_name;
 use resource::Finish;
 pub use resource::{Load, Stage};
 

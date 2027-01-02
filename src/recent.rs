@@ -17,12 +17,11 @@ use slint::{ComponentHandle, ModelRc, Timer, VecModel};
 
 use crate::app::{App, bind};
 use crate::artwork::{self, Decode, Picture, Pictured, Slot, Slots};
-use crate::browse::full_name;
 use crate::home_rating::{self, HomeLimit};
 use crate::models::patch;
 use crate::open_chapter::OpenChapter;
 use crate::serie_page::tag_chips;
-use crate::store::{self, Change, Load};
+use crate::store::{self, Change, Load, full_name};
 use crate::ui_int::{chapter_to_ui, from_ui, to_ui};
 use crate::{AppWindow, BrowseData, CardMetrics, ContinueCard, FeaturedCard, PersonChip, RecentCard};
 

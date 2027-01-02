@@ -161,19 +161,14 @@ impl App {
         let Some(user) = user.as_ref() else {
             return UserRole::User;
         };
-        let users = self.store.users().unwrap_or_default();
-        users
-            .iter()
-            .find(|other| other.id == user.id)
-            .map_or(user.role, |other| other.role)
+        self.store.user(user.id).map_or(user.role, |other| other.role)
     }
 
     /// The age rating of the signed-in user, by id; the one in the users once loaded, as for the role.
     pub fn age_rating(&self) -> Option<i64> {
         let user = self.user.borrow();
         let user = user.as_ref()?;
-        let users = self.store.users().unwrap_or_default();
-        let current = users.iter().find(|other| other.id == user.id);
+        let current = self.store.user(user.id);
         Some(current.map_or(user.age_rating_id, |other| other.age_rating_id))
     }
 

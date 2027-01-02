@@ -23,33 +23,34 @@ use manax_library::dto::volume::VolumeDto;
 use manax_library::notification::Notification;
 
 use super::changes::{Change, Domain, Effect, IssueKind, Notice, Uploads};
+use super::ordered::{Entry, Ordered};
 use super::resource::{Finish, Load, Stage};
 
 /// A list of issues or problems of the server: loaded as a whole, then patched.
 pub(super) type IssueList<T> = Load<Vec<T>>;
-/// A whole list of the server, kept by id.
-pub(super) type Catalog<T> = Load<HashMap<i64, Rc<T>>>;
+/// A whole list of the server, in its order.
+pub(super) type Catalog<T> = Load<Ordered<T>>;
 
-impl<T: 'static> Load<HashMap<i64, Rc<T>>> {
-    pub(super) fn upsert(&mut self, id: i64, item: T) {
+impl<T: Entry + 'static> Load<Ordered<T>> {
+    pub(super) fn upsert(&mut self, item: T) {
         let item = Rc::new(item);
-        self.patch(move |items| {
-            items.insert(id, item.clone());
-        });
+        self.patch(move |items| items.insert(item.clone()));
     }
 
     pub(super) fn remove(&mut self, id: i64) {
-        self.patch(move |items| {
-            items.remove(&id);
-        });
+        self.patch(move |items| items.remove(id));
+    }
+
+    pub(super) fn get(&self, id: i64) -> Option<Rc<T>> {
+        self.value()?.get(id).cloned()
     }
 
     pub(super) fn values(&self) -> Option<Vec<Rc<T>>> {
-        self.value().map(|items| items.values().cloned().collect())
+        self.value().map(Ordered::to_vec)
     }
 
     pub(super) fn list(&self) -> Stage<Vec<Rc<T>>> {
-        self.stage().map(|items| items.values().cloned().collect())
+        self.stage().map(Ordered::to_vec)
     }
 }
 
@@ -259,7 +260,7 @@ impl Caches {
     pub(super) fn serie_changed(&mut self, serie: SerieDto) -> Vec<Change> {
         let id = serie.id;
         // An unknown serie may have just become visible (its age rating was lowered): it is added too.
-        self.series.upsert(id, serie);
+        self.series.upsert(serie);
         vec![Change::Serie(id)]
     }
 
@@ -381,7 +382,7 @@ impl Caches {
     pub(super) fn catalog_changed(&mut self, event: Notification) -> Vec<Change> {
         let domain = match event {
             Notification::LibraryCreated(library) | Notification::LibraryUpdated(library) => {
-                self.libraries.upsert(library.id, library);
+                self.libraries.upsert(library);
                 Domain::Libraries
             }
             Notification::LibraryDeleted(id) => {
@@ -389,7 +390,7 @@ impl Caches {
                 Domain::Libraries
             }
             Notification::TagCreated(tag) | Notification::TagUpdated(tag) => {
-                self.tags.upsert(tag.id, tag);
+                self.tags.upsert(tag);
                 Domain::Tags
             }
             Notification::TagDeleted(id) => {
@@ -397,7 +398,7 @@ impl Caches {
                 Domain::Tags
             }
             Notification::PersonCreated(person) | Notification::PersonUpdated(person) => {
-                self.persons.upsert(person.id, person);
+                self.persons.upsert(person);
                 Domain::Persons
             }
             Notification::PersonDeleted(id) => {
@@ -405,7 +406,7 @@ impl Caches {
                 Domain::Persons
             }
             Notification::PersonRoleCreated(role) | Notification::PersonRoleUpdated(role) => {
-                self.person_roles.upsert(role.id, role);
+                self.person_roles.upsert(role);
                 Domain::PersonRoles
             }
             Notification::PersonRoleDeleted(id) => {
@@ -413,7 +414,7 @@ impl Caches {
                 Domain::PersonRoles
             }
             Notification::UserCreated(user) | Notification::UserUpdated(user) => {
-                self.users.upsert(user.id, user);
+                self.users.upsert(user);
                 Domain::Users
             }
             Notification::UserDeleted(id) => {
@@ -421,7 +422,7 @@ impl Caches {
                 Domain::Users
             }
             Notification::RankCreated(rank) | Notification::RankUpdated(rank) => {
-                self.ranks.upsert(rank.id, rank);
+                self.ranks.upsert(rank);
                 Domain::Ranks
             }
             Notification::RankDeleted(id) => {
@@ -607,6 +608,7 @@ mod tests {
     use manax_library::dto::volume::VolumeDto;
     use manax_library::notification::Notification;
 
+    use super::super::ordered::Ordered;
     use super::{Caches, Change, Domain, Effect, Finish, IssueKind, Load, Notice, Stage, Uploads};
 
     fn serie(id: i64, title: &str) -> SerieDto {
@@ -637,7 +639,7 @@ mod tests {
 
     fn loaded() -> Caches {
         let mut caches = Caches {
-            series: Load::loaded([serie(1, "A"), serie(2, "B")].map(|s| (s.id, s.into())).into()),
+            series: Load::loaded(Ordered::from_iter([serie(1, "A"), serie(2, "B")])),
             ..Caches::default()
         };
         caches.chapters.entry(1).or_default().start(false);
@@ -660,7 +662,7 @@ mod tests {
         let changes = changes(&mut caches, Notification::SerieUpdated(Box::new(serie(2, "Renamed"))));
         assert_eq!(changes, [Change::Serie(2)]);
         let series = caches.series.value().unwrap();
-        assert_eq!(series[&2].title, "Renamed");
+        assert_eq!(series.get(2).unwrap().title, "Renamed");
     }
 
     #[test]
@@ -668,7 +670,7 @@ mod tests {
         let mut caches = loaded();
         changes(&mut caches, Notification::SerieUpdated(Box::new(serie(3, "C"))));
         let series = caches.series.value().unwrap();
-        assert!(series.contains_key(&3));
+        assert!(series.get(3).is_some());
     }
 
     #[test]
@@ -1059,7 +1061,7 @@ mod tests {
         assert!(!caches.volumes.contains_key(&1));
         assert!(caches.volumes.contains_key(&2));
         let series = caches.series.value().unwrap();
-        assert!(!series.contains_key(&1) && series.contains_key(&2));
+        assert!(series.get(1).is_none() && series.get(2).is_some());
     }
 
     #[test]
@@ -1140,7 +1142,7 @@ mod tests {
         caches.tags.finish(Err(ApiError::Unreachable));
         assert_eq!(caches.tags.list(), Stage::Failed("Unreachable".to_owned()));
         caches.ranks.start(false);
-        caches.ranks.finish(Ok(HashMap::new()));
+        caches.ranks.finish(Ok(Ordered::default()));
         assert_eq!(caches.ranks.list(), Stage::Ready(Vec::new()));
         assert!(matches!(caches.persons.list(), Stage::Loading));
         assert!(matches!(caches.users.list(), Stage::Loading));
@@ -1325,15 +1327,18 @@ mod tests {
             caches.apply(event);
         }
 
-        let series = [serie(1, "A"), serie(2, "B")].map(|s| (s.id, s.into())).into();
+        let series = Ordered::from_iter([serie(1, "A"), serie(2, "B")]);
         caches.series.finish(Ok(series));
-        caches.tags.finish(Ok([(4, std::rc::Rc::new(tag(4, "Old")))].into()));
+        caches.tags.finish(Ok(Ordered::from_iter([tag(4, "Old")])));
         caches.finish_chapters(1, Ok(vec![chapter(11, 1, 1), chapter(12, 1, 2)]));
         let volumes = caches.volumes.get_mut(&1).unwrap();
         volumes.finish(Ok(vec![volume(5, 9)].into()));
 
         let series = caches.series.value().unwrap();
-        assert_eq!((series.len(), series[&1].title.as_str()), (1, "Renamed"));
+        assert_eq!(
+            (series.to_vec().len(), series.get(1).unwrap().title.as_str()),
+            (1, "Renamed")
+        );
         assert_eq!(caches.tags.values().unwrap()[0].name, "New");
         assert_eq!(caches.tags.values().unwrap().len(), 1);
         assert_eq!(numbers(&caches, 1), [12, 13]);

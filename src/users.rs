@@ -53,14 +53,14 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     data.on_edit(bind!(app, |app, id| {
-        if let Some(user) = user(&app, i64::from(id)) {
+        if let Some(user) = app.store().user(i64::from(id)) {
             edit(&app, &user);
         }
     }));
 
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
-        let Some(user) = user(&app, id) else { return };
+        let Some(user) = app.store().user(id) else { return };
         let popup = Popup::confirmation(PopupKind::DeleteUser, &user.username, move |api| async move {
             api.delete_user(id).await
         });
@@ -77,10 +77,6 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
         let id = i64::from(app.window().global::<UserFormData>().get_id());
         popup::confirm_then(&app, move |app| edit_permissions(app, id));
     }));
-}
-
-fn user(app: &App, id: i64) -> Option<Rc<UserDto>> {
-    app.store().users()?.into_iter().find(|user| user.id == id)
 }
 
 fn role_of(number: i32) -> UserRole {

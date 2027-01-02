@@ -496,8 +496,7 @@ fn render(app: &Rc<App>, page: &Rc<IssuesPage>) {
     let chips = type_chips(store, &state.filters, counts.as_ref());
     patch(&state.types, chips, |chip| chip.id.clone());
 
-    let mut libraries = store.libraries().unwrap_or_default();
-    libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+    let libraries = store.libraries().unwrap_or_default();
     let libraries = libraries
         .iter()
         .map(|library| NamedRow {

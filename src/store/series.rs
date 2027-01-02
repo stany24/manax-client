@@ -13,11 +13,12 @@ use manax_library::dto::volume::VolumeDto;
 use super::Store;
 use super::caches::by_start;
 use super::changes::Change;
+use super::ordered::Ordered;
 use super::resource::{Load, Stage};
 use crate::app::App;
 
 impl Store {
-    /// The visible series, once loaded.
+    /// The visible series by title, once loaded.
     pub fn series(&self) -> Option<Vec<Rc<SerieDto>>> {
         let caches = self.caches.borrow();
         caches.series.values()
@@ -28,7 +29,7 @@ impl Store {
     }
 
     pub fn serie(&self, id: i64) -> Option<Rc<SerieDto>> {
-        self.caches.borrow().series.value()?.get(&id).cloned()
+        self.caches.borrow().series.get(id)
     }
 
     /// The chapters of a serie by number, once loaded.
@@ -124,10 +125,7 @@ impl Store {
                 let ids = api.serie_ids().await?;
                 api.series(&ids).await
             },
-            |c, result| {
-                let by_id = |series: Vec<SerieDto>| series.into_iter().map(|s| (s.id, Rc::new(s))).collect();
-                c.series.finish(result.map(by_id))
-            },
+            |c, result| c.series.finish(result.map(Ordered::from_iter)),
             |app, failure| {
                 let change = failure.map_or(Change::SeriesLoaded, Change::SeriesFailed);
                 app.store().dispatch(app, &[change]);

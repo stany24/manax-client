@@ -44,9 +44,7 @@ impl Client {
         assert!(self.caches.series.start(false));
         let ids = self.api.serie_ids().await.unwrap();
         let series = self.api.series(&ids).await.unwrap();
-        self.caches
-            .series
-            .finish(Ok(series.into_iter().map(|serie| (serie.id, serie.into())).collect()));
+        self.caches.series.finish(Ok(series.into_iter().collect()));
         assert!(self.caches.chapters.entry(serie_id).or_default().start(false));
         let loaded = chapters(&self.api, serie_id).await;
         self.caches.finish_chapters(serie_id, Ok(loaded));
@@ -80,7 +78,7 @@ fn numbers(caches: &Caches, serie_id: i64) -> Vec<Option<u32>> {
 }
 
 fn title(caches: &Caches, serie_id: i64) -> Option<&str> {
-    Some(caches.series.value()?.get(&serie_id)?.title.as_str())
+    Some(caches.series.value()?.get(serie_id)?.title.as_str())
 }
 
 async fn upload(api: &ManaxApi, serie_id: i64, number: u32) {
@@ -113,7 +111,7 @@ fn what_another_session_changes_shows_without_loading_again() {
         upload(&other, first, 1).await;
         let effects = client
             .until("the chapter", |_, caches| {
-                let counted = caches.series.value().unwrap()[&first].chapter_count == 2;
+                let counted = caches.series.get(first).unwrap().chapter_count == 2;
                 counted && numbers(caches, first) == [Some(1), Some(2)]
             })
             .await;
@@ -145,9 +143,7 @@ fn what_another_session_changes_shows_without_loading_again() {
         };
         let tag_id = other.create_tag(&tag).await.unwrap();
         client
-            .until("the tag", |_, caches| {
-                caches.tags.value().is_some_and(|tags| tags.contains_key(&tag_id))
-            })
+            .until("the tag", |_, caches| caches.tags.get(tag_id).is_some())
             .await;
 
         other.delete_chapter(chapter_id).await.unwrap();

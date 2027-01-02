@@ -59,7 +59,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_edit(bind!(app, |app, id| {
         let id = i64::from(id);
-        let Some(rank) = rank(&app, id) else { return };
+        let Some(rank) = app.store().rank(id) else { return };
         let form = LevelForm {
             name: rank.name.clone(),
             value: rank.value.to_string(),
@@ -72,7 +72,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
 
     data.on_delete(bind!(app, |app, id| {
         let id = i64::from(id);
-        let Some(rank) = rank(&app, id) else { return };
+        let Some(rank) = app.store().rank(id) else { return };
         let ranks = app.store().ranks().unwrap_or_default();
         let (above, below) = neighbours(&ranks, &rank);
         let name = |rank: Option<&RankDto>| rank.map(|rank| rank.name.clone()).unwrap_or_default();
@@ -149,10 +149,6 @@ fn update_of((name, value): (String, i32)) -> Option<RankUpdateDto> {
     Some(RankUpdateDto { value, name }).filter(RankUpdateDto::is_valid)
 }
 
-fn rank(app: &App, id: i64) -> Option<Rc<RankDto>> {
-    app.store().ranks()?.into_iter().find(|rank| rank.id == id)
-}
-
 /// The ranks just above and just below by level, the ones a deletion can move the series to: the server picks the same
 /// from the levels.
 fn neighbours<'a>(ranks: &'a [Rc<RankDto>], rank: &RankDto) -> (Option<&'a RankDto>, Option<&'a RankDto>) {
@@ -169,9 +165,8 @@ fn neighbours<'a>(ranks: &'a [Rc<RankDto>], rank: &RankDto) -> (Option<&'a RankD
 
 /// Lets the user pick the rank of a serie: the ranks from the best, the current one chosen.
 pub fn choose(app: &Rc<App>, serie_id: i64) {
-    let Some(mut ranks) = app.store().ranks() else { return };
+    let Some(ranks) = app.store().ranks() else { return };
     let current = app.store().my_rank(serie_id);
-    ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
     let popup = Popup::new(
         PopupKind::ChooseRank,
         ChoiceForm { ranks, current },
@@ -222,8 +217,7 @@ fn render(app: &Rc<App>, page: &Rc<RanksPage>) {
     data.set_can_delete(store.can(Permission::DeleteRanks));
 
     let state = page.state.borrow();
-    let status = store.rank_stage().status(|mut ranks| {
-        ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
+    let status = store.rank_stage().status(|ranks| {
         let rows = ranks
             .iter()
             .map(|rank| RankRow {

@@ -18,8 +18,8 @@ use crate::popup::{self, Form, OpenPopup, Popup};
 use crate::series::{self, SeriesPage};
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::{
-    AgeOption, AppWindow, BrowseData, BulkAction, FailureRow, PopupData, PopupKind, TagOption, categories, collate,
-    notices, sources,
+    AgeOption, AppWindow, BrowseData, BulkAction, FailureRow, PopupData, PopupKind, TagOption, categories, notices,
+    sources,
 };
 
 /// The serie and the title of each serie selected, in the order shown.
@@ -304,8 +304,7 @@ impl Form for RankForm {
 }
 
 fn rank(app: &Rc<App>, selected: Selected) {
-    let Some(mut ranks) = app.store().ranks() else { return };
-    ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
+    let Some(ranks) = app.store().ranks() else { return };
     let form = RankForm(ranks.iter().map(|rank| (rank.id, rank.name.clone())).collect());
     let series = ids(&selected);
     let send = move |api: Arc<ManaxApi>, rank_id| {
@@ -395,24 +394,16 @@ impl Form for EditForm {
     }
 }
 
-/// Pairs of id and name, by name.
-fn by_name(mut items: Vec<(i64, String)>) -> Vec<(i64, String)> {
-    items.sort_by(|a, b| collate::compare(&a.1, &b.1).then(a.0.cmp(&b.0)));
-    items
-}
-
 fn edit(app: &Rc<App>, selected: Selected) {
     let store = app.store();
     let libraries = store.libraries().map(|libraries| {
-        by_name(
-            libraries
-                .iter()
-                .map(|library| (library.id, library.name.clone()))
-                .collect(),
-        )
+        libraries
+            .iter()
+            .map(|library| (library.id, library.name.clone()))
+            .collect()
     });
     let tags = store.tags().unwrap_or_default();
-    let tags = by_name(tags.iter().map(|tag| (tag.id, tag.name.clone())).collect());
+    let tags = tags.iter().map(|tag| (tag.id, tag.name.clone())).collect();
     let form = EditForm {
         series: ids(&selected).to_vec(),
         libraries,

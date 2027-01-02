@@ -168,7 +168,6 @@ fn show_options(app: &Rc<App>, candidates: &[SerieLinkCandidateDto], canceled: A
     } else {
         let mut series = app.store().series().unwrap_or_default();
         series.retain(|serie| matches(serie, &query));
-        series.sort_by(|a, b| collate::compare(&a.title, &b.title));
         series
             .into_iter()
             .take(MAX_SEARCH_RESULTS)

@@ -2,7 +2,7 @@
 //! Loaded when the page is made. The days of the reads are in UTC: the client has no time zone database.
 
 use std::cell::{RefCell, RefMut};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use manax_library::chrono::{Datelike, Days, Months, NaiveDate};
@@ -306,20 +306,15 @@ fn distribution(ranks: &[Rc<RankDto>], given: &HashMap<i64, i64>) -> Vec<(String
         .collect()
 }
 
-/// The series of each rank, best rank first, and those without one (a rank no longer known counts as none); each by
-/// title.
+/// The series of each rank, and those without one (a rank no longer known counts as none), all in the order given.
 fn group<'a>(
     ranks: &'a [Rc<RankDto>],
     series: &'a [Rc<SerieDto>],
     given: &HashMap<i64, i64>,
 ) -> (Vec<(&'a RankDto, Vec<&'a SerieDto>)>, Vec<&'a SerieDto>) {
-    let mut ranks: Vec<&RankDto> = ranks.iter().map(|rank| &**rank).collect();
-    ranks.sort_by(|a, b| b.value.cmp(&a.value).then(a.id.cmp(&b.id)));
-    let mut series: Vec<&SerieDto> = series.iter().map(|serie| &**serie).collect();
-    series.sort_by(|a, b| crate::collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));
-    let mut tiers: Vec<(&RankDto, Vec<&SerieDto>)> = ranks.into_iter().map(|rank| (rank, Vec::new())).collect();
+    let mut tiers: Vec<(&RankDto, Vec<&SerieDto>)> = ranks.iter().map(|rank| (&**rank, Vec::new())).collect();
     let mut unranked = Vec::new();
-    for serie in series {
+    for serie in series.iter().map(|serie| &**serie) {
         let tier = given
             .get(&serie.id)
             .and_then(|rank| tiers.iter_mut().find(|(known, _)| known.id == *rank));
@@ -558,12 +553,9 @@ fn render_server(page: &Rc<ServerStatsPage>, app: &Rc<App>) {
     patch(&page.libraries, bars(&counts), |row| row.label.clone());
 
     // The series come with the store: only those it knows are listed, by title.
-    let mut never: Vec<_> = stats
-        .never_read_serie_ids
-        .iter()
-        .filter_map(|id| app.store().serie(*id))
-        .collect();
-    never.sort_by(|a, b| crate::collate::compare(&a.title, &b.title).then(a.id.cmp(&b.id)));
+    let ids: HashSet<i64> = stats.never_read_serie_ids.iter().copied().collect();
+    let mut never = app.store().series().unwrap_or_default();
+    never.retain(|serie| ids.contains(&serie.id));
     let posters = page.posters.borrow();
     let rows = never
         .iter()
@@ -639,14 +631,14 @@ mod tests {
     }
 
     #[test]
-    fn tiers_go_from_the_best_rank_each_by_title_the_rest_unranked() {
-        let ranks = [rank(1, 10), rank(2, 90), rank(3, 50)];
+    fn each_tier_and_the_rest_keep_the_order_given() {
+        let ranks = [rank(2, 90), rank(3, 50), rank(1, 10)];
         let series = [
-            serie(1, "Zeta"),
             serie(2, "alpha"),
             serie(3, "Beta"),
-            serie(4, "Gamma"),
             serie(5, "Delta"),
+            serie(4, "Gamma"),
+            serie(1, "Zeta"),
         ];
         // Serie 5 has a rank no longer known.
         let given = HashMap::from([(1, 2), (2, 2), (3, 1), (5, 99)]);

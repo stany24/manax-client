@@ -8,7 +8,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use manax_library::dto::permission::Permission;
-use manax_library::dto::person::PersonDto;
 use manax_library::dto::user_category::UserCategoryDto;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
@@ -19,7 +18,7 @@ use crate::home_rating;
 use crate::models::patch;
 use crate::recent::{self, Recent};
 use crate::series::{self, SeriesPage, Source};
-use crate::store::{Change, Domain, Load};
+use crate::store::{Change, Domain, Load, full_name};
 use crate::ui_int::{to_ui, ui_index};
 use crate::view::{self, View};
 use crate::{AppWindow, BrowseData, BrowseTab, PersonOption, TagOption, bulk, categories, collate};
@@ -340,10 +339,9 @@ fn category_source(page: &BrowsePage, id: i64) -> Source {
 pub fn sync_tabs(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let tabs: Vec<(i64, String)> = match &page.kind {
         Kind::Home(_) => {
-            let Some(mut libraries) = app.store().libraries() else {
+            let Some(libraries) = app.store().libraries() else {
                 return;
             };
-            libraries.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
             libraries
                 .into_iter()
                 .map(|library| (library.id, library.name.clone()))
@@ -409,8 +407,7 @@ fn show_filter(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let Some(grid) = page.grid() else { return };
     let window = app.window();
     let data = window.global::<BrowseData>();
-    let mut tags = app.store().tags().unwrap_or_default();
-    tags.sort_by(|a, b| collate::compare(&a.name, &b.name).then(a.id.cmp(&b.id)));
+    let tags = app.store().tags().unwrap_or_default();
     let tags = grid.with_filter(|filter| {
         data.set_search(filter.search.as_str().into());
         data.set_status_states(ModelRc::from(Rc::new(VecModel::from(
@@ -447,14 +444,13 @@ fn show_persons(app: &Rc<App>, page: &Rc<BrowsePage>) {
     let Some(grid) = page.grid() else { return };
     let window = app.window();
     let data = window.global::<BrowseData>();
-    let mut persons: Vec<(String, i64)> = app
+    let persons: Vec<(String, i64)> = app
         .store()
         .persons()
         .unwrap_or_default()
         .iter()
         .map(|person| (full_name(person), person.id))
         .collect();
-    persons.sort_by(|a, b| collate::compare(&a.0, &b.0).then(a.1.cmp(&b.1)));
     let chosen = grid.with_filter(|filter| filter.persons.clone());
     let query = page.state.borrow().person_query.trim().to_lowercase();
     let option = |(name, id): &(String, i64)| PersonOption {
@@ -482,18 +478,6 @@ fn show_persons(app: &Rc<App>, page: &Rc<BrowsePage>) {
 fn persons_on(app: &Rc<App>) -> bool {
     let store = app.store();
     store.allows(Permission::ReadPersons)
-}
-
-/// "First 'Pseudonym' Last".
-pub fn full_name(person: &PersonDto) -> String {
-    let (first, last, pseudonym) = (&person.first_name, &person.last_name, &person.pseudonym);
-    if pseudonym.trim().is_empty() {
-        format!("{first} {last}").trim().to_owned()
-    } else if first.trim().is_empty() && last.trim().is_empty() {
-        pseudonym.clone()
-    } else {
-        format!("{first} '{pseudonym}' {last}").trim().to_owned()
-    }
 }
 
 /// A tag or person that is gone no longer filters. `false` until they are loaded.
