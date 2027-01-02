@@ -13,7 +13,7 @@ use slint::ComponentHandle;
 
 use crate::app::App;
 use crate::popup::{self, Form, Popup};
-use crate::runtime::{background, compute};
+use crate::runtime::compute;
 use crate::ui_int::chapter_to_ui;
 use crate::upload_trash::server_folder_name;
 use crate::{ChapterReplacementData, PopupData, PopupKind, archives, notices, prepare, storage};
@@ -58,8 +58,12 @@ impl Form for ReplacementForm {
 }
 
 pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
-    let Some(api) = app.api() else { return };
-    let folder = folder_of(&storage::data_folder().join("replacements"), &api.authority(), chapter);
+    let Some(session) = app.session() else { return };
+    let folder = folder_of(
+        &storage::data_folder().join("replacements"),
+        &session.api().authority(),
+        chapter,
+    );
     let sent = match chapter.number {
         Some(number) => Replaced::Numbered(NewChapterDto {
             number,
@@ -84,7 +88,13 @@ pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
     let app = app.clone();
     App::spawn(async move {
         let destination = folder.clone();
-        let outcome = prepare(api, chapter_id, destination).await;
+        let Some(outcome) = session.ask(|api| prepare(api, chapter_id, destination)).await else {
+            return;
+        };
+        let outcome = outcome.map_err(|error| match error {
+            Unprepared::Server(error) => session.failed(&error),
+            Unprepared::Extraction => "ExtractZip".to_owned(),
+        });
         popup.update(&app, |window| {
             let data = window.global::<ChapterReplacementData>();
             match outcome {
@@ -101,17 +111,22 @@ pub fn open(app: &Rc<App>, chapter: &ChapterDto) {
     });
 }
 
-/// Downloads and extracts the chapter, unless its folder is there already. Fails with the key of the error.
-async fn prepare(api: Arc<ManaxApi>, chapter_id: i64, folder: PathBuf) -> Result<(), String> {
+/// Why a chapter is not in its folder.
+#[derive(Debug)]
+enum Unprepared {
+    Server(ApiError),
+    Extraction,
+}
+
+/// Downloads and extracts the chapter, unless its folder is there already.
+async fn prepare(api: Arc<ManaxApi>, chapter_id: i64, folder: PathBuf) -> Result<(), Unprepared> {
     if folder.is_dir() {
         return Ok(());
     }
-    let archive = background(async move { api.chapter_archive(chapter_id).await })
-        .await
-        .map_err(|error| error.key())?;
+    let archive = api.chapter_archive(chapter_id).await.map_err(Unprepared::Server)?;
     compute(move || extract(&archive, &folder)).await.map_err(|error| {
         tracing::warn!(%error, chapter_id, "could not extract the chapter");
-        "ExtractZip".to_owned()
+        Unprepared::Extraction
     })
 }
 
