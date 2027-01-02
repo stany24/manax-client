@@ -9,12 +9,14 @@ use manax_library::dto::limits::ServerLimitsDto;
 use manax_library::dto::user::{UserDto, UserRole};
 use slint::ComponentHandle;
 
+use crate::auto_upload::{self, UploadJob};
 use crate::backup;
 use crate::browse::BrowsePage;
 use crate::bulk;
 use crate::filter_memory::FilterMemory;
 use crate::folders;
 use crate::history::History;
+use crate::import_run::ImportRun;
 use crate::limits;
 use crate::local_settings::LocalSettings;
 use crate::login_store::{self, LoginValues};
@@ -62,6 +64,7 @@ pub struct App {
     pub trash: Arc<UploadTrash>,
     pub(crate) migration: migration::Migration,
     pub(crate) sources: sources::Sources,
+    pub(crate) auto_upload: ImportRun<UploadJob>,
     pub(crate) backup: backup::Watch,
     /// The server limits form, the owner's.
     pub(crate) limits: Rc<LoadedForm<ServerLimitsDto>>,
@@ -85,6 +88,7 @@ impl App {
             trash: Arc::default(),
             migration: Default::default(),
             sources: Default::default(),
+            auto_upload: Default::default(),
             backup: Default::default(),
             limits: Default::default(),
             local: LocalSettings::open(),
@@ -193,6 +197,7 @@ impl App {
         notices::clear(self);
         migration::reset(self);
         sources::reset(self);
+        auto_upload::tab::reset(self);
         backup::reset(self);
         self.limits.reset();
         onboarding::clear(self);

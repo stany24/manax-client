@@ -153,7 +153,7 @@ fn attach_tabs(app: &Rc<App>, data: UploadData) {
 
     data.on_upload(bind!(app, |app| {
         if let Some(Page::Upload(page)) = app.current_page() {
-            auto_upload::start(&app, &page);
+            auto_upload::tab::start(&app, &page);
         }
     }));
 }

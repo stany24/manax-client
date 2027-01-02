@@ -1,5 +1,5 @@
 //! The auto upload into a real server (see [`crate::real_server`]), from the folders a user has to the pages a reader
-//! gets. The window asks for the links, the splits to merge and the conflicts: here they are answered beforehand.
+//! gets. What the run asks is answered here in place of the user.
 
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::serie_link::SerieLinkDto;
@@ -10,12 +10,8 @@ use crate::real_server::{assert_shades, chapter_of, chapters, pages, picture, ru
 use crate::special::Mark;
 use crate::upload_trash::server_folder_name;
 
-/// The cleanup, then what [`super::run`] does: the number of each chapter sent, with the key of its refusal.
-async fn auto_upload(
-    api: &Arc<ManaxApi>,
-    trash: &Arc<UploadTrash>,
-    processing: &Path,
-) -> Vec<(u32, Result<(), String>)> {
+/// The cleanup, then the run, its splits all merged and nothing else asked: how many chapters were sent.
+async fn auto_upload(api: &Arc<ManaxApi>, trash: &Arc<UploadTrash>, processing: &Path) -> usize {
     let options = cleanup::Options {
         processing: processing.to_path_buf(),
         settings: api.server_settings().await.unwrap(),
@@ -27,24 +23,28 @@ async fn auto_upload(
             panic!("{error:?}");
         }
     });
-    for split in split::find(processing).unwrap() {
-        split::merge(&split.parts).unwrap();
-    }
-    compress_all(&chapter_folders(processing).unwrap(), |error| {
-        assert!(error.is_none(), "a chapter was not compressed");
-    });
-
-    let links = api.serie_links().await.unwrap();
-    let mut sent = Vec::new();
-    for serie in find_series(processing).unwrap() {
-        let link = links.iter().find(|link| link.directory == serie.name).unwrap();
-        for file in &serie.chapters {
-            let chapter = (link.serie_id, number_of(file).unwrap());
-            let result = send_file(api, trash, file, chapter, Sending::New).await;
-            sent.push((chapter.1, result));
+    let job = UploadJob {
+        api: api.clone(),
+        trash: trash.clone(),
+        processing: processing.to_path_buf(),
+    };
+    let (events, result) = run_tests::drive(job, |question| match question {
+        Question::Splits(splits) => {
+            for split in splits {
+                split::merge(&split.parts).unwrap();
+            }
+            Answer::Settled
         }
-    }
-    sent
+        question => panic!("asked {question:?}"),
+    })
+    .await;
+    assert!(result.is_ok(), "{result:?}");
+    let failed = |event: &&Event| matches!(event, Event::Problem(_) | Event::Compressed(Some(_)));
+    assert!(events.iter().find(failed).is_none(), "{events:?}");
+    events
+        .iter()
+        .filter(|event| matches!(event, Event::Sent { .. }))
+        .count()
 }
 
 /// The key of the refusal when the server refuses the file.
@@ -131,8 +131,7 @@ fn folders_and_archives_of_a_source_become_the_chapters_of_the_linked_serie() {
         };
         api.set_serie_link(&link).await.unwrap();
 
-        let sent = auto_upload(&api, &trash, &processing).await;
-        assert_eq!(sent, [1, 2, 3, 4].map(|number| (number, Ok::<(), String>(()))));
+        assert_eq!(auto_upload(&api, &trash, &processing).await, 4);
         let stored = chapters(&api, serie_id).await;
         let numbers: Vec<_> = stored.iter().map(|chapter| chapter.number).collect();
         assert_eq!(numbers, [1, 2, 3, 4].map(Some));
@@ -154,7 +153,7 @@ fn folders_and_archives_of_a_source_become_the_chapters_of_the_linked_serie() {
             assert_eq!(kept(&trash_folder, &api, (serie_id, number)).len(), left, "{number}");
         }
 
-        assert_eq!(auto_upload(&api, &trash, &processing).await, []);
+        assert_eq!(auto_upload(&api, &trash, &processing).await, 0);
         assert_eq!(chapters(&api, serie_id).await.len(), 3);
     });
 }

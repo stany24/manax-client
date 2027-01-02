@@ -1,6 +1,6 @@
 //! The lifecycle of a background import run, for the tab that drives it: whether a run is going, its generation and
 //! cancel token, the channel its events come back on, the question waiting for the user, and the generation rule of
-//! a one-off load bound to the tab. A new import source implements [`Runner`] and handles the [`Update`]s of its
+//! a one-off load bound to the tab. The auto upload is such a run too. A new import source implements [`Runner`] and handles the [`Update`]s of its
 //! tab; it holds no generation, flag, channel or reset code of its own.
 //!
 //! The module knows nothing of Slint: [`ImportRun::start`] returns the future that hands the updates to the tab, which
