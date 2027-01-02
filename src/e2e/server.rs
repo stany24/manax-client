@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use manax_library::ErrorCode;
@@ -73,6 +74,8 @@ pub struct World {
     pub save_points: Vec<String>,
     /// Answered instead of anything else, by method and path (`"GET /api/tags"`).
     pub answers: HashMap<&'static str, Reply>,
+    /// The path whose requests get their answer only once this is changed.
+    pub stalled: Option<&'static str>,
     // Filled by the requests.
     pub reads: Vec<ReadDto>,
     pub sessions: Vec<Session>,
@@ -190,6 +193,9 @@ impl FakeServer {
         self.shared.requests.lock().unwrap().push(request.clone());
         if request.path == notification::PATH {
             return self.open_channel(stream, &request);
+        }
+        while self.shared.world.lock().unwrap().stalled == Some(request.path.as_str()) {
+            std::thread::sleep(Duration::from_millis(5));
         }
         let mut events = Vec::new();
         let answer = self.shared.world.lock().unwrap().answer(&request, &mut events);

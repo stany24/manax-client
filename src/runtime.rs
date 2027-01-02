@@ -42,6 +42,11 @@ pub async fn compute<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'stati
     runtime().spawn_blocking(work).await.expect("computation panicked")
 }
 
+/// [`compute`], `None` when the work panicked: for a run, which tells it.
+pub async fn try_compute<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> Option<R> {
+    runtime().spawn_blocking(work).await.ok()
+}
+
 /// Bounds the posters fetched and decoded at once.
 pub fn poster_permits() -> Arc<Semaphore> {
     static PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();

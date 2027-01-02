@@ -424,7 +424,6 @@ component AutoUploadTab inherits VerticalLayout {
 
     pure function message(error: UploadError) -> string {
         if error.key == "ProcessingFolder" { return @tr("The processing folder does not exist: choose it in the settings."); }
-        if error.key == "AlreadyRunning" { return @tr("An upload is already running."); }
         if error.key == "ArchiveExists" { return @tr("{}: an archive of this name already exists.", error.file); }
         if error.key == "Compress" { return @tr("{}: could not be compressed, see the log.", error.file); }
         if error.key == "NoChapterNumber" { return @tr("{}: no chapter number in the name.", error.file); }

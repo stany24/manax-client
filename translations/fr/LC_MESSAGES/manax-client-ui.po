@@ -1455,8 +1455,8 @@ msgstr "Lier"
 msgid "The processing folder does not exist: choose it in the settings."
 msgstr "Le dossier de traitement n'existe pas : choisissez-le dans les paramètres."
 
-msgid "An upload is already running."
-msgstr "Un envoi est déjà en cours."
+msgid "The processing folder is in use: try again once the work on it is over."
+msgstr "Le dossier de traitement est en cours d'utilisation : réessayez une fois le travail terminé."
 
 msgid "{}: an archive of this name already exists."
 msgstr "{} : une archive de ce nom existe déjà."

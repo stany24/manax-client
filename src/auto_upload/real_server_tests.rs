@@ -27,6 +27,7 @@ async fn auto_upload(api: &Arc<ManaxApi>, trash: &Arc<UploadTrash>, processing: 
         api: api.clone(),
         trash: trash.clone(),
         processing: processing.to_path_buf(),
+        folder: Held::alone(),
     };
     let (events, result) = run_tests::drive(job, |question| match question {
         Question::Splits(splits) => {

@@ -55,6 +55,7 @@ mod persons;
 mod pictures;
 mod popup;
 mod prepare;
+mod processing;
 mod ranks;
 mod reader;
 mod reader_settings;

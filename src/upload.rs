@@ -3,26 +3,26 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
 
 use manax_library::dto::setting::SettingsDataDto;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use tokio::sync::mpsc;
 
 use crate::app::{App, bind};
 use crate::cleanup::{self, CleanupError, Event};
 use crate::cleanup_stats::{self, Stats};
 use crate::conflict::{self, ConflictState};
 use crate::editor::{self, Editor};
+use crate::import_run::Update;
 use crate::manual::{self, ManualState};
 use crate::navigation::Page;
+use crate::processing::{Cleaning, CleanupFailure, CleanupJob, FetchJob, Held, Moved};
 use crate::runtime::{background, compute, detach};
 use crate::store::Uploads;
 use crate::ui_int::{from_ui, to_ui, ui_index};
 use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
     AppWindow, AutoSerie, ConflictData, EditorData, ManualData, ShortcutRow, UploadData, UploadError,
-    UploadSettingsData, UploadSource, UploadTab, auto_upload, fetch, serie_pick,
+    UploadSettingsData, UploadSource, UploadTab, auto_upload, notices, serie_pick,
 };
 
 /// The progress of the auto upload.
@@ -40,7 +40,6 @@ pub struct UploadPage {
     /// The folders of the rows of `sources`.
     folders: RefCell<Vec<PathBuf>>,
     sources: Rc<VecModel<UploadSource>>,
-    pub busy: Cell<bool>,
     failed: Cell<bool>,
     pub auto: AutoState,
     /// How many of how many the cleanup has processed.
@@ -72,7 +71,6 @@ impl UploadPage {
             tab: Cell::new(tab),
             folders: RefCell::default(),
             sources: Rc::default(),
-            busy: Cell::new(false),
             failed: Cell::new(false),
             auto: AutoState::default(),
             archives: Cell::default(),
@@ -233,7 +231,7 @@ fn attach_settings(app: &Rc<App>, settings: &UploadSettingsData) {
 }
 
 pub fn opened(app: &Rc<App>, page: &Rc<UploadPage>) {
-    if !page.busy.get() {
+    if !is_holder(app, page) {
         page.load_sources(app);
     }
     let window = app.window();
@@ -257,15 +255,64 @@ fn bind_shortcut(app: &App, index: i32, shortcut: Shortcut) {
     });
 }
 
+pub fn is_current(app: &App, page: &Rc<UploadPage>) -> bool {
+    matches!(app.current_page(), Some(Page::Upload(current)) if Rc::ptr_eq(&current, page))
+}
+
+/// Whether the work going on in the processing folder was started from this page.
+fn is_holder(app: &App, page: &Rc<UploadPage>) -> bool {
+    app.processing.holder().is_some_and(|holder| Rc::ptr_eq(&holder, page))
+}
+
+/// Whether the files of the processing folder may be changed from this page: nothing else works on them. A notice tells
+/// when the work is not the page's own, which it shows.
+pub fn may_change(app: &Rc<App>, page: &Rc<UploadPage>) -> bool {
+    if !app.processing.is_held() {
+        return true;
+    }
+    if !is_holder(app, page) {
+        notices::show(app, "FolderInUse");
+    }
+    false
+}
+
+/// Takes the processing folder for work that outlives the call, to be kept by what touches the files; `None` as
+/// [`may_change`] says.
+pub fn hold(app: &Rc<App>, page: &Rc<UploadPage>) -> Option<Held> {
+    if !may_change(app, page) {
+        return None;
+    }
+    let (held, freed) = app.processing.take(page)?;
+    show_busy(app);
+    let app = app.clone();
+    App::spawn(async move {
+        freed.await;
+        show_busy(&app);
+    });
+    Some(held)
+}
+
+/// Whatever upload page is on screen: the work may be another's.
+fn show_busy(app: &App) {
+    app.window().global::<UploadData>().set_busy(app.processing.is_held());
+}
+
+/// The session ends: a fetch or a cleanup goes on to its end, keeping the folder, but no page shows it any more.
+pub fn reset(app: &App) {
+    app.processing.forget_holder();
+    app.fetch.reset();
+    app.cleanup.reset();
+}
+
 /// Writes the page's state to the window, if it is the page on screen.
 pub(crate) fn show(app: &Rc<App>, page: &Rc<UploadPage>) {
-    if !matches!(app.current_page(), Some(Page::Upload(current)) if Rc::ptr_eq(&current, page)) {
+    if !is_current(app, page) {
         return;
     }
     let window = app.window();
     let data = window.global::<UploadData>();
     data.set_tab(page.tab.get());
-    data.set_busy(page.busy.get());
+    data.set_busy(app.processing.is_held());
     let (done, total) = page.auto.compressed.get();
     data.set_compressed(to_ui(done));
     data.set_to_compress(to_ui(total));
@@ -330,127 +377,101 @@ pub async fn page_quality(app: &App) -> u32 {
 /// Cleans the processing folder with the server's settings; goes on to the manual cleanup without an error.
 fn clean(app: &Rc<App>, page: &Rc<UploadPage>) {
     let Some(api) = app.api() else { return };
-    if page.busy.replace(true) {
-        return;
-    }
+    let Some(folder) = hold(app, page) else { return };
     page.failed.set(false);
     page.archives.set((0, 0));
     page.images.set((0, 0));
     page.errors.set_vec(Vec::new());
-    show(app, page);
     let settings = app.local.upload.get();
-    let (app, page) = (app.clone(), page.clone());
-    App::spawn(async move {
-        match background(async move { api.server_settings().await }).await {
-            Ok(server) => {
-                let options = cleanup::Options {
-                    processing: settings.processing_folder,
-                    settings: server,
-                    small_image_height: settings.small_image_height,
-                    formats_to_delete: settings.formats_to_delete,
-                };
-                page.stats.restarted();
-                let started = Instant::now();
-                run_cleanup(&app, &page, options).await;
-                page.stats.lasted(started.elapsed());
-            }
-            Err(error) => {
-                tracing::warn!(%error, "could not load the server settings");
-                add_error(
-                    &page,
-                    CleanupError {
-                        key: "LoadSettings",
-                        file: String::new(),
-                        detail: error.key(),
-                    },
-                );
-            }
-        }
-        page.busy.set(false);
-        if page.errors.row_count() == 0 {
-            page.tab.set(UploadTab::ManualCleanup);
-        }
-        show(&app, &page);
-    });
+    let job = CleanupJob {
+        api,
+        processing: settings.processing_folder,
+        small_image_height: settings.small_image_height,
+        formats_to_delete: settings.formats_to_delete,
+        folder,
+    };
+    let sink = {
+        let (app, page) = (app.clone(), page.clone());
+        move |update| cleanup_told(&app, &page, update)
+    };
+    if let Ok(updates) = app.cleanup.start(job, sink) {
+        App::spawn(updates);
+    }
+    show(app, page);
 }
 
-async fn run_cleanup(app: &Rc<App>, page: &Rc<UploadPage>, options: cleanup::Options) {
-    let (sender, mut events) = mpsc::unbounded_channel();
-    let (done, result) = tokio::sync::oneshot::channel();
-    detach(compute(move || {
-        cleanup::clean(&options, |event| {
-            let _ = sender.send(event);
-        });
-        let _ = done.send(());
-    }));
+fn cleanup_told(app: &Rc<App>, page: &Rc<UploadPage>, update: Update<CleanupJob>) {
     // Images end in any order: the highest count is the one reached.
     let advance = |counts: &Cell<(usize, usize)>, done: usize, total: usize| {
         counts.set((counts.get().0.max(done), total));
     };
-    while let Some(event) = events.recv().await {
-        match event {
+    match update {
+        Update::Event(Cleaning::Started) => page.stats.restarted(),
+        Update::Event(Cleaning::Step(event)) => match event {
             Event::Archives { done, total } => advance(&page.archives, done, total),
             Event::Images { done, total } => advance(&page.images, done, total),
             Event::Weighed(step, weight) => page.stats.weighed(step, weight),
             Event::Error(error) => add_error(page, error),
+        },
+        Update::Event(Cleaning::Lasted(duration)) => page.stats.lasted(duration),
+        Update::Question(never) => match never {},
+        Update::Finished(result) => {
+            if let Err(failure) = result {
+                let (key, detail) = match failure {
+                    CleanupFailure::Settings(error) => {
+                        tracing::warn!(%error, "could not load the server settings");
+                        ("LoadSettings", error.key())
+                    }
+                    CleanupFailure::Stopped => ("CleanupStopped", String::new()),
+                };
+                let file = String::new();
+                add_error(page, CleanupError { key, file, detail });
+            }
+            if page.errors.row_count() == 0 {
+                page.tab.set(UploadTab::ManualCleanup);
+            }
         }
-        show(app, page);
     }
-    // Dropped without an answer when the work panicked.
-    if result.await.is_err() {
-        add_error(
-            page,
-            CleanupError {
-                key: "CleanupStopped",
-                file: String::new(),
-                detail: String::new(),
-            },
-        );
-    }
+    show(app, page);
 }
 
 fn fetch_all(app: &Rc<App>, page: &Rc<UploadPage>) {
-    if page.busy.replace(true) {
-        return;
-    }
+    let Some(folder) = hold(app, page) else { return };
     page.failed.set(false);
     page.stats.reset();
+    let job = FetchJob {
+        sources: page.folders.borrow().clone(),
+        processing: app.local.upload.read(|settings| settings.processing_folder.clone()),
+        folder,
+    };
+    let sink = {
+        let (app, page) = (app.clone(), page.clone());
+        move |update| fetch_told(&app, &page, update)
+    };
+    if let Ok(updates) = app.fetch.start(job, sink) {
+        App::spawn(updates);
+    }
     show(app, page);
-    let folders = page.folders.borrow().clone();
-    let processing = app.local.upload.read(|settings| settings.processing_folder.clone());
-    // The source's row, then the series moved and their number.
-    let (sender, mut progress) = mpsc::unbounded_channel();
-    let (done, result) = tokio::sync::oneshot::channel();
-    detach(compute(move || {
-        let mut failed = false;
-        for (row, folder) in folders.iter().enumerate() {
-            let outcome = fetch::fetch(folder, &processing, |moved, count| {
-                let _ = sender.send((row, moved, count));
-            });
-            if let Err(error) = outcome {
-                tracing::warn!(%error, "fetching a source failed");
-                failed = true;
-            }
-        }
-        let _ = done.send(failed);
-    }));
-    let (app, page) = (app.clone(), page.clone());
-    App::spawn(async move {
-        while let Some((row, moved, count)) = progress.recv().await {
+}
+
+fn fetch_told(app: &Rc<App>, page: &Rc<UploadPage>, update: Update<FetchJob>) {
+    match update {
+        Update::Event(Moved { row, moved, count }) => {
             if let Some(mut source) = page.sources.row_data(row) {
                 source.moved = to_ui(moved);
                 source.count = to_ui(count);
                 page.sources.set_row_data(row, source);
             }
         }
-        page.busy.set(false);
-        // Dropped without an answer when the work panicked.
-        page.failed.set(result.await.unwrap_or(true));
-        if !page.failed.get() {
-            page.tab.set(UploadTab::AutoCleanup);
+        Update::Question(never) => match never {},
+        Update::Finished(result) => {
+            page.failed.set(result.is_err());
+            if result.is_ok() {
+                page.tab.set(UploadTab::AutoCleanup);
+            }
+            show(app, page);
         }
-        show(&app, &page);
-    });
+    }
 }
 
 /// Fills the upload section of the settings.

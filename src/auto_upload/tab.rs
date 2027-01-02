@@ -7,23 +7,16 @@ use slint::{Model, SharedString};
 
 use super::{Answer, Cause, Event, Failure, Problem, Question, Status, UploadJob};
 use crate::app::App;
-use crate::import_run::{Busy, Update};
-use crate::navigation::Page;
+use crate::import_run::Update;
 use crate::serie_pick::{self, About};
 use crate::session::Session;
 use crate::ui_int::to_ui;
-use crate::upload::{self, UploadPage};
+use crate::upload::{self, UploadPage, is_current};
 use crate::{AutoSerie, UploadError, cleanup_stats, conflict, split};
-
-fn is_current(app: &App, page: &Rc<UploadPage>) -> bool {
-    matches!(app.current_page(), Some(Page::Upload(current)) if Rc::ptr_eq(&current, page))
-}
 
 pub fn start(app: &Rc<App>, page: &Rc<UploadPage>) {
     let Some(session) = app.session() else { return };
-    if page.busy.get() {
-        return;
-    }
+    let Some(folder) = upload::hold(app, page) else { return };
     page.auto.series.set_vec(Vec::new());
     page.auto.errors.set_vec(Vec::new());
     page.auto.compressed.set((0, 0));
@@ -32,24 +25,19 @@ pub fn start(app: &Rc<App>, page: &Rc<UploadPage>) {
         api: session.api(),
         trash: app.trash.clone(),
         processing: app.local.upload.read(|settings| settings.processing_folder.clone()),
+        folder,
     };
     let sink = {
         let (app, page) = (app.clone(), page.clone());
         move |update| handle(&app, &page, &session, update)
     };
-    match app.auto_upload.start(job, sink) {
-        Ok(updates) => {
-            page.busy.set(true);
-            page.stats.close();
-            cleanup_stats::show(app, page);
-            App::spawn(updates);
-        }
-        // Started from a page left since.
-        Err(Busy) => page.auto.errors.push(UploadError {
-            key: "AlreadyRunning".into(),
-            ..Default::default()
-        }),
-    }
+    // No run has the folder: none is going.
+    let Ok(updates) = app.auto_upload.start(job, sink) else {
+        return;
+    };
+    page.stats.close();
+    cleanup_stats::show(app, page);
+    App::spawn(updates);
     upload::show(app, page);
 }
 
@@ -73,7 +61,6 @@ fn handle(app: &Rc<App>, page: &Rc<UploadPage>, session: &Session, update: Updat
             return;
         }
         Update::Finished(result) => {
-            page.busy.set(false);
             if let Err(Failure::Problem(problem)) = result {
                 page.auto.errors.push(shown(session, problem));
             }

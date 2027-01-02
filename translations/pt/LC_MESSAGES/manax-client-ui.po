@@ -1455,8 +1455,8 @@ msgstr "Vincular"
 msgid "The processing folder does not exist: choose it in the settings."
 msgstr "A pasta de processamento não existe: escolha-a nas configurações."
 
-msgid "An upload is already running."
-msgstr "Já há um envio em andamento."
+msgid "The processing folder is in use: try again once the work on it is over."
+msgstr "A pasta de processamento está em uso: tente novamente quando o trabalho nela terminar."
 
 msgid "{}: an archive of this name already exists."
 msgstr "{}: já existe um arquivo compactado com este nome."

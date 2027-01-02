@@ -93,6 +93,7 @@ impl Setup {
             api,
             trash: Arc::new(UploadTrash::new(self.test.path().join("trash"))),
             processing: self.test.path().join("processing"),
+            folder: Held::alone(),
         }
     }
 

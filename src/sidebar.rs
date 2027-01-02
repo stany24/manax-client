@@ -18,7 +18,7 @@ use crate::server_settings::ServerSettingsPage;
 use crate::stats::{ServerStatsPage, UserStatsPage};
 use crate::tags::TagsPage;
 use crate::ui_int::to_ui;
-use crate::upload::UploadPage;
+use crate::upload::{self, UploadPage};
 use crate::users::UsersPage;
 use crate::{AppWindow, Section, SidebarAccess, new_serie};
 
@@ -32,7 +32,7 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
     }));
 
     window.on_open_section(bind!(app, |app, section| {
-        // An entry opens a new page each time, even the one already shown.
+        // An entry opens a new page each time, even the one already shown (but the upload's).
         let page = match section {
             Section::None => return,
             Section::Home => Page::Browse(BrowsePage::new(&app)),
@@ -48,7 +48,12 @@ pub fn attach(app: &Rc<App>, window: &AppWindow) {
             Section::ServerSettings => Page::ServerSettings(ServerSettingsPage::new(&app)),
             Section::Settings => Page::Settings,
             Section::About => Page::About,
-            Section::Upload => Page::Upload(UploadPage::new(&app)),
+            // The one page kept: the work it started on the processing folder goes on, and no other can start.
+            Section::Upload => match app.processing.holder() {
+                Some(page) if upload::is_current(&app, &page) => return,
+                Some(page) => Page::Upload(page),
+                None => Page::Upload(UploadPage::new(&app)),
+            },
         };
         app.open_page(page);
     }));

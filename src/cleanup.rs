@@ -76,7 +76,6 @@ pub enum Event {
 
 /// Tells `report` how far it is and what failed; what failed is left as it was.
 pub fn clean(options: &Options, report: impl Fn(Event) + Sync) {
-    let _busy = crate::fetch::lock();
     let run = || -> io::Result<()> {
         move_series_to_root(&options.processing)?;
         extract_archives(options, &report)?;

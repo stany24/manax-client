@@ -1455,8 +1455,8 @@ msgstr "Enlazar"
 msgid "The processing folder does not exist: choose it in the settings."
 msgstr "La carpeta de procesamiento no existe: elíjala en los ajustes."
 
-msgid "An upload is already running."
-msgstr "Ya hay una subida en curso."
+msgid "The processing folder is in use: try again once the work on it is over."
+msgstr "La carpeta de procesamiento está en uso: inténtelo de nuevo cuando termine el trabajo en ella."
 
 msgid "{}: an archive of this name already exists."
 msgstr "{}: ya existe un archivo comprimido con este nombre."

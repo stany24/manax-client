@@ -274,6 +274,11 @@ async fn pump<R: Runner, S: FnMut(Update<R>)>(
             }
         }
     }
+    // The run panicked: it tells no result, and another may start.
+    if shared.generation.get() == generation {
+        shared.running.set(false);
+        shared.reply.borrow_mut().take();
+    }
 }
 
 #[cfg(test)]
@@ -294,6 +299,7 @@ mod tests {
         UntilCancelled,
         /// Asks, then sends the answer as an event.
         Asks,
+        Panics,
     }
 
     #[derive(Debug, PartialEq)]
@@ -326,6 +332,7 @@ mod tests {
                     let answer = events.ask("which?").await.ok_or(Failed::Cancelled)?;
                     events.send(answer);
                 }
+                Script::Panics => panic!("as a bug would"),
             }
             Ok(())
         }
@@ -423,6 +430,13 @@ mod tests {
         // A run after the reset starts clean.
         let seen = run_with(&run, Script::Events(vec![9]), |_| {});
         assert_eq!(*seen.borrow(), vec![Update::Event(9), Update::Finished(Ok(()))]);
+    }
+
+    #[test]
+    fn a_run_that_panicked_leaves_the_place_to_another() {
+        let run = run();
+        assert_eq!(*run_with(&run, Script::Panics, |_| {}).borrow(), vec![]);
+        assert!(!run.running());
     }
 
     #[test]

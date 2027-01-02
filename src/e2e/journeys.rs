@@ -12,6 +12,7 @@ use slint::platform::{Key, PointerEventButton};
 
 use super::server::{Account, FOLDER, FakeServer, World, chapter, serie, tag};
 use super::{Client, journey};
+use crate::storage;
 use crate::test_server::ok;
 use crate::{Screen, Section, Theme};
 
@@ -600,5 +601,46 @@ fn the_maximum_age_rating_of_the_home_page_is_picked_on_the_settings_page() {
                     .then_some(())
             })
             .await;
+    });
+}
+
+#[test]
+fn a_cleanup_is_found_again_from_the_sidebar_and_no_other_starts_before_it_ends() {
+    journey(|| async {
+        let processing = storage::data_folder().join("processing");
+        std::fs::create_dir_all(processing.join("Glass Harbor/Chapter 1")).unwrap();
+        let settings = json!({ "processingFolder": processing }).to_string();
+        std::fs::write(storage::data_folder().join("upload.json"), settings).unwrap();
+        // The cleanup begins by asking for the settings: it lasts as long as they do.
+        let stalled = Some("/api/settings");
+        let server = FakeServer::start(World { stalled, ..library() });
+        let client = Client::start();
+        client.reach(&server.address).await;
+        client.sign_in("ann", PASSWORD).await;
+
+        client.open("Upload pipeline").await;
+        client.press("Start cleanup").await;
+        client.see_button("Processing…").await;
+        client.open("Tags").await;
+        client.see("Comedy").await;
+        client.open("Upload pipeline").await;
+        client.see_button("Processing…").await;
+        server.change(|world| world.stalled = None);
+        // The page shown is the one that waited for it.
+        client.see("Manual cleanup").await;
+
+        server.change(|world| world.stalled = stalled);
+        client.open("Upload pipeline").await;
+        client.press("Start cleanup").await;
+        client.see_button("Processing…").await;
+        client.sign_out("ann").await;
+        client.sign_in("ann", PASSWORD).await;
+        client.open("Upload pipeline").await;
+        let button = client.see_button("Processing…").await;
+        assert_eq!(button.accessible_enabled(), Some(false));
+        server.change(|world| world.stalled = None);
+        // Free again, for the new page to start its own.
+        client.press("Start cleanup").await;
+        client.see("Manual cleanup").await;
     });
 }

@@ -25,10 +25,12 @@ use crate::navigation::Page;
 use crate::notices::{self, Notices};
 use crate::onboarding;
 use crate::popup::OpenPopup;
+use crate::processing::{CleanupJob, FetchJob, Folder};
 use crate::runtime::background;
 use crate::session::{Current, Session};
 use crate::sources;
 use crate::store::{self, LoadedForm, Store};
+use crate::upload::UploadPage;
 use crate::upload_trash::UploadTrash;
 use crate::{
     AppWindow, Screen, about, account, browse, categories, home_rating, issues, language, new_serie, person, persons,
@@ -64,6 +66,10 @@ pub struct App {
     pub trash: Arc<UploadTrash>,
     pub(crate) migration: migration::Migration,
     pub(crate) sources: sources::Sources,
+    /// Who works on the processing folder, and the runs that do.
+    pub(crate) processing: Folder<UploadPage>,
+    pub(crate) fetch: ImportRun<FetchJob>,
+    pub(crate) cleanup: ImportRun<CleanupJob>,
     pub(crate) auto_upload: ImportRun<UploadJob>,
     pub(crate) backup: backup::Watch,
     /// The server limits form, the owner's.
@@ -88,6 +94,9 @@ impl App {
             trash: Arc::default(),
             migration: Default::default(),
             sources: Default::default(),
+            processing: Default::default(),
+            fetch: Default::default(),
+            cleanup: Default::default(),
             auto_upload: Default::default(),
             backup: Default::default(),
             limits: Default::default(),
@@ -197,6 +206,7 @@ impl App {
         notices::clear(self);
         migration::reset(self);
         sources::reset(self);
+        upload::reset(self);
         auto_upload::tab::reset(self);
         backup::reset(self);
         self.limits.reset();

@@ -15,27 +15,26 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::chapter::{NewChapterDto, NewSpecialChapterDto};
-use tokio::sync::Mutex;
 
 use crate::chapters::{self, name_of};
 use crate::conflict;
 use crate::import_run::{Link, Runner};
+use crate::processing::Held;
 use crate::runtime::{background, compute};
 use crate::split::{self, Split};
 use crate::upload_trash::UploadTrash;
-use crate::{ConflictChoice, archives, cleanup, fetch, prepare, special};
+use crate::{ConflictChoice, archives, cleanup, prepare, special};
 
 pub mod tab;
-
-/// Held by the run going on: one cancelled, by the end of its session, still sends the chapter it was at, and two would
-/// upload the same chapters.
-static ALONE: Mutex<()> = Mutex::const_new(());
 
 /// The auto upload as a run of [`crate::import_run`].
 pub struct UploadJob {
     pub api: Arc<ManaxApi>,
     pub trash: Arc<UploadTrash>,
     pub processing: PathBuf,
+    /// Kept to the end of the run: one cancelled, by the end of its session, still sends the chapter it was at.
+    #[expect(dead_code, reason = "held, not read")]
+    pub folder: Held,
 }
 
 /// Something that went wrong; the run goes on.
@@ -150,7 +149,6 @@ impl Runner for UploadJob {
     type Failure = Failure;
 
     async fn run(self, events: Link<Self>, cancelled: Arc<AtomicBool>) -> Result<(), Failure> {
-        let _alone = ALONE.lock().await;
         let uploader = Uploader {
             job: self,
             events,
@@ -265,7 +263,6 @@ fn compress_chapter(folder: &Path) -> Result<(), (&'static str, Box<dyn Error + 
 
 /// Compresses the folders, several at once; `done` is told of each one.
 fn compress_all(folders: &[PathBuf], done: impl Fn(Option<Problem>) + Sync) {
-    let _busy = fetch::lock();
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).max(1));
     std::thread::scope(|scope| {

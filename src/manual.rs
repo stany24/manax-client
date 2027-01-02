@@ -16,7 +16,7 @@ use crate::app::{App, bind};
 use crate::navigation::Page;
 use crate::runtime::{compute, page_permits};
 use crate::ui_int::{to_ui, ui_index};
-use crate::upload::{UploadPage, page_quality};
+use crate::upload::{UploadPage, hold, is_current, may_change, page_quality};
 use crate::upload_settings::{Button, Shortcut, UploadSettings, ZoomMode, key_name};
 use crate::{
     CleanupChapter, CleanupImage, CleanupSerie, ManualData, UploadTab, chapters, cleanup, editor, notices, pictures,
@@ -96,8 +96,6 @@ pub struct ManualState {
     previews: RefCell<HashMap<PreviewKey, slint::Image>>,
     /// The images of the same chapters, by folder, as last listed.
     listings: RefCell<HashMap<PathBuf, Vec<Image>>>,
-    /// A merge is running.
-    busy: Cell<bool>,
     loaded: Cell<bool>,
 }
 
@@ -126,7 +124,6 @@ impl ManualState {
             generation: Cell::new(0),
             previews: RefCell::default(),
             listings: RefCell::default(),
-            busy: Cell::new(false),
             loaded: Cell::new(false),
         }
     }
@@ -142,10 +139,6 @@ fn current(app: &Rc<App>) -> Option<Rc<UploadPage>> {
         Some(Page::Upload(page)) => Some(page),
         _ => None,
     }
-}
-
-fn is_current(app: &App, page: &Rc<UploadPage>) -> bool {
-    matches!(app.current_page(), Some(Page::Upload(current)) if Rc::ptr_eq(&current, page))
 }
 
 /// A small copy of an image of any format the auto cleanup reads.
@@ -609,9 +602,10 @@ fn run(app: &Rc<App>, page: &Rc<UploadPage>, command: Command, image: Option<usi
                 show_to_edit(page);
             }
         }
-        // A merge changes the files in the background.
-        _ if state.busy.get() => {}
         Command::Delete | Command::DeleteUpTo => {
+            if !may_change(app, page) {
+                return;
+            }
             let Some(index) = image.filter(|&index| index < paths.len()) else {
                 return;
             };
@@ -632,19 +626,19 @@ fn run(app: &Rc<App>, page: &Rc<UploadPage>, command: Command, image: Option<usi
             else {
                 return;
             };
-            state.busy.set(true);
+            let Some(folder) = hold(app, page) else { return };
             let edits = state.edits.clone();
             let (app, page) = (app.clone(), page.clone());
             App::spawn(async move {
                 let quality = page_quality(&app).await;
                 let merged = compute(move || {
+                    let _folder = folder;
                     edits
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .merge(&chapter, &path, &next, quality)
                 })
                 .await;
-                page.manual.busy.set(false);
                 if let Err(error) = merged {
                     tracing::warn!(%error, "could not merge images");
                     notices::show(&app, "MergeFailed");
@@ -660,7 +654,7 @@ fn undo(app: &Rc<App>, page: &Rc<UploadPage>) {
     let Some(chapter) = state.selected.borrow().clone() else {
         return;
     };
-    if state.busy.get() {
+    if !may_change(app, page) {
         return;
     }
     let undone = state
@@ -776,6 +770,9 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
         let Some(chapter) = page.manual.selected.borrow().clone() else {
             return;
         };
+        if !may_change(&app, &page) {
+            return;
+        }
         // Offered after the chapter its name tells: 12 for "Chapter 12.5".
         let current = special::read(&chapter).ok().flatten().unwrap_or_else(|| special::Mark {
             title: String::new(),
@@ -789,6 +786,9 @@ fn attach_actions(app: &Rc<App>, data: &ManualData) {
         let Some(chapter) = page.manual.selected.borrow().clone() else {
             return;
         };
+        if !may_change(&app, &page) {
+            return;
+        }
         if let Err(error) = special::remove(&chapter) {
             tracing::warn!(%error, "could not remove the mark of a special chapter");
             notices::show(&app, "FileActionFailed");

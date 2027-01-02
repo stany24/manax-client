@@ -1453,8 +1453,8 @@ msgstr "Tautkan"
 msgid "The processing folder does not exist: choose it in the settings."
 msgstr "Folder pemrosesan tidak ada: pilih di pengaturan."
 
-msgid "An upload is already running."
-msgstr "Unggahan sedang berjalan."
+msgid "The processing folder is in use: try again once the work on it is over."
+msgstr "Folder pemrosesan sedang digunakan: coba lagi setelah pekerjaan di dalamnya selesai."
 
 msgid "{}: an archive of this name already exists."
 msgstr "{}: arsip dengan nama ini sudah ada."

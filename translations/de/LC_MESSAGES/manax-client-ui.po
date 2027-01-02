@@ -1455,8 +1455,8 @@ msgstr "Verknüpfen"
 msgid "The processing folder does not exist: choose it in the settings."
 msgstr "Der Verarbeitungsordner existiert nicht: Wählen Sie ihn in den Einstellungen."
 
-msgid "An upload is already running."
-msgstr "Ein Upload läuft bereits."
+msgid "The processing folder is in use: try again once the work on it is over."
+msgstr "Der Verarbeitungsordner wird gerade verwendet: Versuchen Sie es erneut, sobald die Arbeit daran beendet ist."
 
 msgid "{}: an archive of this name already exists."
 msgstr "{}: Ein Archiv mit diesem Namen existiert bereits."

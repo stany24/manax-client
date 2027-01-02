@@ -1455,8 +1455,8 @@ msgstr "Collega"
 msgid "The processing folder does not exist: choose it in the settings."
 msgstr "La cartella di elaborazione non esiste: sceglierla nelle impostazioni."
 
-msgid "An upload is already running."
-msgstr "È già in corso un caricamento."
+msgid "The processing folder is in use: try again once the work on it is over."
+msgstr "La cartella di elaborazione è in uso: riprovi quando il lavoro in corso sarà terminato."
 
 msgid "{}: an archive of this name already exists."
 msgstr "{}: esiste già un archivio con questo nome."

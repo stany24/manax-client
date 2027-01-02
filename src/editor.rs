@@ -13,7 +13,7 @@ use crate::local_settings::Stored;
 use crate::navigation::Page;
 use crate::runtime::compute;
 use crate::ui_int::{from_ui, to_ui, ui_index};
-use crate::upload::{UploadPage, page_quality};
+use crate::upload::{UploadPage, hold, page_quality};
 use crate::upload_settings::{BrushShape, Button, Pencil, Shortcut, UploadSettings, key_name};
 use crate::{EditorData, EditorEntry, UploadTab, chapters, manual, notices};
 
@@ -598,6 +598,7 @@ impl Editor {
 /// Writes the image shown, or all the modified ones, off the UI thread; nothing while a save runs. With `leaving`, goes
 /// back to the manual cleanup once nothing is left unsaved.
 fn save(app: &Rc<App>, page: &Rc<UploadPage>, all: bool, leaving: bool) {
+    let Some(folder) = hold(app, page) else { return };
     let mut pending = None;
     with(app, page, |editor| {
         if editor.saving {
@@ -623,6 +624,7 @@ fn save(app: &Rc<App>, page: &Rc<UploadPage>, all: bool, leaving: bool) {
     App::spawn(async move {
         let quality = page_quality(&app).await;
         let written = compute(move || {
+            let _folder = folder;
             pending
                 .into_iter()
                 .map(|save| (save.path.clone(), save.write(quality)))
