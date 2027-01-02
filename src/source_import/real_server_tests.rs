@@ -4,6 +4,7 @@
 use manax_library::dto::feature::FeatureType;
 use manax_library::dto::person::PersonCreateDto;
 use manax_library::dto::serie::SerieRelationType::{Prequel, Sequel};
+use manax_library::dto::serie::Status;
 use manax_library::dto::setting::ImageFormat;
 use manax_library::dto::tag::TagCreateDto;
 use serde_json::{Value, json};
@@ -193,7 +194,7 @@ fn series_matched_later_are_linked_at_the_end() {
         importer.save_link(&mut catalog, two, "two").await;
         for _ in 0..2 {
             let pending = vec![(one, source.clone())];
-            importer.link_later(&catalog, pending).await.unwrap();
+            importer.link_later(&mut catalog, pending).await.unwrap();
             for (id, other, relation) in [(one, two, Sequel), (two, one, Prequel)] {
                 let serie = api.serie(id).await.unwrap();
                 assert_eq!(serie.relations.len(), 1);

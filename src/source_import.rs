@@ -11,9 +11,7 @@ use std::time::Duration;
 use manax_library::ErrorCode;
 use manax_library::api::{ApiError, ManaxApi};
 use manax_library::dto::person::{PersonDto, PersonUpdateDto};
-use manax_library::dto::serie::{
-    AlternativeTitleDto, SerieDto, SeriePersonDto, SerieRelationDto, SerieUpdateDto, Status,
-};
+use manax_library::dto::serie::{AlternativeTitleDto, SerieDto, SeriePersonDto, SerieRelationDto};
 use manax_library::dto::source::{SerieSourceLinkDto, SourceDefinition};
 use manax_library::logging::LogName;
 use tokio::sync::mpsc;
@@ -23,6 +21,10 @@ use crate::import_run::{Link, Runner};
 use crate::prepare::{self, Kind};
 use crate::runtime::detach;
 use crate::source_engine::{self, Candidate, Engine, SourceSerie};
+
+mod merge;
+
+use merge::{Incoming, Linked, Merge, is_blank};
 
 /// Between an answer and the next question, so that a double click does not answer both.
 const NEXT_QUESTION: Duration = Duration::from_millis(500);
@@ -197,6 +199,8 @@ struct Catalog {
     roles: Vec<(i64, String)>,
     /// The entry of each serie matched with the plugin.
     links: HashMap<i64, String>,
+    /// What this run linked.
+    linked: Linked,
     /// The persons whose details were written already.
     detailed: HashSet<i64>,
 }
@@ -358,48 +362,6 @@ fn person_key(person: &PersonDto) -> Vec<String> {
     ))
 }
 
-/// `incoming` written over `current` as `overwrite` says; `same` tells two elements for one.
-fn write_list<T>(overwrite: Overwrite, current: &mut Vec<T>, incoming: Vec<T>, same: impl Fn(&T, &T) -> bool) {
-    if incoming.is_empty() {
-        return;
-    }
-    match overwrite {
-        Overwrite::FillEmpty => {
-            if current.is_empty() {
-                *current = incoming;
-            }
-        }
-        Overwrite::Merge => {
-            for element in incoming {
-                if !current.iter().any(|known| same(known, &element)) {
-                    current.push(element);
-                }
-            }
-        }
-        Overwrite::Replace => *current = incoming,
-    }
-}
-
-/// What a serie update keeps of the serie: everything, its dates included.
-fn update_of(serie: &SerieDto) -> SerieUpdateDto {
-    SerieUpdateDto {
-        title: serie.title.clone(),
-        description: serie.description.clone(),
-        library_id: serie.library_id,
-        status: serie.status,
-        tag_ids: serie.tag_ids.clone(),
-        persons: serie.persons.clone(),
-        age_rating_id: serie.age_rating_id,
-        is_age_rating_manual: serie.is_age_rating_manual,
-        alternative_titles: serie.alternative_titles.clone(),
-        relations: serie.relations.clone(),
-        similar_serie_ids: serie.similar_serie_ids.clone(),
-        creation: Some(serie.creation),
-        // Kept: it orders the series that got a chapter last.
-        last_modification: Some(serie.last_modification),
-    }
-}
-
 /// The first failure of a serie, kept while the rest is written.
 #[derive(Default)]
 struct Report {
@@ -523,7 +485,7 @@ impl Importer {
                 outcome,
             });
         }
-        self.link_later(&catalog, pending).await?;
+        self.link_later(&mut catalog, pending).await?;
         self.send(Event::Progress { done: total, total });
         Ok(())
     }
@@ -620,17 +582,17 @@ impl Importer {
         Ok(report.outcome())
     }
 
-    /// Whether a field imported is empty, as [`Overwrite::FillEmpty`] tells it: a status is where `Ongoing`.
+    fn merge(&self) -> Merge {
+        Merge {
+            fields: self.plan.fields,
+            overwrite: self.plan.overwrite,
+        }
+    }
+
+    /// Whether a field imported is empty, the images and the details of the persons credited included.
     async fn lacks_a_field(&self, catalog: &Catalog, serie: &SerieDto) -> Result<bool, ApiError> {
         let fields = self.plan.fields;
-        if (fields.description && serie.description.trim().is_empty())
-            || (fields.status && serie.status == Status::Ongoing)
-            || (fields.alternative_titles && serie.alternative_titles.is_empty())
-            || (fields.tags && serie.tag_ids.is_empty())
-            || (fields.persons && serie.persons.is_empty())
-            || (fields.relations && serie.relations.is_empty())
-            || (fields.similar && serie.similar_serie_ids.is_empty())
-        {
+        if self.merge().lacks(serie, &catalog.linked) {
             return Ok(true);
         }
         let (description, poster) = self.plan.engine.person_details();
@@ -641,7 +603,7 @@ impl Importer {
                 .persons
                 .iter()
                 .filter(credited)
-                .any(|person| person.description.trim().is_empty())
+                .any(|person| is_blank(&person.description))
         {
             return Ok(true);
         }
@@ -728,50 +690,30 @@ impl Importer {
         source: &SourceSerie,
         report: &mut Report,
     ) -> Vec<(i64, String)> {
-        let (fields, overwrite) = (self.plan.fields, self.plan.overwrite);
-        let mut update = update_of(serie);
-        let before = serde_json::to_value(&update).ok();
-        if fields.description
-            && let Some(description) = &source.description
-            && (overwrite == Overwrite::Replace || update.description.trim().is_empty())
-        {
-            update.description = description.clone();
-        }
-        if fields.status
-            && let Some(status) = source.status
-            && (overwrite == Overwrite::Replace || update.status == Status::Ongoing)
-        {
-            update.status = status;
-        }
-        if fields.alternative_titles {
-            let incoming = source
-                .alternative_titles
-                .iter()
-                .filter(|(name, _)| normalize(name) != normalize(&serie.title))
-                .map(|(name, language)| AlternativeTitleDto {
-                    id: 0,
-                    name: name.clone(),
-                    language: language.clone(),
-                })
-                .collect();
-            write_list(overwrite, &mut update.alternative_titles, incoming, |a, b| {
-                a.name.to_lowercase() == b.name.to_lowercase()
-            });
-        }
+        let fields = self.plan.fields;
+        let mut incoming = self.links(catalog, serie.id, source);
+        incoming.description = source.description.clone();
+        incoming.status = source.status;
+        incoming.alternative_titles = source
+            .alternative_titles
+            .iter()
+            .map(|(name, language)| AlternativeTitleDto {
+                id: 0,
+                name: name.clone(),
+                language: language.clone(),
+            })
+            .collect();
         if fields.tags {
-            let mut incoming = Vec::new();
             for name in &source.tags {
                 match self.tag_id(catalog, name).await {
-                    Ok(Some(id)) if !incoming.contains(&id) => incoming.push(id),
+                    Ok(Some(id)) if !incoming.tag_ids.contains(&id) => incoming.tag_ids.push(id),
                     Ok(_) => {}
                     Err(error) => report.fail(error.key()),
                 }
             }
-            write_list(overwrite, &mut update.tag_ids, incoming, |a, b| a == b);
         }
         let mut credited = Vec::new();
         if fields.persons {
-            let mut incoming = Vec::new();
             for credit in &source.persons {
                 let ids = match (
                     self.person_id(catalog, &credit.name).await,
@@ -788,8 +730,8 @@ impl Importer {
                     person_id: ids.0,
                     person_role_id: ids.1,
                 };
-                if !incoming.contains(&credit_dto) {
-                    incoming.push(credit_dto);
+                if !incoming.persons.contains(&credit_dto) {
+                    incoming.persons.push(credit_dto);
                 }
                 if let Some(source_id) = &credit.id
                     && !credited.iter().any(|(person, _)| *person == ids.0)
@@ -797,62 +739,44 @@ impl Importer {
                     credited.push((ids.0, source_id.clone()));
                 }
             }
-            write_list(overwrite, &mut update.persons, incoming, |a, b| a == b);
         }
-        self.link_fields(catalog, serie.id, source, &mut update);
-        if serde_json::to_value(&update).ok() != before {
-            match self.api.update_serie(serie.id, &update).await {
-                Ok(()) => report.changed = true,
-                Err(error) => report.fail(error.key()),
-            }
+        match self.store(catalog, serie, incoming).await {
+            Ok(changed) => report.changed |= changed,
+            Err(error) => report.fail(error.key()),
         }
         credited
     }
 
-    /// The relations and similar series of the serie, to the series matched to their entries.
-    fn link_fields(&self, catalog: &Catalog, serie_id: i64, source: &SourceSerie, update: &mut SerieUpdateDto) {
-        let (fields, overwrite) = (self.plan.fields, self.plan.overwrite);
-        if fields.relations {
-            let incoming: Vec<SerieRelationDto> = source
-                .relations
-                .iter()
-                .flat_map(|(external_id, relation)| {
-                    catalog
-                        .series_of(external_id)
-                        .into_iter()
-                        .filter(|id| *id != serie_id)
-                        .map(|related_serie_id| SerieRelationDto {
-                            related_serie_id,
-                            relation_type: *relation,
-                        })
-                })
-                .collect();
-            let mut unique: Vec<SerieRelationDto> = Vec::new();
-            for relation in incoming {
-                if !unique
-                    .iter()
-                    .any(|known| known.related_serie_id == relation.related_serie_id)
-                {
-                    unique.push(relation);
+    /// Merges `incoming` into the serie. Returns whether that changed it.
+    async fn store(&self, catalog: &mut Catalog, serie: &SerieDto, incoming: Incoming) -> Result<bool, ApiError> {
+        let Some(update) = self.merge().update(serie, incoming, &catalog.linked) else {
+            return Ok(false);
+        };
+        self.api.update_serie(serie.id, &update).await?;
+        catalog.linked.note(serie, &update);
+        Ok(true)
+    }
+
+    /// The relations and similar series of the source, to the series matched to their entries so far.
+    fn links(&self, catalog: &Catalog, serie_id: i64, source: &SourceSerie) -> Incoming {
+        let mut incoming = Incoming::default();
+        for (external_id, relation_type) in &source.relations {
+            for related_serie_id in catalog.series_of(external_id) {
+                let known = |known: &SerieRelationDto| known.related_serie_id == related_serie_id;
+                if related_serie_id != serie_id && !incoming.relations.iter().any(known) {
+                    incoming.relations.push(SerieRelationDto {
+                        related_serie_id,
+                        relation_type: *relation_type,
+                    });
                 }
             }
-            write_list(overwrite, &mut update.relations, unique, |a, b| {
-                a.related_serie_id == b.related_serie_id
-            });
         }
-        if fields.similar {
-            let mut incoming: Vec<i64> = Vec::new();
-            for id in source
-                .similar
-                .iter()
-                .flat_map(|external_id| catalog.series_of(external_id))
-            {
-                if id != serie_id && !incoming.contains(&id) {
-                    incoming.push(id);
-                }
+        for id in source.similar.iter().flat_map(|entry| catalog.series_of(entry)) {
+            if id != serie_id && !incoming.similar_serie_ids.contains(&id) {
+                incoming.similar_serie_ids.push(id);
             }
-            write_list(overwrite, &mut update.similar_serie_ids, incoming, |a, b| a == b);
         }
+        incoming
     }
 
     /// Whether some relation or similar entry of the source is not matched to a serie yet.
@@ -864,18 +788,14 @@ impl Importer {
     }
 
     /// Links the series whose related entries were matched after them, once all are.
-    async fn link_later(&self, catalog: &Catalog, pending: Vec<(i64, SourceSerie)>) -> Result<(), Failure> {
+    async fn link_later(&self, catalog: &mut Catalog, pending: Vec<(i64, SourceSerie)>) -> Result<(), Failure> {
         for (serie_id, source) in pending {
             self.check()?;
             let Ok(serie) = self.api.serie(serie_id).await else {
                 continue;
             };
-            let mut update = update_of(&serie);
-            let before = serde_json::to_value(&update).ok();
-            self.link_fields(catalog, serie_id, &source, &mut update);
-            if serde_json::to_value(&update).ok() != before
-                && let Err(error) = self.api.update_serie(serie_id, &update).await
-            {
+            let links = self.links(catalog, serie_id, &source);
+            if let Err(error) = self.store(catalog, &serie, links).await {
                 tracing::warn!(
                     "could not link {}: {}",
                     LogName::serie(serie_id, serie.title.as_str()),
@@ -951,7 +871,7 @@ impl Importer {
             Kind::PersonPoster => false,
         };
         let Some(url) = url.filter(|_| wanted) else { return };
-        let replace = self.plan.overwrite == Overwrite::Replace;
+        let replace = self.merge().writes(false);
         if !replace {
             let stored = match kind {
                 Kind::Banner => self.api.serie_banner(serie_id).await,
@@ -1014,12 +934,12 @@ impl Importer {
             Ok(None) => return,
             Err(error) => return report.fail(error.key()),
         };
-        let replace = self.plan.overwrite == Overwrite::Replace;
+        let replace = self.merge().writes(false);
         let Some(person) = catalog.persons.iter_mut().find(|person| person.id == person_id) else {
             return;
         };
         if let Some(description) = source.description
-            && (replace || person.description.trim().is_empty())
+            && self.merge().writes(is_blank(&person.description))
             && description != person.description
         {
             let update = PersonUpdateDto {
@@ -1066,6 +986,7 @@ mod write_tests;
 #[cfg(test)]
 mod tests {
     use manax_library::chrono::Utc;
+    use manax_library::dto::serie::Status;
 
     use super::*;
 
@@ -1190,21 +1111,6 @@ mod tests {
         let partial = Fields::supported(&serde_json::from_value(partial).unwrap());
         assert!(partial.description && partial.poster && partial.relations);
         assert!(!partial.banner && !partial.similar && !partial.person_details);
-    }
-
-    #[test]
-    fn lists_are_filled_merged_or_replaced() {
-        let same = |a: &i32, b: &i32| a == b;
-        let write = |overwrite, current: &[i32], incoming: &[i32]| {
-            let mut current = current.to_vec();
-            write_list(overwrite, &mut current, incoming.to_vec(), same);
-            current
-        };
-        assert_eq!(write(Overwrite::FillEmpty, &[1], &[2]), [1]);
-        assert_eq!(write(Overwrite::FillEmpty, &[], &[2]), [2]);
-        assert_eq!(write(Overwrite::Merge, &[1, 2], &[2, 3]), [1, 2, 3]);
-        assert_eq!(write(Overwrite::Replace, &[1, 2], &[3]), [3]);
-        assert_eq!(write(Overwrite::Replace, &[1, 2], &[]), [1, 2]);
     }
 
     #[test]

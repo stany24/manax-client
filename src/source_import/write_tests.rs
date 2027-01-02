@@ -1,7 +1,7 @@
 //! What an import writes, against a stand-in for the Manax server. The source's answers are given as read: nothing
 //! here reaches a source.
 
-use manax_library::dto::serie::SerieRelationType;
+use manax_library::dto::serie::{SerieRelationType, Status};
 use serde_json::{Value, json};
 
 use super::*;
@@ -264,11 +264,72 @@ fn series_matched_later_in_the_run_are_linked_at_its_end() {
 
     let pending = vec![(1, source())];
     run.runtime
-        .block_on(run.importer.link_later(&run.catalog, pending))
+        .block_on(run.importer.link_later(&mut run.catalog, pending))
         .unwrap();
 
     let update = &updates(&manax)[0];
     assert_eq!(update["relations"], json!([{"relatedSerieId": 2, "relationType": 1}]));
     assert_eq!(update["similarSerieIds"], json!([]));
     assert_eq!(update["description"], "Mine", "only the links are written");
+}
+
+/// A server that keeps what is written to serie 1, whose relations and similar series are these at first.
+fn keeping(relations: Value, similar: Value) -> Stub {
+    let mut stored = serie_json(1);
+    stored["relations"] = relations;
+    stored["similarSerieIds"] = similar;
+    Stub::start(move |request| match (request.method.as_str(), request.path.as_str()) {
+        ("POST", "/api/auth/login") => ok(json!({
+            "accessToken": "access", "refreshToken": "refresh",
+            "user": {"id": 1, "username": "owner", "role": 3, "ageRatingId": 1, "creation": DATE}
+        })),
+        ("GET", "/api/tags" | "/api/persons" | "/api/person-roles" | "/api/source-plugins/4/links") => ok(json!([])),
+        ("GET", "/api/series/1") => ok(stored.clone()),
+        ("PUT", "/api/series/1") => {
+            for field in ["relations", "similarSerieIds"] {
+                stored[field] = request.json()[field].clone();
+            }
+            done()
+        }
+        _ => (500, Vec::new()),
+    })
+}
+
+/// Entries "two" and "three" are both related and similar to serie 1. Only "two" is matched when it is written.
+#[test]
+fn a_serie_gets_the_entries_matched_before_it_and_those_matched_after() {
+    let source = SourceSerie {
+        relations: vec![
+            ("two".to_owned(), SerieRelationType::Sequel),
+            ("three".to_owned(), SerieRelationType::Sequel),
+        ],
+        similar: vec!["two".to_owned(), "three".to_owned()],
+        ..SourceSerie::default()
+    };
+    let related = |id: i64| json!({"relatedSerieId": id, "relationType": 1});
+    // Nothing at first, then a relation and a similar serie of the user's own.
+    for (relations, similar, expected, expected_similar) in [
+        (json!([]), json!([]), json!([related(2), related(3)]), json!([2, 3])),
+        (json!([related(9)]), json!([9]), json!([related(9)]), json!([9])),
+    ] {
+        let manax = keeping(relations, similar);
+        let mut run = run(&manax, Overwrite::FillEmpty, true);
+        run.catalog.links.insert(2, "two".to_owned());
+        let serie = run.runtime.block_on(run.importer.api.serie(1)).unwrap();
+        let mut report = Report::default();
+        let write = run.importer.write_serie(&mut run.catalog, &serie, &source, &mut report);
+        run.runtime.block_on(write);
+        assert!(run.importer.unresolved(&run.catalog, &source));
+
+        run.catalog.links.insert(3, "three".to_owned());
+        let linking = run.importer.link_later(&mut run.catalog, vec![(1, source.clone())]);
+        run.runtime.block_on(linking).unwrap();
+
+        let stored = run.runtime.block_on(run.importer.api.serie(1)).unwrap();
+        assert_eq!(serde_json::to_value(stored.relations).unwrap(), expected);
+        assert_eq!(
+            serde_json::to_value(stored.similar_serie_ids).unwrap(),
+            expected_similar
+        );
+    }
 }
